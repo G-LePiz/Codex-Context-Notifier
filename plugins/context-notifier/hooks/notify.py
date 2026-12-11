@@ -19,6 +19,22 @@ STARTING = "이 대화의 자동 압축이 곧 시작됩니다."
 COMPLETED = "이전 대화의 컨텍스트 압축이 완료됐습니다."
 
 
+def wants_status(event):
+    prompt = event.get("prompt")
+    return (event.get("hook_event_name") == "UserPromptSubmit" and isinstance(prompt, str)
+            and prompt.strip() == "토큰 현황")
+
+
+def status_reply(used=None, threshold=None, limit=None):
+    usage = f"{used:,}토큰" if used is not None else "최근 측정값 없음"
+    warning = f"{threshold:,}토큰" if threshold is not None else "추정할 수 없음"
+    estimate = f"{limit:,}토큰" if limit is not None else "추정할 수 없음"
+    text = (f"현재 채팅의 최근 요청 사용량: {usage}. 사전 알림 경고선: {warning}. "
+            f"예상 자동 압축 기준: {estimate}.")
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": "컨텍스트 알림 조회 결과를 사용자에게 그대로 알려주세요. " + text}}
+
+
 def positive(value):
     return type(value) is int and value > 0
 
@@ -147,32 +163,43 @@ def handle(event, data_dir, home):
                 except (OSError, TypeError):
                     offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
                 db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WAIT_FOR_LOW, offset))
-                return COMPLETED
-            if state == WARNED:
+                return {"systemMessage": COMPLETED}
+            query = wants_status(event)
+            if state == WARNED and not query:
                 return
+            output = {}
             message = STARTING
             # Before the first compaction, its start event can substitute for a missing sample.
             if name != "PreCompact" or state is not None:
                 samples = recent_samples(path, offset)
-                sample = next(samples, None)
-                if not sample:
+                try:
+                    sample = next(samples, None)
+                except OSError:
+                    if not query:
+                        raise
+                    sample = None
+                if not sample and not query:
                     return
-                used, usable = sample
+                used, usable = sample or (None, None)
                 limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
-                if not limit:
-                    return
-                if used * 100 < limit * WARNING_PERCENT:
+                threshold = (limit * WARNING_PERCENT + 99) // 100 if limit else None
+                if query:
+                    output = status_reply(used, threshold, limit)
+                if state == WARNED or used is None or threshold is None:
+                    return output
+                if used < threshold:
                     if state == WAIT_FOR_LOW:
                         db.execute("UPDATE cycles SET warned = ? WHERE session = ?", (ARMED_AFTER_LOW, session))
-                    return
+                    return output
                 # A low and the following high may both have arrived between two hooks.
                 if state == WAIT_FOR_LOW and not any(
-                    window == usable and count * 100 < limit * WARNING_PERCENT for count, window in samples
+                    window == usable and count < threshold for count, window in samples
                 ):
-                    return
+                    return output
                 message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
             db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WARNED, offset))
-            return message
+            output["systemMessage"] = message
+            return output
     finally:
         db.close()
 
@@ -180,10 +207,15 @@ def handle(event, data_dir, home):
 if __name__ == "__main__":
     event = json.load(sys.stdin.buffer)
     try:
-        message = handle(event, Path(os.environ["PLUGIN_DATA"]),
+        output = handle(event, Path(os.environ["PLUGIN_DATA"]),
                          Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
     except (OSError, ValueError, KeyError, sqlite3.Error):
         # The completion event itself is sufficient evidence, even if storage is unavailable.
-        message = COMPLETED if event.get("hook_event_name") == "PostCompact" and not event.get("agent_id") else None
-    if message:
-        print(json.dumps({"systemMessage": message}))
+        output = None
+        if event.get("agent_id") in (None, event.get("session_id")):
+            if event.get("hook_event_name") == "PostCompact":
+                output = {"systemMessage": COMPLETED}
+            elif wants_status(event):
+                output = status_reply()
+    if output:
+        print(json.dumps(output))

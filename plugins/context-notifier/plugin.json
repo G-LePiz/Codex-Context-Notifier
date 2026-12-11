@@ -1,7 +1,7 @@
 {
   "name": "context-notifier",
-  "version": "0.1.1",
-  "description": "자동 압축이 가까워지면 한 번 알리고 대화 압축 완료를 표시합니다.",
+  "version": "0.2.0",
+  "description": "현재 채팅의 토큰 현황을 조회하고 자동 압축 전후에 알림을 받습니다.",
   "extensions": {
     "com.openai": {
       "hooks": "./hooks/hooks.json",

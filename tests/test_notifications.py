@@ -30,7 +30,7 @@ class HookTests(unittest.TestCase):
                       "payload": {"type": "token_count", "info": info}}
             stream.write(json.dumps(record).encode() + b"\n")
 
-    def fire(self, name, **extra):
+    def output(self, name, **extra):
         event = dict(session_id="main", hook_event_name=name, cwd=str(self.root),
                      transcript_path=str(self.log), model="example", trigger="auto")
         result = subprocess.run(
@@ -38,7 +38,44 @@ class HookTests(unittest.TestCase):
             input=json.dumps(event | extra), capture_output=True, text=True,
             env=os.environ | {"CODEX_HOME": str(self.root), "PLUGIN_DATA": str(self.root / "data")})
         self.assertEqual(result.stderr, "")
-        return json.loads(result.stdout)["systemMessage"] if result.stdout else None
+        return json.loads(result.stdout) if result.stdout else {}
+
+    def fire(self, name, **extra):
+        return self.output(name, **extra).get("systemMessage")
+
+    def test_status_and_warning_share_boundary(self):
+        self.config.write_text("model_auto_compact_token_limit = 400001")
+        self.sample(360000)
+        self.assertEqual(self.output("UserPromptSubmit", prompt="토큰 현황 기능 설명"), {})
+        def query():
+            return self.output("UserPromptSubmit", prompt="토큰 현황")
+        first = query()
+        self.assertNotIn("systemMessage", first)
+        reply = first["hookSpecificOutput"]
+        self.assertEqual(reply["hookEventName"], "UserPromptSubmit")
+        for value in ("360,000", "360,001", "400,001"):
+            self.assertIn(value, reply["additionalContext"])
+        self.sample(360001)
+        self.assertIn("systemMessage", query())
+        self.assertEqual(set(query()), {"hookSpecificOutput"})
+        self.fire("PostCompact")
+        self.assertIn("최근 측정값 없음", query()["hookSpecificOutput"]["additionalContext"])
+        self.sample(370000)
+        self.assertNotIn("systemMessage", query())
+        self.sample(300000)
+        query()
+        self.sample(370000)
+        self.assertIn("systemMessage", query())
+
+    def test_status_missing_measurements(self):
+        def report():
+            return self.output("UserPromptSubmit", prompt="토큰 현황")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("최근 측정값 없음", report())
+        self.assertIn("360,000", report())
+        self.config.write_text('model_auto_compact_token_limit_scope = "body_after_prefix"')
+        self.sample(12345)
+        self.assertIn("12,345", report())
+        self.assertIn("추정할 수 없음", report())
 
     def test_two_cycles(self):
         self.sample(359999)
