@@ -1,0 +1,189 @@
+"""Codex chat notifications. Hook stdout contains only supported UI messages."""
+
+import json
+import os
+import sqlite3
+import sys
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+LOOKBACK_BYTES = 512 * 1024
+WARNING_PERCENT = 90
+# Existing databases store 0 immediately after compaction and 1 after a warning.
+WAIT_FOR_LOW = 0
+WARNED = 1
+ARMED_AFTER_LOW = 2
+STARTING = "이 대화의 자동 압축이 곧 시작됩니다."
+COMPLETED = "이전 대화의 컨텍스트 압축이 완료됐습니다."
+
+
+def positive(value):
+    return type(value) is int and value > 0
+
+
+def recent_samples(path, after):
+    """Read only complete records in a bounded tail of this chat's rollout."""
+    if not path:
+        return None
+    with open(path, "rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        start = max(after if after <= end else 0, end - LOOKBACK_BYTES, 0)
+        # Include the delimiter before the range so whole lines at 'after' survive.
+        stream.seek(max(0, start - 1))
+        data = stream.read(LOOKBACK_BYTES + 1)
+    if start:
+        _, _, data = data.partition(b"\n")
+    for line in reversed(data.split(b"\n")[:-1]):
+        if not any(marker in line for marker in (b'"token_count"', b'"compacted"', b'"context_compacted"')):
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        # If the transcript was unavailable on completion, only accept newer timestamps.
+        if after < 0:
+            try:
+                timestamp = datetime.fromisoformat(record["timestamp"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if timestamp.tzinfo is None or timestamp.timestamp() * 1000000 <= -after:
+                continue
+        payload = record.get("payload")
+        if record.get("type") == "compacted":
+            break
+        if record.get("type") != "event_msg" or not isinstance(payload, dict):
+            continue
+        if payload.get("type") == "context_compacted":
+            break
+        if payload.get("type") == "token_count":
+            info = payload.get("info")
+            if not isinstance(info, dict):
+                continue
+            usage = info.get("last_token_usage")
+            if isinstance(usage, dict) and positive(usage.get("total_tokens")):
+                yield usage["total_tokens"], info.get("model_context_window")
+    return None
+
+
+def local_settings(home, cwd):
+    files = [home / "config.toml"]
+    chain = [cwd, *cwd.parents]
+    for index, directory in enumerate(chain):
+        if (directory / ".git").exists():
+            files.extend(p / ".codex" / "config.toml" for p in reversed(chain[:index + 1]))
+            break
+    else:
+        files.append(cwd / ".codex" / "config.toml")
+    settings = {}
+    for path in dict.fromkeys(files):
+        if path.is_file():
+            with path.open("rb") as stream:
+                settings.update(tomllib.load(stream))
+    return settings
+
+
+def estimate_limit(home, cwd, model, usable):
+    settings = local_settings(home, cwd)
+    if settings.get("model_auto_compact_token_limit_scope", "total") != "total":
+        return None  # The transcript does not expose the carried prefix size.
+    metadata = {}
+    for filename in ("models_cache.codex_work_desktop.json", "models_cache.json"):
+        cache = home / filename
+        if cache.is_file():
+            with cache.open(encoding="utf-8") as stream:
+                models = json.load(stream).get("models", [])
+            metadata = next((entry for entry in models if entry.get("slug") == model), {})
+            if metadata:
+                break
+    percent = metadata.get("effective_context_window_percent", 95)
+    if not positive(percent) or percent > 100:
+        return None
+    if positive(usable):
+        window = usable * 100 // percent
+    else:
+        window = settings.get("model_context_window") or metadata.get("context_window")
+        maximum = metadata.get("max_context_window")
+        if positive(window) and positive(maximum):
+            window = min(window, maximum)
+        usable = window * percent // 100 if positive(window) else None
+    limits = []
+    if positive(window):
+        limits.extend((window * 9 // 10, usable))
+    configured = settings.get("model_auto_compact_token_limit", metadata.get("auto_compact_token_limit"))
+    if positive(configured):
+        limits.append(configured)
+    turn_percent = settings.get("model_post_turn_compact_threshold_percent")
+    if positive(turn_percent) and turn_percent <= 100 and positive(usable):
+        limits.append(usable * turn_percent // 100)
+    return min(limits) if limits else None
+
+
+def handle(event, data_dir, home):
+    name = event.get("hook_event_name")
+    session = event.get("session_id")
+    if not isinstance(session, str) or not session or event.get("agent_id") not in (None, session):
+        return
+    if name not in {"UserPromptSubmit", "PreToolUse", "Stop", "PreCompact", "PostCompact"}:
+        return
+    if name == "PreCompact" and event.get("trigger") != "auto":
+        return
+    path = event.get("transcript_path")
+    # Inherit the plugin directory ACL on Windows, including the local Codex runtime identity.
+    data_dir.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
+    db = sqlite3.connect(data_dir / "notifications.sqlite3", timeout=2)
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS cycles (session TEXT PRIMARY KEY, warned INTEGER, offset INTEGER)")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT warned, offset FROM cycles WHERE session = ?", (session,)).fetchone()
+            state, offset = row or (None, 0)
+            if name == "PostCompact":
+                try:
+                    offset = os.path.getsize(path)
+                except (OSError, TypeError):
+                    offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
+                db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WAIT_FOR_LOW, offset))
+                return COMPLETED
+            if state == WARNED:
+                return
+            message = STARTING
+            # Before the first compaction, its start event can substitute for a missing sample.
+            if name != "PreCompact" or state is not None:
+                samples = recent_samples(path, offset)
+                sample = next(samples, None)
+                if not sample:
+                    return
+                used, usable = sample
+                limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
+                if not limit:
+                    return
+                if used * 100 < limit * WARNING_PERCENT:
+                    if state == WAIT_FOR_LOW:
+                        db.execute("UPDATE cycles SET warned = ? WHERE session = ?", (ARMED_AFTER_LOW, session))
+                    return
+                # A low and the following high may both have arrived between two hooks.
+                if state == WAIT_FOR_LOW and not any(
+                    window == usable and count * 100 < limit * WARNING_PERCENT for count, window in samples
+                ):
+                    return
+                message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
+            db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WARNED, offset))
+            return message
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    event = json.load(sys.stdin.buffer)
+    try:
+        message = handle(event, Path(os.environ["PLUGIN_DATA"]),
+                         Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+    except (OSError, ValueError, KeyError, sqlite3.Error):
+        # The completion event itself is sufficient evidence, even if storage is unavailable.
+        message = COMPLETED if event.get("hook_event_name") == "PostCompact" and not event.get("agent_id") else None
+    if message:
+        print(json.dumps({"systemMessage": message}))
