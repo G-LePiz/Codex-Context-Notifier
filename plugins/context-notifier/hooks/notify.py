@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import sqlite3
 import sys
 import tomllib
@@ -217,5 +218,20 @@ if __name__ == "__main__":
                 output = {"systemMessage": COMPLETED}
             elif wants_status(event):
                 output = status_reply()
+    output = output or {}
+    if event.get("hook_event_name") == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
+        try:
+            archive = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))["archive_hook"]
+            extra = archive(event, Path(os.environ["PLUGIN_DATA"]),
+                            Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+        except (OSError, ValueError, KeyError, sqlite3.Error):
+            extra = {"systemMessage": "자동 보관 설정이나 보호 상태를 확인할 수 없어 보관을 건너뛰었습니다."}
+        for field, value in extra.items():
+            if field not in output:
+                output[field] = value
+            elif field == "systemMessage":
+                output[field] += "\n" + value
+            else:
+                output[field]["additionalContext"] += "\n" + value["additionalContext"]
     if output:
         print(json.dumps(output))

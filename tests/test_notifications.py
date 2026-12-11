@@ -46,6 +46,7 @@ class HookTests(unittest.TestCase):
     def test_status_and_warning_share_boundary(self):
         self.config.write_text("model_auto_compact_token_limit = 400001")
         self.sample(360000)
+        self.assertIn("오늘은 보관하지 않습니다", self.fire("UserPromptSubmit", prompt="안녕"))
         self.assertEqual(self.output("UserPromptSubmit", prompt="토큰 현황 기능 설명"), {})
         def query():
             return self.output("UserPromptSubmit", prompt="토큰 현황")
