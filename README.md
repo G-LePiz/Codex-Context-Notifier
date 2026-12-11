@@ -32,7 +32,7 @@ Codex가 해당 채팅의 **최근 요청 사용량**, **사전 알림 경고선
 Windows에서는 **PowerShell**, macOS와 Linux에서는 **터미널**을 여세요. `codex --version`으로 버전이 표시되면 아래 두 줄을 차례로 실행하세요. 첫 줄은 GitHub 저장소를 플러그인 목록에 등록하고, 둘째 줄은 컨텍스트 알림을 내 PC에 설치합니다.
 
 ```sh
-codex plugin marketplace add https://github.com/G-LePiz/context-notifier.git --ref main
+codex plugin marketplace add https://github.com/G-LePiz/Codex-Context-Notifier.git --ref main
 codex plugin add context-notifier@context-notifier-local
 ```
 
