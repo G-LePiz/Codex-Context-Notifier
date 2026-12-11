@@ -1,0 +1,10 @@
+{
+  "name": "context-notifier-local",
+  "interface": { "displayName": "컨텍스트 알림" },
+  "plugins": [{
+    "name": "context-notifier",
+    "source": { "source": "local", "path": "./plugins/context-notifier" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
+  }]
+}
