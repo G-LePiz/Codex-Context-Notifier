@@ -56,3 +56,24 @@ class AnalysisTests(unittest.TestCase):
         report = analyze(measure(io.BytesIO(raw),now,604800),now,5000)
         self.assertEqual(report["entries"],[dict(stamp=now-10,before=4500,after=None)])
         self.assertNotIn("minutes",report)
+
+    def test_ordinal_and_response_items(self):
+        rows = []
+        def add(age, kind, **payload):
+            rows.append(json.dumps(dict(timestamp=datetime.fromtimestamp(now-age,timezone.utc).isoformat(),
+                ordinal=len(rows),type=kind,payload=payload),separators=(",",":")).encode()+b"\n")
+        def count(age,used):
+            add(age,"event_msg",type="token_count",info=dict(model_context_window=10000,
+                last_token_usage=dict(total_tokens=used)))
+        count(450,9000)
+        add(420,"compacted",message="x"*1100000)
+        for i in range(4):
+            count(360-i*120,1000*(i+1))
+            if i<3:
+                add(350-i*120,"response_item",type="message",id="placeholder",role="user",content=[])
+                add(340-i*120,"response_item",type="message",id=None,role="assistant",content=[])
+        events=list(measure(io.BytesIO(b"".join(rows)),now,604800))
+        self.assertEqual(sum(e[1]=="user" for e in events),3)
+        result=analyze(events,now,9000)
+        self.assertEqual(result["turns"],5)
+        self.assertEqual(result["entries"],[dict(stamp=now-420,before=9000,after=1000)])

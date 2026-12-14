@@ -35,8 +35,13 @@ def records(stream):
 
 
 # Large compaction records can exceed a block. Read just the header.
-HEADER = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"compacted"')
+HEADER = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*"compacted"')
 EVENT = re.compile(rb'"payload"\s*:\s*\{\s*"type"\s*:\s*"(token_count|context_compacted|user_message)"')
+
+
+# Newer Codex builds emit response_item/message rather than event_msg/user_message.
+# Match the metadata prefix only. Never parse user content or embedded tool JSON.
+USER_ITEM = re.compile(rb'"type"\s*:\s*"response_item"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"message"\s*,\s*(?:"id"\s*:\s*(?:"[^"]*"|null)\s*,\s*)?"role"\s*:\s*"user"')
 
 
 def measurements(stream, now, span):
@@ -44,15 +49,16 @@ def measurements(stream, now, span):
         head = line[:256]
         marker = HEADER.match(head)
         part = EVENT.search(head)
-        if not marker and not part and b'"token_count"' not in head:
+        user = b'"response_item"' in head and USER_ITEM.search(head)
+        if not user and not marker and not part and b'"token_count"' not in head:
             continue
         try:
             if marker:
                 timestamp = marker[1].decode("ascii")
                 kind = "compact"
-            elif part and part[1] != b"token_count":
+            elif user or (part and part[1] != b"token_count"):
                 timestamp = re.match(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"', head)[1].decode("ascii")
-                kind = "user" if part[1]==b"user_message" else "compact"
+                kind = "user" if user or part[1]==b"user_message" else "compact"
             else:
                 if len(line) > BLOCK:
                     continue
