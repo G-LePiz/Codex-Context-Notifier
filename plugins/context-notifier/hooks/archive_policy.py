@@ -1,4 +1,5 @@
 """Daily archive eligibility. Only the desktop's registered tool can archive chats."""
+import hashlib
 import json
 import os
 import shlex
@@ -22,21 +23,71 @@ def readonly(path):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
 
 
-def preferences(data):
-    defaults = dict(percent=90, warning=True, completion=True, days=DAYS)
+RULE = dict(percent=90, warning=True, completion=True, multi=False, smart=False,
+            caution=70, early=85, urgent=95, showCaution=True, showEarly=True, showUrgent=True)
+
+
+def chat_key(sid):
+    return "c:"+hashlib.sha256(sid.encode()).hexdigest()
+
+
+def scope_keys(cwd=None, sid=None):
+    keys = ["global"]
+    if cwd and sid:
+        project = os.path.normcase(os.path.normpath(str(cwd).removeprefix("\\\\?\\")))
+        keys.extend(["p:"+hashlib.sha256(project.encode()).hexdigest(),
+                     chat_key(sid)])
+    elif sid:
+        keys.append(chat_key(sid))
+    return keys
+
+
+def validate_rule(rule):
+    if (not isinstance(rule,dict) or set(rule)!=set(RULE)
+            or any(type(rule[k]) is not type(v) for k,v in RULE.items())
+            or not 50 <= rule["percent"] <= 99
+            or not 1 <= rule["caution"] < rule["early"] < rule["urgent"] <= 99):
+        raise ValueError("Invalid notification profile")
+    return rule
+
+
+def profiles(db, keys, base):
+    values = [None]*len(keys)
+    if db and db.execute("SELECT 1 FROM sqlite_master WHERE name='alert_profiles' AND type='table'").fetchone():
+        for i,key in enumerate(keys):
+            row = db.execute("SELECT value FROM alert_profiles WHERE scope=?", (key,)).fetchone()
+            if row:
+                values[i] = validate_rule(json.loads(row[0]))
+    # Old trays may still change these global values.
+    values[0] = dict(values[0] or RULE, **{k:base[k] for k in ("percent","warning","completion")})
+    return values
+
+
+def preferences(data, cwd=None, sid=None):
+    defaults = dict(RULE, days=DAYS)
     path = data / "archive.sqlite3"
     if not path.is_file():
         return defaults
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.08)) as db:
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='options' AND type='table'").fetchone():
-                return defaults
-            row = db.execute("SELECT percent,warning,completion,days FROM options WHERE id=1").fetchone()
-            if row and all(type(x) is int for x in row) and 50 <= row[0] <= 99 and 1 <= row[3] <= 365:
-                return dict(percent=row[0], warning=bool(row[1]), completion=bool(row[2]), days=row[3])
-    except (sqlite3.Error, OSError):
-        pass
-    return defaults
+            db.execute("BEGIN")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='options' AND type='table'").fetchone():
+                row = db.execute("SELECT percent,warning,completion,days FROM options WHERE id=1").fetchone()
+                if row and all(type(x) is int for x in row) and 50 <= row[0] <= 99 and 1 <= row[3] <= 365:
+                    defaults.update(percent=row[0], warning=bool(row[1]), completion=bool(row[2]), days=row[3])
+            rules = profiles(db, scope_keys(cwd,sid), defaults)
+            return dict(defaults, **next(r for r in reversed(rules) if r))
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return defaults
+
+
+def thresholds(rule, limit):
+    def line(percent):
+        return (limit*percent+99)//100 if limit else None
+    if not rule["multi"]:
+        return None, line(rule["percent"]), None
+    return tuple(line(rule[k]) if rule["show"+k.capitalize()] else None
+                 for k in ("caution","early","urgent"))
 
 
 def latest_store(home, name):

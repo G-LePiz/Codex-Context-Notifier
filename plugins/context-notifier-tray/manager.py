@@ -71,7 +71,42 @@ def revision(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
-def save(data, values, previous, modern):
+def notification_context(core,home,data,sid,base):
+    policy = core.get("archive",{})
+    if "profiles" not in policy:
+        return None
+    keys = ["global"]
+    project = ""
+    if sid:
+        item = core["request"](home,"snapshot",[sid]).get("current") or {}
+        if item.get("sid")==sid and item.get("projectKey"):
+            keys += [item["projectKey"],policy["chat_key"](sid)]
+            project = item["projectName"]
+    if (data/"archive.sqlite3").exists():
+        with closing(policy["readonly"](data/"archive.sqlite3")) as db:
+            db.execute("BEGIN")
+            profiles = policy["profiles"](db,keys,base)
+    else:
+        profiles = policy["profiles"](None,keys,base)
+    return dict(keys=keys,profiles=profiles,project=project,
+                ruleRevision=revision([keys,profiles]),policy=policy)
+
+
+def write_profiles(db,context,profiles,expected,old):
+    keys,policy = context["keys"],context["policy"]
+    if (len(profiles)!=len(keys) or not profiles[0] or
+            revision([keys,policy["profiles"](db,keys,old)])!=expected):
+        raise ValueError("Notification settings changed")
+    db.execute("CREATE TABLE IF NOT EXISTS alert_profiles(scope TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for key,rule in zip(keys,profiles):
+        if rule is None:
+            db.execute("DELETE FROM alert_profiles WHERE scope=?",(key,))
+        else:
+            db.execute("INSERT OR REPLACE INTO alert_profiles VALUES(?,?)",
+                       (key,json.dumps(policy["validate_rule"](rule))))
+
+
+def save(data, values, previous, modern, update=None):
     if (set(values) != set(DEFAULTS) or any(type(values[k]) is not type(v) for k, v in DEFAULTS.items())
             or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
         raise ValueError("invalid preferences")
@@ -86,6 +121,8 @@ def save(data, values, previous, modern):
                     raise ValueError("settings changed")
                 if not modern and any(values[k] != old[k] for k in ("warning","completion","percent","days","archive")):
                     raise ValueError("requires core 0.8")
+                if update:
+                    write_profiles(db,*update,old)
                 db.execute("""CREATE TABLE IF NOT EXISTS options(id INTEGER PRIMARY KEY CHECK(id=1),
                     percent INTEGER,warning INTEGER,completion INTEGER,days INTEGER,widget INTEGER,
                     motion INTEGER,automatic INTEGER)""")
@@ -115,6 +152,10 @@ def manage(home, dashboard, action, payload):
     if action == "settings":
         values = load(data)
         result = core["request"](home, "settings", [])
+        context = notification_context(core,home,data,payload.get("sid"),values)
+        if context:
+            result.update(profiles=context["profiles"],ruleRevision=context["ruleRevision"],
+                          project=context["project"],sid=payload.get("sid"))
         return dict(result, options=values, optionsRevision=revision(values), supportsOptions=modern,
                     core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
     if action != "save":
@@ -123,7 +164,18 @@ def manage(home, dashboard, action, payload):
     if revision(old) != payload["optionsRevision"]:
         return {"error": "설정이 바뀌었습니다. 다시 열어 주세요."}
     values = payload["options"]
-    save(data, values, payload["optionsRevision"], modern)
+    update = rollback = None
+    if payload.get("profiles"):
+        ctx = notification_context(core,home,data,payload.get("sid"),old)
+        if not ctx or payload["ruleRevision"]!=ctx["ruleRevision"]:
+            return {"error":"채팅 또는 알림 설정이 변경되었습니다. 다시 열어 주세요."}
+        profiles = payload["profiles"]
+        for key in ("percent","warning","completion"):
+            profiles[0][key] = values[key]
+        if profiles!=ctx["profiles"]:
+            update = (ctx,profiles,ctx["ruleRevision"])
+            rollback = (ctx,ctx["profiles"],revision([ctx["keys"],profiles]))
+    save(data, values, payload["optionsRevision"], modern,update)
     if payload.get("changeLimit"):
         try:
             result = core["request"](home, "save", [payload["revision"], payload["amount"], payload["window"]])
@@ -131,7 +183,7 @@ def manage(home, dashboard, action, payload):
                 raise ValueError("revision")
         except Exception:
             try:
-                save(data, old, revision(values), modern)
+                save(data, old, revision(values), modern,rollback)
             except Exception:
                 return {"error": "일부 설정이 저장됐습니다. 설정을 다시 열어 확인하세요."}
             return {"error": "압축 기준을 저장할 수 없습니다. 설정을 다시 열어 주세요."}

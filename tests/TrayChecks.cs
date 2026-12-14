@@ -322,6 +322,16 @@ namespace ContextNotifier {
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
             t.Press("PolicyTab"); t.Capture(export,"policies");
+            if(t.setting.profiles!=null) {
+                if(t.setting.profiles.Length!=3 || t.On("Smart") || t.On("Multi"))throw new Exception("Default rules");
+                t.Press("ProjectRule"); t.Press("OverrideRule"); t.Press("Multi"); t.Press("Smart");
+                t.Get<TextBox>("Early").Text="96"; t.Press("Save");
+                if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Stage order");
+                t.Get<TextBox>("Early").Text="82"; t.Press("ChatRule");
+                if(!t.On("Multi") || t.Get<StackPanel>("RuleFields").IsEnabled)throw new Exception("Inheritance");
+                t.Press("OverrideRule"); t.Press("ShowCaution"); t.Press("ProjectRule"); t.Capture(export,"rules");
+                t.Press("GlobalRule");
+            }
             if(t.setting.supportsOptions) {
                 t.Get<TextBox>("Days").Text="0"; t.Press("Save");
                 if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Day validation");
@@ -329,7 +339,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.10.1"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.11.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
@@ -340,6 +350,19 @@ namespace ContextNotifier {
             t.Press("Settings"); t.Pump();
             if(t.On("Automatic") || t.On("MotionOn") || (t.setting.supportsOptions &&
                (t.On("Warn") || t.Get<TextBox>("Days").Text!="45")))throw new Exception("Persistence");
+            if(t.setting.profiles!=null) {
+                t.Press("PolicyTab"); t.Press("ChatRule");
+                if(!t.On("Smart") || t.On("ShowCaution") || t.Get<TextBox>("Early").Text!="82" ||
+                    t.current.warning!=200736 || t.current.urgent!=232560 || t.current.caution.HasValue)
+                    throw new Exception("Scoped settings");
+                t.Press("OverrideRule"); t.Press("Save"); t.Pump();
+                if(t.current.caution!=171360)throw new Exception("Restore project");
+                t.Press("Settings"); t.Pump(); t.Press("PolicyTab"); t.Press("ProjectRule");
+                t.Press("OverrideRule"); t.Press("Save"); t.Pump();
+                if(t.current.multi || t.current.warning!=220320)throw new Exception("Restore global");
+                t.Press("Settings"); t.Pump();
+                Console.WriteLine("Global, project, chat, thresholds and restore passed");
+            }
             Console.WriteLine("Settings pages, validation, save and persistence passed");
             t.Get<TextBox>("Amount").Text="1"; t.Press("Save");
             if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Range guard");

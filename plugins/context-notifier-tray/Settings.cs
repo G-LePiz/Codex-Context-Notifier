@@ -13,6 +13,8 @@ namespace ContextNotifier {
     public int percent=90, days=30;
  }
  public sealed partial class Reply {
+    public NotificationRule[] profiles;
+    public string sid, ruleRevision, project;
     public Preferences options;
     public string optionsRevision, core, latestCore, latestTray, sha;
     public bool supportsOptions, coreNew, trayNew;
@@ -98,6 +100,7 @@ namespace ContextNotifier {
         ShowVersions();
     }
     void SetupSettings() {
+        InitRules();
         Click("GeneralTab",()=>Page("General"));
         Click("PolicyTab",()=>Page("Policy"));
         Click("UpdateTab",()=>Page("Update"));
@@ -124,17 +127,23 @@ namespace ContextNotifier {
         Get<TextBox>("Days").Text=o.days.ToString();
         Get<TextBlock>("Support").Text=r.supportsOptions?"알림 및 자동 보관":"본체 0.8.0 이상에서 변경할 수 있습니다.";
         Get<StackPanel>("Policies").IsEnabled=r.supportsOptions;
+        LoadRules();
         Appearance();
         ShowVersions();
     }
     bool ValidateOptions() {
         var o=setting.options;
-        if(!int.TryParse(Get<TextBox>("WarnAt").Text,out o.percent) || o.percent<50 || o.percent>99 ||
+        if(setting.profiles!=null) {
+            if(!StoreRule()){Page("Policy");Notice("주의, 경고, 임박은 1~99 사이에서 오름차순으로 입력하세요. 단일 알림은 50~99%입니다.");return false;}
+            var globalRule=setting.profiles[0];
+            o.warning=globalRule.warning; o.completion=globalRule.completion; o.percent=globalRule.percent;
+        } else { o.warning=On("Warn"); o.completion=On("Done"); }
+        if((setting.profiles==null && (!int.TryParse(Get<TextBox>("WarnAt").Text,out o.percent) || o.percent<50 || o.percent>99)) ||
            !int.TryParse(Get<TextBox>("Days").Text,out o.days) || o.days<1 || o.days>365) {
             Page("Policy"); Notice("알림 비율은 50~99, 보관 기간은 1~365 사이의 정수로 입력하세요.");return false;
         }
         o.motion=On("MotionOn"); o.widget=On("WidgetOn"); o.automatic=On("Automatic");
-        o.startup=On("Login"); o.warning=On("Warn"); o.completion=On("Done"); o.archive=On("Archive");
+        o.startup=On("Login"); o.archive=On("Archive");
         return true;
     }
  }

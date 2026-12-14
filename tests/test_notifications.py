@@ -48,6 +48,79 @@ class HookTests(unittest.TestCase):
     def fire(self, name, **extra):
         return self.output(name, **extra).get("systemMessage")
 
+    def profile(self, scope=0, sid="main", **fields):
+        import runpy
+        policy=runpy.run_path(str(PLUGIN/"hooks/archive_policy.py"))
+        data=self.root/"data"
+        data.mkdir(exist_ok=True)
+        key=policy["scope_keys"](self.root,sid)[scope]
+        rule=policy["validate_rule"](dict(policy["RULE"],**fields))
+        db=sqlite3.connect(data/"archive.sqlite3")
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS alert_profiles(scope TEXT PRIMARY KEY,value TEXT)")
+            db.execute("INSERT OR REPLACE INTO alert_profiles VALUES (?,?)",(key,json.dumps(rule)))
+        db.close()
+
+    def test_staged_cycle_and_jump(self):
+        self.profile(multi=True)
+        self.sample(280000)
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(340000)
+        self.assertIn("85%", self.fire("PreToolUse"))
+        self.assertIsNone(self.fire("Stop"))
+        status=self.output("UserPromptSubmit",prompt="토큰 현황")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("경고선: 380,000",status)
+        self.sample(380000)
+        self.assertIn("95%",self.fire("Stop"))
+        self.assertIsNone(self.fire("PreCompact"))
+        self.assertIn("완료",self.fire("PostCompact"))
+        self.sample(390000)
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(300000)
+        self.sample(385000)
+        self.assertIn("95%",self.fire("Stop"))
+        self.sample(355000)
+        self.assertIsNone(self.fire("Stop"))
+        self.assertIsNone(self.fire("PreCompact"))
+
+    def test_notification_scope_and_mute(self):
+        self.profile(1,multi=True,early=80)
+        self.profile(2,warning=False,completion=False)
+        self.sample(325000)
+        self.assertIsNone(self.fire("Stop"))
+        self.assertIsNone(self.fire("PostCompact"))
+        self.assertIn("80%",self.fire("Stop",session_id="second"))
+        self.assertIsNone(self.fire("Stop",session_id="other",cwd=str(self.root/"other")))
+        self.profile(2,"third",multi=True,showEarly=False)
+        self.assertIsNone(self.fire("Stop",session_id="third"))
+        self.sample(390000)
+        self.assertIn("95%",self.fire("Stop",session_id="third"))
+        self.assertIsNone(self.fire("Stop",session_id="third"))
+
+    def test_smart_burst_and_cooldown(self):
+        self.profile(smart=True)
+        from datetime import timedelta
+        def populate(age):
+            self.log.write_bytes(b"")
+            for i in range(3):
+                self.sample(200000+30000*i)
+            rows=[json.loads(line) for line in self.log.read_bytes().splitlines()]
+            for i,row in enumerate(rows):
+                row["timestamp"]=(datetime.now(timezone.utc)-timedelta(seconds=age+120*(2-i))).isoformat()
+            self.log.write_text("".join(json.dumps(r)+"\n" for r in rows))
+        populate(180)
+        self.assertIsNone(self.fire("Stop"))
+        populate(0)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+            notices=list(ex.map(self.fire,["Stop","PreToolUse","Stop"]))
+        self.assertEqual(sum("빠른 증가" in (m or "") for m in notices),1)
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(360000)
+        self.assertIn("가까워졌습니다",self.fire("Stop"))
+        history=self.output("UserPromptSubmit",prompt="알림 내역")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("스마트 알림",history)
+        self.assertIn("사전 2건",history)
+
     def test_custom_alerts(self):
         import runpy
         m = runpy.run_path(str(PLUGIN.parent/"context-notifier-tray/manager.py"))
@@ -266,7 +339,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.9.0", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.10.0", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

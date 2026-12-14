@@ -61,7 +61,7 @@ def dashboard(home, data, selected=None):
         if not chat:
             return choices, {}
         sid, title, path, cwd, model = chat
-        cycle = db.execute("SELECT offset FROM cycles WHERE session=?", (sid,)).fetchone()
+        cycle = db.execute("SELECT offset,warned FROM cycles WHERE session=?", (sid,)).fetchone()
         last = None
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='last_compact'").fetchone():
             last = db.execute("SELECT stamp FROM last_compact WHERE session=?", (sid,)).fetchone()
@@ -72,9 +72,14 @@ def dashboard(home, data, selected=None):
         limit = notify["estimate_limit"](home, local_path(cwd), model, window)
     except (OSError, ValueError, TypeError, AttributeError):
         limit = None
+    rules = archive["preferences"](data, cwd, sid)
+    caution, early, urgent = archive["thresholds"](rules, limit)
+    warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage,
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
-        limit=limit, warning=(limit * archive["preferences"](data)["percent"] + 99) // 100 if limit else None)
+        limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
+        urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,
+        projectName=Path(cwd).name if cwd else None)
 
 
 def read_setting(home):

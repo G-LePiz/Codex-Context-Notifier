@@ -22,7 +22,8 @@ namespace ContextNotifier {
  }
  public sealed class Sample {
     public string sid, title, time, compact;
-    public long? used, window, limit, warning;
+    public long? used, window, limit, warning, caution, early, urgent;
+    public bool multi;
     public Usage usage;
  }
  public sealed partial class Reply {
@@ -549,14 +550,15 @@ namespace ContextNotifier {
         Get<TextBlock>("Mode").Text=selected==null?"자동":"고정";
         bool valid=d.used.HasValue && d.window>0;
         double ratio=valid?(double)d.used.Value/d.window.Value:0;
-        bool warn=d.used>=d.warning;
+        int level=Level(d);
+        bool warn=level==2, attention=level==1 || level==3;
         var status=Get<TextBlock>("Health");
-        status.Text=delayed?"조회 지연":!valid?"측정 대기":warn?"압축 임박":ratio>=.7?"주의":"여유";
-        var color=ColorOf(delayed?(light?"#984B00":"#FFCA81"):warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
+        status.Text=delayed?"조회 지연":!valid?"측정 대기":warn?"압축 임박":level==3?"경고":attention?"주의":"여유";
+        var color=ColorOf(delayed?(light?"#984B00":"#FFCA81"):warn?(light?"#AC243A":"#FF99A6"):attention?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
         status.Foreground=Motion?Blend(status.Foreground,color,updateUsage?300:250):color;
         Get<TextBlock>("Size").Text=Num(d.used)+" / "+Num(d.window);
         var fill=Get<Border>("Fill");
-        var gradient=warn?Gradient("#F0826D","#EC365D"):ratio>=.7?Gradient("#F39B32","#D46A10"):Gradient("#2977F4","#14B69D");
+        var gradient=warn?Gradient("#F0826D","#EC365D"):attention?Gradient("#F39B32","#D46A10"):Gradient("#2977F4","#14B69D");
         fill.Background=Motion?Blend(fill.Background,gradient,300):gradient;
         if(updateUsage) PaintUsage(ratio,valid,animate);
         Get<TextBlock>("LeftCount").Text=Delta(d.limit,d.used);
@@ -602,7 +604,7 @@ namespace ContextNotifier {
             LoadOptions(r);
             field.Text=r.value.HasValue?r.value.Value.ToString():"자동";
             Get<Button>("Save").IsEnabled=true;
-        });
+        },new {sid=current==null?null:current.sid});
     }
     void Cancel() {
         setting=null;
@@ -631,7 +633,7 @@ namespace ContextNotifier {
         modal=true;
         Get<Button>("Save").IsEnabled=false;
         Get<Button>("Cancel").IsEnabled=false;
-        var input=new {options=setting.options,optionsRevision=setting.optionsRevision,revision=setting.revision,
+        var input=new {sid=setting.sid,profiles=setting.profiles,ruleRevision=setting.ruleRevision,options=setting.options,optionsRevision=setting.optionsRevision,revision=setting.revision,
                        amount=val=="자동"?"auto":val,changeLimit=change,window=current==null?0:current.window};
         Request("save",r=>{
             modal=false;

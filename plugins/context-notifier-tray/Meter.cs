@@ -29,11 +29,14 @@ namespace ContextNotifier {
     static double Rate(Sample d) { return Known(d)?100.0*d.used.Value/d.window.Value:0; }
     static int Level(Sample d) {
         if(!Known(d))return -1;
+        if(d.multi && d.limit.HasValue)
+            return d.used>=d.urgent?2:d.used>=d.early?3:d.used>=d.caution?1:0;
         return (d.warning.HasValue?d.used>=d.warning:Rate(d)>=85)?2:Rate(d)>=70?1:0;
     }
     static string Tint(int level,bool day) {
         if(level<0)return day?"#465A74":"#BDCBDB";
         if(level==2)return day?"#BC2440":"#FF8799";
+        if(level==3)return day?"#B44200":"#FF9852";
         if(level==1)return day?"#9D5000":"#FFB951";
         return day?"#0865C5":"#76C5FF";
     }
@@ -212,7 +215,7 @@ namespace ContextNotifier {
         r["Line"]=ColorOf(day?"#26172E4A":"#35C6DFFF");
         r["Tint"]=ColorOf(Tint(level,day));
         Label("Chat").Text=d==null?"컨텍스트 알림":d.title;
-        Label("Badge").Text=delayed?"조회 지연":level<0?"측정 대기":level==2?"압축 임박":level==1?"주의":"여유";
+        Label("Badge").Text=delayed?"조회 지연":level<0?"측정 대기":level==2?"압축 임박":level==3?"경고":level==1?"주의":"여유";
         Label("Rate").Text=Known(d)?Rate(d).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         Label("Tokens").Text=Known(d)?Num(d.used)+" / "+Num(d.window):"";
         ((Border)mini.FindName("Meter")).Width=294*Math.Min(1,Rate(d)/100);

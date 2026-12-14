@@ -209,21 +209,61 @@
        <StackPanel>
         <TextBlock Name="Support" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
         <StackPanel Name="Policies">
-         <DockPanel LastChildFill="False">
-          <TextBlock VerticalAlignment="Center" Text="사전 알림"/>
-          <Button DockPanel.Dock="Right" Name="Warn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
-         </DockPanel>
-         <DockPanel LastChildFill="False">
-          <TextBlock VerticalAlignment="Center" Text="압축 기준 대비 비율 · 50~99%"/>
-          <TextBox DockPanel.Dock="Right" Name="WarnAt" Width="58" MaxLength="3" Padding="8,5" Margin="2,4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="압축 기준 대비 비율 · 50~99%"/>
-         </DockPanel>
-         <DockPanel LastChildFill="False">
-          <TextBlock VerticalAlignment="Center" Text="압축 완료 알림"/>
-          <Button DockPanel.Dock="Right" Name="Done" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
-         </DockPanel>
+         <StackPanel Name="Scopes" Visibility="Collapsed">
+          <UniformGrid Columns="3">
+           <Button  Name="GlobalRule" Content="전체" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+           <Button  Name="ProjectRule" Content="프로젝트" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+           <Button  Name="ChatRule" Content="채팅" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+          </UniformGrid>
+          <TextBlock Name="RuleTarget" Style="{StaticResource Quiet}" Margin="2,6" TextTrimming="CharacterEllipsis"/>
+          <Button  Name="OverrideRule" Content="상위 설정 사용 중" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+         </StackPanel>
+         <StackPanel Name="RuleFields">
+          <DockPanel LastChildFill="False">
+           <TextBlock VerticalAlignment="Center" Text="사전 알림"/>
+           <Button DockPanel.Dock="Right" Name="Warn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+          </DockPanel>
+          <DockPanel Name="MultiRow" LastChildFill="False">
+           <TextBlock VerticalAlignment="Center" Text="다단계 알림"/>
+           <Button DockPanel.Dock="Right" Name="Multi" Content="꺼짐" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+          </DockPanel>
+          <StackPanel Name="SinglePercent">
+           <DockPanel LastChildFill="False">
+            <TextBlock VerticalAlignment="Center" Text="압축 기준 대비 비율 · 50~99%"/>
+            <TextBox DockPanel.Dock="Right" Name="WarnAt" Width="58" MaxLength="3" Padding="8,5" Margin="2,4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="압축 기준 대비 비율 · 50~99%"/>
+           </DockPanel>
+          </StackPanel>
+          <StackPanel Name="Stages" Visibility="Collapsed">
+           <DockPanel LastChildFill="False">
+            <TextBlock VerticalAlignment="Center" Text="주의 · 색상만 (%)"/>
+            <Button DockPanel.Dock="Right" Name="ShowCaution" Content="켜짐" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+            <TextBox DockPanel.Dock="Right" Name="Caution" Width="52" MaxLength="2" Padding="8,5" Margin="4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="주의 · 색상만 (%)"/>
+           </DockPanel>
+           <DockPanel LastChildFill="False">
+            <TextBlock VerticalAlignment="Center" Text="경고 (%)"/>
+            <Button DockPanel.Dock="Right" Name="ShowEarly" Content="켜짐" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+            <TextBox DockPanel.Dock="Right" Name="Early" Width="52" MaxLength="2" Padding="8,5" Margin="4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="경고 (%)"/>
+           </DockPanel>
+           <DockPanel LastChildFill="False">
+            <TextBlock VerticalAlignment="Center" Text="임박 (%)"/>
+            <Button DockPanel.Dock="Right" Name="ShowUrgent" Content="켜짐" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+            <TextBox DockPanel.Dock="Right" Name="Urgent" Width="52" MaxLength="2" Padding="8,5" Margin="4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="임박 (%)"/>
+           </DockPanel>
+           <TextBlock Style="{StaticResource Quiet}" Text="예상 압축 기준의 1~99% · 오름차순" Margin="0,5"/>
+          </StackPanel>
+          <DockPanel Name="SmartRow" LastChildFill="False">
+           <TextBlock VerticalAlignment="Center" Text="스마트 알림"/>
+           <Button DockPanel.Dock="Right" Name="Smart" Content="꺼짐" Margin="2,3" Padding="9,7" Background="{DynamicResource Card}"/>
+          </DockPanel>
+          <TextBlock Name="SmartInfo" Style="{StaticResource Quiet}" TextWrapping="Wrap" Text="10분 이내 압축이 예상되는 급증을 감지합니다.&#xA;사전 알림이 켜져 있을 때만 작동합니다." Margin="0,4"/>
+          <DockPanel LastChildFill="False">
+           <TextBlock VerticalAlignment="Center" Text="압축 완료 알림"/>
+           <Button DockPanel.Dock="Right" Name="Done" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+          </DockPanel>
+         </StackPanel>
          <Border Height="1" Background="{DynamicResource Line}" Margin="0,8"/>
          <DockPanel LastChildFill="False">
-          <TextBlock VerticalAlignment="Center" Text="채팅 자동 보관"/>
+          <TextBlock VerticalAlignment="Center" Text="채팅 자동 보관 · 전체"/>
           <Button DockPanel.Dock="Right" Name="Archive" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
          </DockPanel>
          <DockPanel LastChildFill="False">

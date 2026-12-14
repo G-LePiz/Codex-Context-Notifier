@@ -16,6 +16,7 @@ LOOKBACK_BYTES = 512 * 1024
 WAIT_FOR_LOW = 0
 WARNED = 1
 ARMED_AFTER_LOW = 2
+EARLY_SENT = 3
 STARTING = "이 대화의 자동 압축이 곧 시작됩니다."
 COMPLETED = "이전 대화의 컨텍스트 압축이 완료됐습니다."
 
@@ -200,6 +201,40 @@ def issue(delivery, stage, exc):
         delivery.setdefault("problem", (stage, getattr(exc, "sqlite_errorname", type(exc).__name__)))
 
 
+def smart_notice(sample, samples, limit, now):
+    """Only consume the bounded tail already opened for the regular warning."""
+    latest, window, _, stamp = sample
+    if not positive(window) or latest >= limit:
+        return None
+    try:
+        end = datetime.fromisoformat(stamp)
+        if not end.tzinfo or not 0 <= now-end.timestamp() <= 90:
+            return None
+        elapsed = count = 0
+        for used, size, _, raw in samples:
+            if size != window:
+                break
+            earlier = datetime.fromisoformat(raw)
+            seconds = (end-earlier).total_seconds()
+            if seconds < elapsed or seconds > 300:
+                break
+            if seconds == elapsed:
+                continue
+            elapsed, start = seconds, used
+            count += 1
+        if count < 2 or elapsed < 120:
+            return None
+        delta = latest-start
+        if delta < window*.05 or (limit-latest)*elapsed > delta*600:
+            return None
+        from math import ceil
+        minutes = ceil((limit-latest)*elapsed/(60*delta))
+        return (f"사용량 빠른 증가 · 최근 {int(elapsed//60)}분 {int(elapsed%60)}초 동안 {delta:,}토큰 증가. "
+                f"현재 속도라면 압축까지 약 {minutes}분으로 추정합니다.")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def handle(event, data_dir, home, delivery=None):
     name = event.get("hook_event_name")
     session = event.get("session_id")
@@ -215,7 +250,7 @@ def handle(event, data_dir, home, delivery=None):
     queue = data_dir / "recovery.sqlite3"
     command = str(event.get("prompt", "")).strip() if name == "UserPromptSubmit" else ""
     policy = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))
-    prefs = policy["preferences"](data_dir)
+    prefs = policy["preferences"](data_dir, event.get("cwd"), session)
     if delivery is not None:
         delivery["policy"] = policy
         delivery["completion"] = prefs["completion"]
@@ -253,14 +288,15 @@ def handle(event, data_dir, home, delivery=None):
         measured = None
 
         def evaluate(state, offset):
-            nonlocal measured
+            nonlocal measured, notice_kind
+            notice_kind = "warning"
             query = wants_status(event)
             if (state == WARNED or not prefs["warning"]) and not query and command != "컨텍스트 진단":
                 return {}, None
             output = {}
             message = STARTING
             # Before the first compaction, its start event can substitute for a missing sample.
-            if name != "PreCompact" or state is not None:
+            if name != "PreCompact" or state is not None or prefs["multi"]:
                 samples = recent_samples(path, offset)
                 try:
                     sample = next(samples, None)
@@ -278,22 +314,55 @@ def handle(event, data_dir, home, delivery=None):
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     issue(delivery, "settings", exc)
                     limit = None
-                threshold = (limit * prefs["percent"] + 99) // 100 if limit else None
+                _, early, urgent = policy["thresholds"](prefs,limit)
+                threshold = early or urgent
+                display = urgent if state==EARLY_SENT and urgent else threshold
                 if detailed:
                     last = db.execute("SELECT stamp FROM last_compact WHERE session = ?", (session,)).fetchone()
-                    output = detail_reply(sample, threshold, limit, last[0] if last else None)
+                    output = detail_reply(sample, display, limit, last[0] if last else None)
                 elif query:
-                    output = status_reply(used, threshold, limit)
-                if not prefs["warning"] or state == WARNED or used is None or threshold is None:
+                    output = status_reply(used, display, limit)
+                if query and (prefs["multi"] or prefs["smart"] or not prefs["warning"]):
+                    lines = ["사전 알림 꺼짐"] if not prefs["warning"] else []
+                    if prefs["multi"]:
+                        for label, tokens in (("경고",early),("임박",urgent)):
+                            if tokens:
+                                lines.append(f"{label} 기준 {tokens:,}토큰")
+                    if prefs["smart"] and prefs["warning"]:
+                        lines.append("스마트 알림 켜짐")
+                    output["hookSpecificOutput"]["additionalContext"] += "\n" + " · ".join(lines)
+                if not prefs["warning"] or state == WARNED or used is None or not limit:
                     return output, None
-                if used < threshold:
+                # Rearm only below the first active threshold after compaction.
+                gate = threshold or (limit*prefs["percent"]+99)//100
+                if used < gate:
                     if state == WAIT_FOR_LOW:
                         return output, ARMED_AFTER_LOW
+                    if prefs["smart"] and state!=EARLY_SENT and measured:
+                        notice = smart_notice(sample, samples, limit, time.time())
+                        if notice:
+                            notice_kind = "smart"
+                            output["systemMessage"] = notice
+                            return output, ARMED_AFTER_LOW
                     return output, None
-                # A low and the following high may both have arrived between two hooks.
-                if state == WAIT_FOR_LOW and not any(
-                    window == usable and count < threshold for count, window, _, _ in samples
-                ):
+                if not threshold or (state == WAIT_FOR_LOW and not any(
+                    window == usable and count < gate for count, window, _, _ in samples
+                )):
+                    return output, None
+                if prefs["multi"]:
+                    # A jump across several boundaries yields only the highest notice.
+                    if urgent and used >= urgent:
+                        notice_kind = "urgent"
+                        message = f"압축 임박 · 예상 압축 기준의 {prefs['urgent']}% 도달"
+                        change = WARNED
+                    elif early and used >= early and state != EARLY_SENT:
+                        message = f"사전 경고 · 예상 압축 기준의 {prefs['early']}% 도달"
+                        change = EARLY_SENT if urgent else WARNED
+                    else:
+                        return output, None
+                    output["systemMessage"] = f"{message}. 사용량 {used:,}토큰 · 예상 기준 {limit:,}토큰."
+                    return output, change
+                if state == EARLY_SENT:
                     return output, None
                 message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
             if not prefs["warning"]:
@@ -305,6 +374,7 @@ def handle(event, data_dir, home, delivery=None):
             return db.execute("SELECT warned, offset FROM cycles WHERE session=?", (session,)).fetchone()
 
         # Never hold a writer lock while reading a transcript or parsing model metadata.
+        notice_kind = None
         for attempt in range(3):
             before = cycle()
             state, offset = before or (None, 0)
@@ -330,8 +400,18 @@ def handle(event, data_dir, home, delivery=None):
                                "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
                 if change is not None:
                     db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, change, offset))
-                if change == WARNED:
-                    alerts["record"](db, session, "warning", alerts["now"]())
+                if notice_kind=="smart":
+                    # Check under the same write lock even when the cycle state is unchanged.
+                    db.execute("CREATE TABLE IF NOT EXISTS smart_sent(session TEXT PRIMARY KEY, stamp REAL)")
+                    previous = db.execute("SELECT stamp FROM smart_sent WHERE session=?", (session,)).fetchone()
+                    now = time.time()
+                    if previous and now-previous[0]<900:
+                        output.pop("systemMessage",None)
+                    else:
+                        db.execute("INSERT OR REPLACE INTO smart_sent VALUES(?,?)",(session,now))
+                        alerts["record"](db, session, notice_kind, alerts["now"]())
+                elif change in (WARNED,EARLY_SENT):
+                    alerts["record"](db, session, notice_kind, alerts["now"]())
                 return output
         raise sqlite3.OperationalError("concurrent cycle changes")
     finally:
