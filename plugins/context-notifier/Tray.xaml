@@ -6,6 +6,13 @@
  <Window.Resources>
   <Style TargetType="TextBlock">
    <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+   <!-- Render glyphs at 2x without changing the font size or layout. -->
+   <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
+   <Setter Property="CacheMode">
+    <Setter.Value>
+     <BitmapCache RenderAtScale="2" EnableClearType="False" SnapsToDevicePixels="True"/>
+    </Setter.Value>
+   </Setter>
   </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -62,7 +69,7 @@
      <Button Name="SelectChat" HorizontalContentAlignment="Stretch" Padding="12,10" Background="{DynamicResource Card}">
       <DockPanel>
        <TextBlock Name="Mode" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,9,0"/>
-       <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+       <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" Style="{x:Null}" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
        <TextBlock Name="TitleText" Text="불러오는 중…" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
       </DockPanel>
      </Button>
@@ -95,7 +102,7 @@
        <StackPanel Name="Metrics"/>
        <Border Height="1" Background="{DynamicResource Line}" Margin="0,8,0,5"/>
        <Button Name="Expand" HorizontalContentAlignment="Stretch" Padding="1,7">
-        <Grid><TextBlock Text="실측 내역" FontWeight="SemiBold"/><TextBlock Name="Chevron" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
+        <Grid><TextBlock Text="실측 내역" FontWeight="SemiBold"/><TextBlock Name="Chevron" Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
        </Button>
        <StackPanel Name="Details" Visibility="Collapsed" Margin="0,0,0,6"/>
       </StackPanel>
@@ -106,7 +113,7 @@
        <TextBlock Name="Compacted" Style="{StaticResource Quiet}" Margin="0,4,0,0"/>
       </StackPanel>
       <Button Name="Settings" HorizontalAlignment="Right" Background="{DynamicResource Card}" Padding="12,9" IsEnabled="False">
-       <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="압축 설정"/></StackPanel>
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="압축 설정"/></StackPanel>
       </Button>
      </Grid>
     </StackPanel>

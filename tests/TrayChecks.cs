@@ -27,6 +27,12 @@ namespace ContextNotifier {
         if (updating) throw new Exception("Timeout");
         win.UpdateLayout();
     }
+    static void CheckCache(TextBlock text) {
+        var cache=text.CacheMode as BitmapCache;
+        if(cache==null || cache.RenderAtScale!=2 || cache.EnableClearType || !cache.SnapsToDevicePixels ||
+            RenderOptions.GetBitmapScalingMode(text)!=BitmapScalingMode.HighQuality)
+            throw new Exception("Unexpected glyph cache: "+text.Name);
+    }
     void Capture(string dir, string key) {
         Pump();
         var body = Get<TextBlock>("TitleText");
@@ -39,9 +45,13 @@ namespace ContextNotifier {
             throw new Exception("Unexpected popup typography");
         foreach(var name in new[]{"Updated","Compacted","Health","Range"})
             if(Get<TextBlock>(name).FontSize!=13)throw new Exception("Small text: "+name);
+        foreach(var name in new[]{"TitleText","Updated","Compacted","Health","Range","Percent","Size","LeftCount"})
+            CheckCache(Get<TextBlock>(name));
+        if(Get<TextBlock>("Chevron").CacheMode!=null)throw new Exception("Icon cached as text");
         if(key!="settings") {
             foreach(var value in metrics) {
                 if(!value.IsVisible)continue;
+                CheckCache(value);
                 var row=(Grid)value.Parent;
                 if(row.Children[0].DesiredSize.Width+value.DesiredSize.Width>row.ActualWidth)
                     throw new Exception("Overlapping metric");
@@ -67,6 +77,7 @@ namespace ContextNotifier {
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
             if(items.Count<2)throw new Exception("Empty");
+            CheckCache((TextBlock)((Button)items[1]).Content);
             Console.WriteLine("Choices "+items.Count);
             ((Button)items[items.Count-1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
             if(t.current==null||t.current.sid!=t.selected)throw new Exception("Switch failed");
