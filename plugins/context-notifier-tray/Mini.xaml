@@ -2,9 +2,21 @@
  Title="컨텍스트 사용량" WindowStyle="None" ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False"
  ShowActivated="False" Focusable="False" AllowsTransparency="True" Background="Transparent"
  Width="356" SizeToContent="Height" UseLayoutRounding="True" FontFamily="Pretendard, Segoe UI, Malgun Gothic"
- TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" FontSize="13" Foreground="{DynamicResource Ink}">
- <Border CornerRadius="16" Margin="12" Padding="18,15" Background="{DynamicResource Panel}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
-  <Border.Effect><DropShadowEffect BlurRadius="13" ShadowDepth="3" Opacity=".26"/></Border.Effect>
+ TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Fixed"
+ FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Ink}">
+ <Window.Resources>
+  <Style TargetType="TextBlock">
+   <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+   <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
+   <Setter Property="CacheMode" Value="{DynamicResource TextCache}"/>
+  </Style>
+ </Window.Resources>
+ <Grid Margin="12">
+  <!-- Keep the shadow off the text and graph rendering surface. -->
+  <Border CornerRadius="16" Background="{DynamicResource Panel}" IsHitTestVisible="False">
+   <Border.Effect><DropShadowEffect BlurRadius="13" ShadowDepth="3" Opacity=".26"/></Border.Effect>
+  </Border>
+  <Border CornerRadius="16" Padding="18,15" BorderThickness="1" BorderBrush="{DynamicResource Line}">
   <StackPanel>
    <DockPanel>
     <TextBlock Name="Badge" DockPanel.Dock="Right" Foreground="{DynamicResource Tint}" FontWeight="SemiBold" Margin="10,0,0,0"/>
@@ -33,5 +45,6 @@
     <TextBlock Text="지금" HorizontalAlignment="Right"/>
    </Grid>
   </StackPanel>
- </Border>
+  </Border>
+ </Grid>
 </Window>

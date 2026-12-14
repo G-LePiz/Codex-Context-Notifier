@@ -45,11 +45,12 @@ namespace ContextNotifier {
     Forms.Screen anchor;
 
     // Fractional DPI needs native glyphs instead of resampling a bitmap.
-    void SetTextDpi(DpiScale dpi) {
+    void SetTextDpi(DpiScale dpi) { SetTextDpi(win,dpi); }
+    static void SetTextDpi(Window target,DpiScale dpi) {
         if (dpi.DpiScaleX % 1 != 0 || dpi.DpiScaleY % 1 != 0)
-            win.Resources.Remove("TextCache");
+            target.Resources.Remove("TextCache");
         else
-            win.Resources["TextCache"]=new BitmapCache(2) { EnableClearType=false, SnapsToDevicePixels=true };
+            target.Resources["TextCache"]=new BitmapCache(2) { EnableClearType=false, SnapsToDevicePixels=true };
     }
     Sample current;
     Reply setting;

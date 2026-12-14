@@ -120,6 +120,15 @@ namespace ContextNotifier {
         hoverPoint=System.Windows.Forms.Cursor.Position;
         ShowMini(); Pump();
         for(int i=0;graphBusy && i<24;i++)Pump();
+        foreach(var name in new[]{"Chat","Rate","Tokens","Remaining","Peak","Hint","Badge"}) {
+            var text=Label(name);
+            CheckCache(text);
+            if(text.FontSize!=(name=="Rate"?32:name=="Chat"?14:13))
+                throw new Exception("Mini font size changed");
+            for(DependencyObject node=text;node!=null;node=VisualTreeHelper.GetParent(node))
+                if(node is UIElement && ((UIElement)node).Effect!=null)
+                    throw new Exception("Effect on mini text layer");
+        }
         if(!mini.IsVisible || Label("Rate").Text!="58.5%" || Label("Peak").Text=="")
             throw new Exception("Hover chart");
         EndHover();

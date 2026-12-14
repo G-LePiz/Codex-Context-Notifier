@@ -102,6 +102,8 @@ namespace ContextNotifier {
     void StartMeter(string label) {
         version=label;
         mini=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Mini.xaml")));
+        mini.SourceInitialized+=delegate { SetTextDpi(mini,VisualTreeHelper.GetDpi(mini)); };
+        mini.DpiChanged+=(s,e)=>SetTextDpi(mini,e.NewDpi);
         mini.MouseLeftButtonUp+=delegate { EndHover(); Show(); };
         icon.MouseMove+=delegate {
             if(win.IsVisible || icon.ContextMenuStrip.Visible || hoverTicks>0)return;
