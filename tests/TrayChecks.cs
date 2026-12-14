@@ -139,6 +139,41 @@ namespace ContextNotifier {
         Hide(); Show(); Pump();
         if(!win.IsVisible || closing || !timer.IsEnabled)throw new Exception("Reopen during close");
     }
+    void CheckPicker() {
+        var clip=Get<Border>("Picker");
+        var arrow=(RotateTransform)Get<TextBlock>("PickerChevron").RenderTransform;
+        Pump();
+        double closed=win.ActualHeight;
+        for(int pass=0;pass<2;pass++) {
+            int frames=0;
+            double expanded=win.ActualHeight;
+            double height=0,angle=0,alpha=0;
+            EventHandler sample=delegate {
+                if(arrow.Angle>0 && arrow.Angle<180 && clip.Opacity>0 && clip.Opacity<1 &&
+                   win.ActualHeight>closed && (pass==0 || win.ActualHeight<expanded)) {
+                    frames++;
+                    if(height==0 || Math.Abs(clip.Opacity-.5)<Math.Abs(alpha-.5)) {
+                        height=win.ActualHeight;
+                        angle=arrow.Angle;
+                        alpha=clip.Opacity;
+                    }
+                }
+            };
+            CompositionTarget.Rendering+=sample;
+            try { Press("SelectChat"); Pump(); }
+            finally { CompositionTarget.Rendering-=sample; }
+            Console.WriteLine("Picker {0}: {1} intermediate frames, height {2}, angle {3:F1}, opacity {4:F2}",
+                pass==0?"open":"close",frames,height,angle,alpha);
+            if(Motion && (frames==0 || (pass==0 && height>=win.ActualHeight)))throw new Exception("No picker animation frames");
+            if(pass==0 && (!pickerOpen || win.ActualHeight<=closed || arrow.Angle!=180 || clip.Opacity!=1))
+                throw new Exception("Picker did not open");
+            if(pass==1 && (pickerOpen || clip.IsVisible || win.ActualHeight!=closed || arrow.Angle!=0))
+                throw new Exception("Picker did not close");
+        }
+        Press("SelectChat"); Pump(35); Press("SelectChat"); Press("SelectChat"); Press("SelectChat"); Pump();
+        if(pickerOpen || clip.IsVisible || win.ActualHeight!=closed || arrow.Angle!=0)
+            throw new Exception("Interrupted picker");
+    }
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     public static void Check(string path,string runtime,string dashboard,string export) {
         using(var t=new Tray(path,runtime,dashboard)) {
@@ -160,13 +195,14 @@ namespace ContextNotifier {
                t.Get<TextBlock>("ExpandLabel").Text!="실측 내역 보기" ||
                ((RotateTransform)t.Get<TextBlock>("Chevron").RenderTransform).Angle!=0)
                 throw new Exception("Interrupted collapse");
+            t.CheckPicker();
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
             if(items.Count<2)throw new Exception("Empty");
             CheckCache((TextBlock)((Button)items[1]).Content);
             Console.WriteLine("Choices "+items.Count);
             ((Button)items[items.Count-1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
-            if(t.current==null||t.current.sid!=t.selected)throw new Exception("Switch failed");
+            if(t.pickerOpen || t.Get<Border>("Picker").IsVisible || t.current==null||t.current.sid!=t.selected)throw new Exception("Switch failed");
             Console.WriteLine("Selected "+t.current.sid+" "+t.current.used);
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");

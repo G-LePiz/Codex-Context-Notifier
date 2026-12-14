@@ -116,7 +116,7 @@ namespace ContextNotifier {
         };
         win.Deactivated+=OnDeactivated;
         win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
-            if(Editing) Cancel(); else if(Picking) TogglePicker(); else Hide();
+            if(Editing) Cancel(); else if(pickerOpen) TogglePicker(); else Hide();
             e.Handled=true;
         }};
         win.Closing+=(s,e)=>{ if(!disposed){e.Cancel=true; if (!modal) Hide();} };
@@ -158,7 +158,7 @@ namespace ContextNotifier {
         icon.Visible=true;
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            if (!win.IsVisible || closing || Editing || Picking || updating) return;
+            if (!win.IsVisible || closing || Editing || pickerOpen || updating) return;
             if(theme=="system" && light!=IsLight()) ApplyTheme();
             Refresh();
         };
@@ -299,7 +299,7 @@ namespace ContextNotifier {
     }
 
     bool Editing { get {return Get<StackPanel>("Editor").Visibility==Visibility.Visible;} }
-    bool Picking { get {return Get<Border>("Picker").Visibility==Visibility.Visible;} }
+    bool pickerOpen;
     void Position() {
         var screen=anchor.WorkingArea;
         var source=PresentationSource.FromVisual(win);
@@ -342,7 +342,7 @@ namespace ContextNotifier {
         win.Hide();
         Get<TextBlock>("Percent").BeginAnimation(PercentValue,null);
         Get<Border>("Fill").BeginAnimation(FrameworkElement.WidthProperty,null);
-        Get<Border>("Picker").Visibility=Visibility.Collapsed;
+        SetPicker(false,false);
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
         setting=null;
@@ -350,36 +350,42 @@ namespace ContextNotifier {
     bool detailsOpen;
     void Expand() {
         detailsOpen=!detailsOpen;
-        var clip=Get<Border>("DetailsClip");
-        var details=Get<StackPanel>("Details");
-        var arrow=(RotateTransform)Get<TextBlock>("Chevron").RenderTransform;
         Get<TextBlock>("ExpandLabel").Text=detailsOpen?"실측 내역 접기":"실측 내역 보기";
-        double from=clip.Visibility==Visibility.Visible?clip.ActualHeight:0;
+        Reveal(Get<Border>("DetailsClip"),"Chevron",detailsOpen,180,false,Motion);
+    }
+    void TogglePicker() { SetPicker(!pickerOpen,Motion); }
+    void SetPicker(bool open,bool animate) {
+        pickerOpen=open;
+        Reveal(Get<Border>("Picker"),"PickerChevron",open,open?200:150,true,animate);
+    }
+
+    // Clip the viewport instead of scaling text. Reverse from the displayed frame.
+    void Reveal(Border clip,string glyph,bool open,int ms,bool fade,bool animate) {
+        var arrow=(RotateTransform)Get<TextBlock>(glyph).RenderTransform;
+        bool visible=clip.Visibility==Visibility.Visible;
+        double height=visible?clip.ActualHeight:0;
+        double alpha=visible?clip.Opacity:0;
         double angle=arrow.Angle;
         clip.BeginAnimation(FrameworkElement.HeightProperty,null);
+        clip.BeginAnimation(UIElement.OpacityProperty,null);
         arrow.BeginAnimation(RotateTransform.AngleProperty,null);
-        arrow.Angle=detailsOpen?180:0;
-        clip.Visibility=detailsOpen?Visibility.Visible:Visibility.Collapsed;
-        if(!Motion)return;
+        arrow.Angle=open?180:0;
+        clip.IsHitTestVisible=open;
+        clip.Visibility=open || animate?Visibility.Visible:Visibility.Collapsed;
+        if(!animate)return;
 
-        // Animate the viewport only, keeping glyphs at their native size.
-        clip.Visibility=Visibility.Visible;
-        details.Measure(new Size(Get<Button>("Expand").ActualWidth,double.PositiveInfinity));
-        var duration=TimeSpan.FromMilliseconds(180);
-        var ease=new QuadraticEase { EasingMode=EasingMode.EaseOut };
-        var slide=new DoubleAnimation(from,detailsOpen?details.DesiredSize.Height:0,duration) {
-            EasingFunction=ease
-        };
+        var child=(FrameworkElement)clip.Child;
+        child.Measure(new Size(((FrameworkElement)clip.Parent).ActualWidth,double.PositiveInfinity));
+        var slide=Tween(height,open?child.DesiredSize.Height:0,ms);
+        slide.FillBehavior=FillBehavior.HoldEnd;
         slide.Completed+=delegate {
-            if(!detailsOpen)clip.Visibility=Visibility.Collapsed;
+            if(!open)clip.Visibility=Visibility.Collapsed;
             clip.BeginAnimation(FrameworkElement.HeightProperty,null);
         };
         clip.BeginAnimation(FrameworkElement.HeightProperty,slide);
-        arrow.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(angle,arrow.Angle,duration) {
-            EasingFunction=ease, FillBehavior=FillBehavior.Stop
-        });
+        arrow.BeginAnimation(RotateTransform.AngleProperty,Tween(angle,arrow.Angle,ms));
+        if(fade)clip.BeginAnimation(UIElement.OpacityProperty,Tween(alpha,open?1:0,ms));
     }
-    void TogglePicker() { Get<Border>("Picker").Visibility=Picking?Visibility.Collapsed:Visibility.Visible; }
     void Notice(string message) {
         var n=Get<TextBlock>("Notice");
         n.Text=message;
@@ -432,7 +438,7 @@ namespace ContextNotifier {
         if(id==selected)item.SetResourceReference(Control.ForegroundProperty,"Accent");
         item.Click+=delegate {
             selected=id;
-            TogglePicker();
+            SetPicker(false,Motion);
             Refresh();
         };
         Get<StackPanel>("Options").Children.Add(item);
@@ -469,7 +475,7 @@ namespace ContextNotifier {
     }
     void Edit() {
         if(current==null || updating)return;
-        Get<Border>("Picker").Visibility=Visibility.Collapsed;
+        SetPicker(false,false);
         Get<StackPanel>("Overview").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Editor").Visibility=Visibility.Visible;
         Get<Button>("Reload").IsEnabled=false;
