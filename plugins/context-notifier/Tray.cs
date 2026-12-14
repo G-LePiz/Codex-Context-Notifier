@@ -1,0 +1,394 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+using Draw = System.Drawing;
+
+namespace ContextNotifier {
+ public sealed class Usage {
+    public long? input_tokens, output_tokens, cached_input_tokens, reasoning_output_tokens;
+ }
+ public sealed class Sample {
+    public string sid, title, time, compact;
+    public long? used, window, limit, warning;
+    public Usage usage;
+ }
+ public sealed class Reply {
+    public string[][] choices;
+    public string revision, error;
+    public long? value;
+    public bool missing, saved;
+    public Sample current;
+ }
+ public partial class Tray : IDisposable {
+    readonly Window win;
+    readonly Forms.NotifyIcon icon = new Forms.NotifyIcon();
+    readonly DispatcherTimer timer = new DispatcherTimer();
+    readonly string dir, python, themeFile;
+    readonly bool modern;
+    string selected, theme = "system";
+    bool light, modal, updating, disposed;
+    int generation;
+    Sample current;
+    Reply setting;
+    readonly TextBlock[] metrics = new TextBlock[7];
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int key, ref int value, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins margins);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    [StructLayout(LayoutKind.Sequential)] struct Margins { public int Left, Right, Top, Bottom; }
+    T Get<T>(string name) where T : class { return (T)win.FindName(name); }
+    void Click(string name, Action fn) { Get<Button>(name).Click += delegate { fn(); }; }
+    static SolidColorBrush ColorOf(string hex) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
+    static Brush Gradient(string a, string b) { return new LinearGradientBrush(ColorOf(a).Color, ColorOf(b).Color, 28); }
+    static string Num(long? n) { return n.HasValue ? n.Value.ToString("N0", CultureInfo.InvariantCulture) : "—"; }
+    static string Delta(long? a, long? b) { return a.HasValue && b.HasValue ? Num(Math.Max(0,a.Value-b.Value)) : "—"; }
+    static string Ago(string value) {
+        DateTimeOffset t;
+        if (!DateTimeOffset.TryParse(value, out t)) return "기록 없음";
+        var diff = DateTimeOffset.Now - t;
+        if (diff.TotalMinutes < 1) return "방금 전";
+        if (diff.TotalHours < 1) return (int)diff.TotalMinutes + "분 전";
+        if (diff.TotalDays < 1) return (int)diff.TotalHours + "시간 전";
+        return t.LocalDateTime.ToString("yyyy.MM.dd HH:mm");
+    }
+    static Draw.Icon MakeIcon() {
+        using (var image = new Draw.Bitmap(48,48))
+        using (var g = Draw.Graphics.FromImage(image))
+        using (var pen = new Draw.Pen(Draw.Color.FromArgb(92,235,207),5)) {
+            g.SmoothingMode = Draw.Drawing2D.SmoothingMode.AntiAlias;
+            g.FillEllipse(Draw.Brushes.MidnightBlue,0,0,47,47);
+            pen.StartCap = pen.EndCap = Draw.Drawing2D.LineCap.Round;
+            g.DrawArc(pen,9,9,29,29,43,274);
+            g.FillEllipse(Draw.Brushes.Orange,27,19,9,9);
+            IntPtr handle=image.GetHicon();
+            try { using (var original=Draw.Icon.FromHandle(handle)) return (Draw.Icon)original.Clone(); }
+            finally { DestroyIcon(handle); }
+        }
+    }
+
+    public Tray(string directory, string runtime) {
+        dir=directory; python=runtime;
+        themeFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ContextNotifier","appearance.txt");
+        try { if (File.Exists(themeFile)) theme=File.ReadAllText(themeFile).Trim(); } catch (IOException) {}
+        if (theme!="light" && theme!="dark") theme="system";
+        win=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Tray.xaml")));
+        int build;
+        modern=int.TryParse(Convert.ToString(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion","CurrentBuildNumber","0")),out build) && build>=22621;
+        win.AllowsTransparency=!modern;
+        win.SourceInitialized+=delegate { ApplyTheme(); };
+        win.Deactivated+=delegate { if (!modal && !Editing) Hide(); };
+        win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
+            if(Editing) Cancel(); else if(Picking) TogglePicker(); else Hide();
+            e.Handled=true;
+        }};
+        win.Closing+=(s,e)=>{ if(!disposed){e.Cancel=true; if (!modal) Hide();} };
+        win.SizeChanged+=delegate { if(win.IsVisible) Position(); };
+        string[] labels={"컨텍스트 여유","사전 알림  ·  추정","자동 압축  ·  추정","입력","캐시 입력","출력","추론 출력"};
+        for(int i=0;i<labels.Length;i++) {
+            var grid=new Grid {Margin=new Thickness(1,5,1,5)};
+            var caption=new TextBlock {Text=labels[i]};
+            caption.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
+            grid.Children.Add(caption);
+            metrics[i]=new TextBlock {HorizontalAlignment=HorizontalAlignment.Right,FontWeight=FontWeights.SemiBold};
+            grid.Children.Add(metrics[i]);
+            Get<StackPanel>(i<3?"Metrics":"Details").Children.Add(grid);
+        }
+        var note=new TextBlock {Text="캐시·추론은 합계에 다시 더하지 않습니다.",Style=(Style)win.Resources["Quiet"],Margin=new Thickness(0,4,0,2)};
+        Get<StackPanel>("Details").Children.Add(note);
+        Click("Dismiss",Hide);
+        Click("Reload",Refresh);
+        Click("Theme",()=>SetTheme(theme=="system"?"light":theme=="light"?"dark":"system"));
+        Click("SelectChat",TogglePicker);
+        Click("Expand",Expand);
+        Click("Settings",Edit);
+        Click("Cancel",Cancel);
+        Click("Save",Save);
+        ApplyTheme();
+        icon.Icon=MakeIcon();
+        icon.Text="컨텍스트 알림";
+        icon.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) Show();};
+        var menu=new Forms.ContextMenuStrip();
+        menu.Items.Add("컨텍스트 상세",null,delegate {Show();});
+        menu.Items.Add("Windows 테마 따르기",null,delegate {SetTheme("system");});
+        menu.Items.Add("라이트",null,delegate {SetTheme("light");});
+        menu.Items.Add("다크",null,delegate {SetTheme("dark");});
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("트레이 종료",null,delegate {if(!modal)win.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);});
+        icon.ContextMenuStrip=menu;
+        icon.Visible=true;
+        timer.Interval=TimeSpan.FromSeconds(5);
+        timer.Tick+=delegate {
+            if (!win.IsVisible || Editing || Picking || updating) return;
+            if(theme=="system" && light!=IsLight()) ApplyTheme();
+            Refresh();
+        };
+        timer.Start();
+    }
+
+    bool IsLight() {
+        return theme=="light" || (theme=="system" && Convert.ToInt32(Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))!=0);
+    }
+    void SetTheme(string value) {
+        theme=value; ApplyTheme();
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(themeFile));
+            File.WriteAllText(themeFile,theme);
+        } catch(Exception) {Notice("테마를 이번 실행에만 적용했습니다.");}
+    }
+    void ApplyTheme() {
+        light=IsLight();
+        var r=win.Resources;
+        var handle=new WindowInteropHelper(win).Handle;
+        bool glass=false;
+        if (modern && handle!=IntPtr.Zero) {
+            int dark=light?0:1, corner=2, acrylic=3;
+            DwmSetWindowAttribute(handle,20,ref dark,4);
+            DwmSetWindowAttribute(handle,33,ref corner,4);
+            var margin=new Margins {Left=-1,Top=-1,Right=-1,Bottom=-1};
+            glass=!SystemParameters.HighContrast && DwmExtendFrameIntoClientArea(handle,ref margin)==0 &&
+                DwmSetWindowAttribute(handle,38,ref acrylic,4)==0;
+            if(glass) HwndSource.FromHwnd(handle).CompositionTarget.BackgroundColor=Colors.Transparent;
+        }
+        r["Back"]=light?Gradient(glass?"#E1F2F8FF":"#F2F8FF",glass?"#EAF6F8FC":"#F6F8FC"):
+                        Gradient(glass?"#E018273B":"#18273B",glass?"#EB101927":"#101927");
+        r["Ink"]=ColorOf(light?"#11223C":"#F2F7FF");
+        r["Muted"]=ColorOf(light?"#465D76":"#B0C2D9");
+        r["Accent"]=ColorOf(light?"#095BBB":"#8DC4FF");
+        r["Line"]=ColorOf(light?"#211C477F":"#30DAEEFF");
+        r["Edge"]=ColorOf(light?"#B0FFFFFF":"#32DEF0FF");
+        r["Card"]=ColorOf(light?"#BBFFFFFF":"#16C9DCFF");
+        r["Hover"]=ColorOf(light?"#CCDFF9":"#354E70");
+        r["Track"]=ColorOf(light?"#221F5C97":"#35C6DFFF");
+        r["Hero"]=light?Gradient("#D7E9FF","#DFF8F3"):Gradient("#293F66","#143D47");
+        var button=Get<Button>("Theme");
+        button.Content=theme=="system"?"\uE7F4":light?"\uE706":"\uE708";
+        button.ToolTip="테마 변경 · "+(theme=="system"?"시스템":light?"라이트":"다크");
+        Paint(current);
+    }
+
+    bool Editing { get {return Get<StackPanel>("Editor").Visibility==Visibility.Visible;} }
+    bool Picking { get {return Get<Border>("Picker").Visibility==Visibility.Visible;} }
+    void Position() {
+        var screen=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
+        var source=PresentationSource.FromVisual(win);
+        if(source==null)return;
+        var transform=source.CompositionTarget.TransformFromDevice;
+        var top=transform.Transform(new Point(screen.Left,screen.Top));
+        var end=transform.Transform(new Point(screen.Right,screen.Bottom));
+        win.MaxHeight=Math.Max(200,end.Y-top.Y-24);
+        win.Left=Math.Max(top.X,end.X-win.Width-12);
+        win.Top=Math.Max(top.Y,end.Y-win.ActualHeight-12);
+    }
+    void Show() {
+        if(modal)return;
+        win.Show(); win.Activate(); win.UpdateLayout(); Position();
+        if(!Editing) Refresh();
+    }
+    void Hide() {
+        if(modal)return;
+        Get<Border>("Picker").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Overview").Visibility=Visibility.Visible;
+        setting=null;
+        win.Hide();
+    }
+    void Expand() {
+        var details=Get<StackPanel>("Details");
+        bool open=details.Visibility!=Visibility.Visible;
+        Get<TextBlock>("Chevron").Text=open?"\uE70E":"\uE70D";
+        details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        if(open && SystemParameters.ClientAreaAnimation)
+            details.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));
+    }
+    void TogglePicker() { Get<Border>("Picker").Visibility=Picking?Visibility.Collapsed:Visibility.Visible; }
+    void Notice(string message) {
+        var n=Get<TextBlock>("Notice");
+        n.Text=message;
+        n.Visibility=string.IsNullOrEmpty(message)?Visibility.Collapsed:Visibility.Visible;
+    }
+
+    Reply Ask(string args) {
+        var start=new ProcessStartInfo(python,"-I -B \""+Path.Combine(dir,"dashboard.py")+"\" "+args) {
+            UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=dir
+        };
+        using(var p=Process.Start(start)) {
+            var output=p.StandardOutput.ReadToEndAsync();
+            if(!p.WaitForExit(8000)){ p.Kill(); throw new TimeoutException(); }
+            if(p.ExitCode!=0)throw new IOException();
+            return new JavaScriptSerializer().Deserialize<Reply>(output.Result);
+        }
+    }
+    void Request(string args,Action<Reply> done) {
+        int version=++generation;
+        updating=true;
+        Task.Run(()=>Ask(args)).ContinueWith(t=>{
+            Reply result=t.IsFaulted?new Reply{error="조회 실패 · Python 및 Codex 설치를 확인하세요."}:t.Result;
+            if (!disposed) win.Dispatcher.BeginInvoke(new Action(()=>{
+                if(version!=generation || disposed)return;
+                updating=false;
+                done(result);
+            }));
+        });
+    }
+    void Refresh() {
+        if(Editing || modal)return;
+        Get<Button>("Reload").IsEnabled=false;
+        Request("snapshot "+(selected??""),r=>{
+            Get<Button>("Reload").IsEnabled=true;
+            if(Editing)return;
+            var choices=Get<StackPanel>("Options").Children;
+            choices.Clear();
+            AddChoice(null,"최근 활동 자동 선택");
+            if(r.choices!=null)foreach(var c in r.choices)AddChoice(c[0],c[1]);
+            current=r.current;
+            Paint(current);
+            Notice(r.error??(r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
+                current==null?"훅을 신뢰한 뒤 확인할 채팅에서 한 번 대화하세요.":
+                !current.used.HasValue?"최근 측정값이 없습니다. 다음 응답 후 다시 확인하세요.":""));
+        });
+    }
+    void AddChoice(string id,string title) {
+        var item=new Button {Content=new TextBlock {Text=title,TextTrimming=TextTrimming.CharacterEllipsis},
+            HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(9,8,9,8)};
+        if(id==selected)item.SetResourceReference(Control.ForegroundProperty,"Accent");
+        item.Click+=delegate {
+            selected=id;
+            TogglePicker();
+            Refresh();
+        };
+        Get<StackPanel>("Options").Children.Add(item);
+    }
+    void Paint(Sample data) {
+        Sample d=data??new Sample();
+        Usage u=d.usage??new Usage();
+        var title=Get<TextBlock>("TitleText");
+        title.Text=d.title??"채팅 선택";
+        title.ToolTip=d.title;
+        Get<TextBlock>("Mode").Text=selected==null?"자동":"고정";
+        bool valid=d.used.HasValue && d.window>0;
+        double ratio=valid?(double)d.used.Value/d.window.Value:0;
+        bool warn=d.used>=d.warning;
+        var status=Get<TextBlock>("Health");
+        status.Text=!valid?"측정 대기":warn?"압축 임박":ratio>=.7?"주의":"여유";
+        status.Foreground=ColorOf(warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
+        Get<TextBlock>("Percent").Text=valid?(100*ratio).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
+        Get<TextBlock>("Size").Text=Num(d.used)+" / "+Num(d.window);
+        var fill=Get<Border>("Fill");
+        fill.Background=warn?Gradient("#F0826D","#EC365D"):ratio>=.7?Gradient("#F39B32","#D46A10"):Gradient("#2977F4","#14B69D");
+        var track=Get<Border>("Track");
+        fill.Width=Math.Max(0,track.ActualWidth*Math.Min(1,ratio));
+        Get<TextBlock>("LeftCount").Text=Delta(d.limit,d.used);
+        string[] fields={Delta(d.window,d.used),Num(d.warning),Num(d.limit),Num(u.input_tokens),Num(u.cached_input_tokens),Num(u.output_tokens),Num(u.reasoning_output_tokens)};
+        for(int i=0;i<fields.Length;i++)metrics[i].Text=fields[i];
+        var measured=Get<TextBlock>("Updated");
+        measured.Text="측정  "+Ago(d.time);
+        measured.ToolTip=d.time;
+        var last=Get<TextBlock>("Compacted");
+        last.Text="최근 압축  "+Ago(d.compact);
+        last.ToolTip=d.compact;
+        Get<Button>("Settings").IsEnabled=d.window>=10000;
+    }
+    void Edit() {
+        if(current==null || updating)return;
+        Get<Border>("Picker").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Overview").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Editor").Visibility=Visibility.Visible;
+        Get<Button>("Reload").IsEnabled=false;
+        Get<Button>("Save").IsEnabled=false;
+        Get<TextBlock>("Range").Text="자동 또는 10,000 ~ "+Num(current.window)+" 사이의 정수";
+        var field=Get<TextBox>("Amount");
+        field.Text="";
+        var presets=Get<WrapPanel>("Presets").Children;
+        presets.Clear();
+        foreach(int amount in new[]{0,100000,150000,200000,300000,400000}) {
+            if(amount>current.window)continue;
+            string text=amount==0?"자동":amount.ToString();
+            var b=new Button {Content=amount==0?"자동":(amount/10000)+"만", Margin=new Thickness(0,2,5,2)};
+            b.SetResourceReference(Control.BackgroundProperty,"Card");
+            b.Click+=delegate {field.Text=text;};
+            presets.Add(b);
+        }
+        Notice("");
+        Request("settings",r=>{
+            if(!Editing)return;
+            if(r.error!=null){Notice(r.error);return;}
+            setting=r;
+            field.Text=r.value.HasValue?r.value.Value.ToString():"자동";
+            Get<Button>("Save").IsEnabled=true;
+        });
+    }
+    void Cancel() {
+        setting=null;
+        Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Overview").Visibility=Visibility.Visible;
+        Refresh();
+    }
+    void Save() {
+        if(setting==null || updating || modal)return;
+        long count;
+        string val=Get<TextBox>("Amount").Text.Trim();
+        if(val!="자동" && (!long.TryParse(val,NumberStyles.None,CultureInfo.InvariantCulture,out count)||count<10000||count>current.window)) {
+            Notice("범위 안의 숫자만 입력하거나 자동을 선택하세요.");return;
+        }
+        string before=setting.value.HasValue?Num(setting.value):"자동";
+        modal=true;
+        var confirm=MessageBox.Show(win,"사용자 기본값을 변경할까요?\n\n"+before+"   →   "+val+
+           "\n\n다른 프로젝트에도 영향을 줄 수 있습니다.\n새 채팅에서 적용 여부를 확인하세요.",
+           "압축 기준 변경", MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
+        modal=false;
+        if(confirm!=MessageBoxResult.Yes)return;
+        modal=true;
+        Get<Button>("Save").IsEnabled=false;
+        Get<Button>("Cancel").IsEnabled=false;
+        Request("save "+setting.revision+" "+(val=="자동"?"auto":val)+" "+current.window,r=>{
+            modal=false;
+            Get<Button>("Cancel").IsEnabled=true;
+            if(!r.saved){Notice(r.error??"저장하지 못했습니다. 설정을 다시 열어 주세요.");return;}
+            modal=true;
+            MessageBox.Show(win,"저장했습니다. 새 채팅에서 확인하세요.","컨텍스트 알림");
+            modal=false;
+            Cancel();
+        });
+    }
+    public void Dispose() {
+        disposed=true;
+        timer.Stop();
+        icon.Visible=false;
+        icon.ContextMenuStrip.Dispose();
+        icon.Icon.Dispose();
+        icon.Dispose();
+        win.Close();
+    }
+    [STAThread]
+    public static void Main(string[] args) {
+        try { Run(args[0],args[1]); }
+        catch(Exception error) { MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류"); }
+    }
+    public static void Run(string dir,string python) {
+        bool owner;
+        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ContextNotifier.WPF.Open",out owner)) {
+            if(!owner){signal.Set();return;}
+            using(var tray=new Tray(dir,python)) {
+                var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
+                try { tray.Show(); Dispatcher.Run(); }
+                finally { waiter.Unregister(null); }
+            }
+        }
+    }
+ }
+}

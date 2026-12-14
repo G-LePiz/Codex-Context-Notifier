@@ -123,3 +123,40 @@ def save_setting(home, original, value, window):
     finally:
         temp.unlink(missing_ok=True)
 
+
+def request(home, action, args):
+    """The WPF client receives numeric settings and a revision, never config contents."""
+    import hashlib
+    if action == "snapshot":
+        choices, current = dashboard(home, home / "plugins/data/context-notifier-context-notifier-local",
+                                     args[0] if args else None)
+        if args and not current:
+            return {"choices": choices, "missing": True}
+        if current:
+            current["usage"] = {key: value for key, value in current["usage"].items()
+                                if key in ("input_tokens", "cached_input_tokens", "output_tokens",
+                                           "reasoning_output_tokens") and type(value) is int and value >= 0}
+        return {"choices": choices, "current": current or None}
+    if action not in ("settings", "save"):
+        raise ValueError("unknown action")
+    raw, old = read_setting(home)
+    revision = hashlib.sha256(raw).hexdigest()
+    if action == "settings":
+        return {"revision": revision, "value": old if type(old) is int else None}
+    previous, value, window = args
+    if previous != revision:
+        return {"error": "설정이 다른 곳에서 바뀌었습니다. 설정을 다시 열어 주세요."}
+    save_setting(home, raw, None if value == "auto" else int(value), int(window))
+    return {"saved": True}
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    try:
+        result = request(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"),
+                         sys.argv[1], sys.argv[2:])
+    except (OSError, ValueError, TypeError, sqlite3.Error):
+        result = {"error": "로컬 기록이나 설정을 확인할 수 없습니다. 권한과 파일을 확인하세요."}
+    print(json.dumps(result, ensure_ascii=True))
+

@@ -1,0 +1,68 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+namespace ContextNotifier {
+ public static class Tests {
+    [STAThread]
+    public static int Main(string[] args) {
+        try { Tray.Check(args[0],args[1],args[2]); return 0; }
+        catch(Exception error) { Console.WriteLine(error);return 1; }
+    }
+ }
+}
+namespace ContextNotifier {
+ public partial class Tray {
+    void Pump() {
+        var frame = new DispatcherFrame();
+        var clock = Stopwatch.StartNew();
+        var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        tick.Tick += delegate { if ((!updating && clock.ElapsedMilliseconds>300) || clock.ElapsedMilliseconds>12000) frame.Continue=false; };
+        tick.Start();
+        Dispatcher.PushFrame(frame);
+        tick.Stop();
+        if (updating) throw new Exception("Timeout");
+        win.UpdateLayout();
+    }
+    void Capture(string dir, string key) {
+        Pump();
+        if (String.IsNullOrEmpty(dir)) return;
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth,(int)win.ActualHeight,96,96,PixelFormats.Pbgra32);
+        image.Render((Visual)win.Content);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
+    }
+    void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+    public static void Check(string path,string runtime,string export) {
+        using(var t=new Tray(path,runtime)) {
+            t.Show(); t.Pump();
+            if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
+            if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
+            Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
+            t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
+            t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");
+            if(!t.Get<StackPanel>("Details").IsVisible)throw new Exception("Details");
+            t.Press("SelectChat"); t.Pump();
+            var items=t.Get<StackPanel>("Options").Children;
+            if(items.Count<2)throw new Exception("Empty");
+            Console.WriteLine("Choices "+items.Count);
+            ((Button)items[items.Count-1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
+            if(t.current==null||t.current.sid!=t.selected)throw new Exception("Switch failed");
+            Console.WriteLine("Selected "+t.current.sid+" "+t.current.used);
+            t.Press("Settings"); t.Capture(export,"settings");
+            if(t.setting==null)throw new Exception("Cannot read settings");
+            t.Get<TextBox>("Amount").Text="1"; t.Press("Save");
+            if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Range guard");
+            t.Press("Cancel"); t.Pump();
+            t.Press("Dismiss"); if(t.win.IsVisible)throw new Exception("Hide");
+            t.Show(); t.Press("Reload"); t.Pump();
+            if(t.current==null)throw new Exception("Reload");
+            Console.WriteLine("Themes / details / select / settings / cancel / reopen / refresh passed");
+        }
+    }
+ }
+}

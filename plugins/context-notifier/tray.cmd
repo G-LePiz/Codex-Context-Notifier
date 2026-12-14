@@ -6,4 +6,3 @@ if exist "%runtime%" (
 ) else (
   start "" pythonw.exe -I -B "%~dp0tray.pyw"
 )
-

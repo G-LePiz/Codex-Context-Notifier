@@ -1,13 +1,13 @@
 {
   "name": "context-notifier",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "최근 요청의 토큰 내역과 예상 압축 시점을 조회하고 압축 알림과 장기 미사용 채팅 자동 보관을 관리합니다.",
   "extensions": {
     "com.openai": {
       "hooks": "./hooks/hooks.json",
       "interface": {
         "displayName": "컨텍스트 알림",
-        "shortDescription": "Windows 트레이, 컨텍스트 상세 조회, 압축 알림과 채팅 자동 보관",
+        "shortDescription": "Windows WPF 트레이, 컨텍스트 상세 조회, 압축 알림과 채팅 자동 보관",
         "category": "Productivity"
       }
     }
