@@ -1,6 +1,6 @@
 <a id="컨텍스트-알림"></a>
 
-# ![컨텍스트 알림](docs/context-notifier-banner.png)
+# ![컨텍스트 알림](docs/context-notifier-cat.png)
 
 <p align="center">
   <a href="#처음-설치하기"><strong>처음 설치하기</strong></a> &nbsp; · &nbsp;
