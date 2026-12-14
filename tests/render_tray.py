@@ -49,7 +49,7 @@ def render(home):
                                        payload=dict(type="token_count",info=info)),stream)
                         stream.write("\n")
             meta.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?)",
-                         (sid, 1, 1, 0, title, title, str(path), str(home), "test"))
+                         (sid, 1, 1, 0, title, title, str(path), str(home/"라임 스튜디오"), "test"))
             db.execute("INSERT INTO tray_recent VALUES (?)", (sid,))
             db.execute("INSERT INTO last_compact VALUES (?,?)", (sid, (now-timedelta(hours=3)).isoformat()))
         for field in ("created_at","updated_at","recency_at","is_pinned","attached_thread_parent_id"):
@@ -71,7 +71,7 @@ def render(home):
     os.environ["CODEX_HOME"] = str(home)
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
     if os.environ.get("CHAT_CAPTURES"):
-        for name in ("archive.png","excluded.png","handoff.png"):
+        for name in ("archive.png","excluded.png","handoff.png","project.png","settings.png","policies.png","rules.png","updates.png"):
             (Path(os.environ["CHAT_CAPTURES"])/name).write_bytes((home/name).read_bytes())
 
 

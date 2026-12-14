@@ -335,6 +335,22 @@ namespace ContextNotifier {
                 t.Press("Protect"); t.Pump();
                 if(t.chatList.blocked.Length!=2 || !t.chatList.selectedChat.excluded)throw new Exception("Protect");
                 t.Capture(export,"excluded");
+                t.Press("ProjectTab");t.Pump();
+                if(t.projectData==null)throw new Exception(t.Get<TextBlock>("ProjectStatus").Text);
+                if(t.projectData.chatCount!=2 || t.projectData.noteCount!=1 || t.projectData.excludedCount!=1 ||
+                   t.projectData.projectRows.Length!=2)throw new Exception("Project totals");
+                t.Capture(export,"project");
+                t.Press("ProjectNotes");t.Pump();
+                if(t.projectData.matched!=1 || !t.projectData.projectRows[0].hasNote)throw new Exception("Notes filter");
+                t.Press("ProjectExcluded");t.Pump();
+                if(t.projectData.matched!=1 || !t.projectData.projectRows[0].excluded)throw new Exception("Exclusions filter");
+                t.Get<TextBox>("ProjectQuery").Text="리포트";
+                t.Press("ProjectAll");t.Pump();
+                if(t.projectData.matched!=1 || t.projectData.projectRows[0].used!=151164)throw new Exception("Project search");
+                t.Press("ProjectRefresh");t.Pump();
+                if(t.projectData.matched!=1)throw new Exception("Project refresh");
+                t.Press("ChatsTab");t.Pump();t.Press("Blocked");t.Pump();
+                Console.WriteLine("Project totals, search, filters and refresh passed");
                 t.Press("Protect");t.Pump();
                 var blockedRow=(DockPanel)t.Get<StackPanel>("ChatRows").Children[0];
                 ((Button)blockedRow.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
@@ -379,7 +395,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.12.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.13.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

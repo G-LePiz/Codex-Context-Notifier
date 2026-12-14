@@ -96,7 +96,7 @@ namespace ContextNotifier {
     }
     void Page(string name) {
         Notice("");
-        foreach(var page in new[]{"General","Policy","Chats","Update"}) {
+        foreach(var page in new[]{"General","Policy","Chats","Project","Update"}) {
             Get<StackPanel>(page+"Page").Visibility=name==page?Visibility.Visible:Visibility.Collapsed;
             Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,name==page?"Accent":"Muted");
         }
@@ -104,6 +104,7 @@ namespace ContextNotifier {
     }
     void SetupSettings() {
         InitChats();
+        InitProject();
         InitRules();
         Click("GeneralTab",()=>Page("General"));
         Click("PolicyTab",()=>Page("Policy"));

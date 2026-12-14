@@ -177,6 +177,8 @@ def manage(home, dashboard, action, payload):
     if action == "boot":
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
+    if action=="project":
+        return runpy.run_path(str(ROOT/"project.py"))["overview"](core,home,data,payload)
     if action=="chats":
         return chats(core,home,data,dashboard,payload)
     modern = "preferences" in core.get("archive", {})
