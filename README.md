@@ -41,11 +41,7 @@ codex plugin marketplace add https://github.com/G-LePiz/Codex-Context-Notifier.g
 codex plugin add context-notifier@context-notifier-local
 ```
 
-Windows에서 시계 옆 **C 아이콘**도 사용하려면 아래 한 줄을 추가로 실행하세요. 트레이는 선택 사항입니다.
-
-```powershell
-codex plugin add context-notifier-tray@context-notifier-local
-```
+Windows에서 시계 옆 **C 아이콘**도 사용하려면 아래 훅 신뢰를 마친 뒤 [트레이 설치](#트레이만-업데이트)를 진행하세요. 트레이는 선택 사항입니다.
 
 ### 2. Codex에서 훅 5개 신뢰하기
 
@@ -88,10 +84,11 @@ PowerShell에서 실행하세요. 분리 전 버전에는 트레이가 본체 �
 
 ```powershell
 $homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-foreach ($name in 'context-notifier','context-notifier-tray') {
-    $file = Join-Path $homeDir "plugins/cache/context-notifier-local/$name/local/plugin.json"
-    if (Test-Path $file) { "$name $((Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json).version)" }
-    else { "$name 미설치" }
+$core = Join-Path $homeDir 'plugins/cache/context-notifier-local/context-notifier/local/plugin.json'
+$ui = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource/plugins/context-notifier-tray/plugin.json'
+foreach ($file in $core,$ui) {
+    if (Test-Path $file) { Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json | Select-Object name,version }
+    else { "미설치 $file" }
 }
 ```
 
@@ -100,12 +97,23 @@ foreach ($name in 'context-notifier','context-notifier-tray') {
 ### 트레이만 업데이트
 
 1. 시계 옆 **C 아이콘 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. GitHub에서 설치했다면 PowerShell에서 아래 두 줄을 실행하세요. 로컬 또는 ZIP 설치자는 등록한 폴더를 최신 버전으로 갱신한 뒤 둘째 줄만 실행하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 GitHub `main`의 트레이 파일을 받습니다.
 
 ```powershell
-codex plugin marketplace upgrade context-notifier-local
-codex plugin add context-notifier-tray@context-notifier-local
+$repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
+$dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
+if (Test-Path (Join-Path $dir '.git')) {
+    if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
+    git -C $dir pull --ff-only origin main
+} else {
+    git clone --sparse --branch main --single-branch $repo $dir
+}
+if ($LASTEXITCODE -ne 0) { throw '트레이 다운로드 실패' }
+git -C $dir sparse-checkout set plugins/context-notifier-tray
+if ($LASTEXITCODE -ne 0) { throw '트레이 파일 확인 실패' }
 ```
+
+> **트레이만 바꿀 때는 `codex plugin marketplace upgrade`를 실행하지 마세요.** 같은 마켓플레이스의 본체도 함께 갱신될 수 있습니다.
 
 3. [트레이 실행 명령](#처음-실행하기)으로 다시 열고 C 아이콘에 마우스를 올려 버전을 확인하세요. **처음 전환할 때는 기존 바로 가기도 새 경로로 바꿔 주세요.** 기존 본체에 들어 있던 실행 파일을 열면 예전 화면이 뜰 수 있습니다.
 
@@ -151,8 +159,8 @@ codex plugin add context-notifier@context-notifier-local
 2. **PowerShell**에서 아래 세 줄을 함께 실행하세요. Windows용 Codex의 Python을 우선 사용합니다. 직접 설치한 Python은 3.11 이상이 필요합니다.
 
 ```powershell
-$homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$tray = Join-Path $homeDir 'plugins\cache\context-notifier-local\context-notifier-tray\local\tray.cmd'
+$dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
+$tray = Join-Path $dir 'plugins/context-notifier-tray/tray.cmd'
 & $tray
 ```
 
@@ -328,7 +336,7 @@ python -m unittest discover -s tests -v
 node --test tests/archive-desktop.test.cjs
 ```
 
-Windows에서 `python tests/render_tray.py`를 실행하면 임시 채팅으로 WPF 팝업을 열어 조작과 외곽선, 글자 렌더링을 검사합니다. 테스트용 이미지는 임시 폴더에만 생성합니다. README 이미지는 Windows 그림자가 보이도록 가상 채팅을 띄운 실제 창을 단색 배경에서 캡처했습니다.
+Windows에서 `python tests/render_tray.py`를 실행하면 임시 채팅으로 WPF 팝업을 열어 조작과 외곽선, 글자 렌더링을 검사합니다. 테스트용 이미지는 임시 폴더에만 생성합니다. 로컬 개발 마켓플레이스 사용자는 최신 소스에서 `codex plugin add context-notifier-tray@context-notifier-local`로 트레이만 설치할 수도 있습니다. 이 경우 설치된 트레이 폴더의 `tray.cmd`를 실행하세요. README 이미지는 Windows 그림자가 보이도록 가상 채팅을 띄운 실제 창을 단색 배경에서 캡처했습니다.
 
 Python 테스트는 토큰 알림, Windows 훅, 첫날 유예, 날짜 경계, 켜기·끄기와 설정 유지를 확인합니다. Node.js 테스트는 고정·진행 중인 채팅과 하위 채팅 보호, 보관 직전 재확인을 검증합니다.
 

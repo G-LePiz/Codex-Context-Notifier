@@ -10,9 +10,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 
 
-def dashboard_path(root):
+def dashboard_path(root, installed_home=None):
     # The two packages are siblings in the repository and in Codex's local cache.
-    if root.name == "local":
+    if installed_home is not None:
+        core = installed_home / "plugins/cache/context-notifier-local/context-notifier/local"
+    elif root.name == "local":
         core = root.parent.parent / "context-notifier" / "local"
     else:
         core = root.parent / "context-notifier"
@@ -28,7 +30,8 @@ def dashboard_path(root):
 
 
 def run(checks=None, export=None):
-    dashboard = dashboard_path(ROOT)
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    dashboard = dashboard_path(ROOT, None if checks else home)
     base = Path(os.environ["SystemRoot"]) / "Microsoft.NET"
     framework = next((base / v / "v4.0.30319" for v in ("Framework64", "Framework")
                       if (base / v / "v4.0.30319/WPF/PresentationFramework.dll").exists()), None)

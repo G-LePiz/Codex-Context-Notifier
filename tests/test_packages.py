@@ -23,6 +23,17 @@ class PackageTests(unittest.TestCase):
         self.assertFalse((CORE / "tray.pyw").exists())
         self.assertEqual(resolve_dashboard(TRAY), CORE / "dashboard.py")
 
+    def test_standalone_tray_uses_installed_core(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with self.assertRaises(RuntimeError):
+                resolve_dashboard(TRAY, home)
+            core = home / "plugins/cache/context-notifier-local/context-notifier/local"
+            core.mkdir(parents=True)
+            (core / "plugin.json").write_bytes((CORE / "plugin.json").read_bytes())
+            (core / "dashboard.py").touch()
+            self.assertEqual(resolve_dashboard(TRAY, home), core / "dashboard.py")
+
     def test_installed_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
             tray = Path(tmp) / TRAY.name / "local"
