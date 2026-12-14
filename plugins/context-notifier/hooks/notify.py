@@ -196,6 +196,11 @@ def estimate_limit(home, cwd, model, usable):
     return min(limits) if limits else None
 
 
+def issue(delivery, stage, exc):
+    if delivery is not None:
+        delivery.setdefault("problem", (stage, getattr(exc, "sqlite_errorname", type(exc).__name__)))
+
+
 def handle(event, data_dir, home, delivery=None):
     name = event.get("hook_event_name")
     session = event.get("session_id")
@@ -215,7 +220,8 @@ def handle(event, data_dir, home, delivery=None):
     if name == "PostCompact":
         try:
             fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error) as exc:
+            issue(delivery, "recovery", exc)
             # If the recovery store itself is unavailable, keep the main store usable.
             queue = main
             fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
@@ -227,6 +233,7 @@ def handle(event, data_dir, home, delivery=None):
         try:
             alerts["recover"](db, queue, session, WAIT_FOR_LOW)
         except (sqlite3.DatabaseError, OSError) as exc:
+            issue(delivery, "store" if getattr(exc, "sqlite_errorname", "") == "SQLITE_BUSY" else "recovery", exc)
             # A damaged auxiliary journal must not disable every future hook.
             if name == "PostCompact" or getattr(exc, "sqlite_errorcode", None) not in (
                 sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CANTOPEN
@@ -253,7 +260,8 @@ def handle(event, data_dir, home, delivery=None):
                 samples = recent_samples(path, offset)
                 try:
                     sample = next(samples, None)
-                except OSError:
+                except (OSError, TypeError, ValueError) as exc:
+                    issue(delivery, "transcript", exc)
                     if not query and command not in alerts["REPORTS"]:
                         raise
                     sample = None
@@ -263,7 +271,8 @@ def handle(event, data_dir, home, delivery=None):
                 used, usable = sample[:2] if sample else (None, None)
                 try:
                     limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                    issue(delivery, "settings", exc)
                     limit = None
                 threshold = (limit * WARNING_PERCENT + 99) // 100 if limit else None
                 if detailed:
@@ -342,38 +351,57 @@ def diagnostic(event, started, error):
                            (name, error, elapsed, elapsed))
         finally:
             db.close()
-    except (OSError, KeyError, sqlite3.Error):
+    except (OSError, KeyError, TypeError, sqlite3.Error):
         pass
 
 
 if __name__ == "__main__":
     started, error = time.monotonic(), "ok"
-    event = json.load(sys.stdin.buffer)
-    delivery = {}
     try:
-        output = handle(event, Path(os.environ["PLUGIN_DATA"]),
+        event = json.load(sys.stdin.buffer)
+        if not isinstance(event, dict):
+            raise ValueError()
+    except (ValueError, RecursionError, OSError):
+        print(json.dumps({"systemMessage": "컨텍스트 알림 · 훅 입력 형식을 확인할 수 없습니다."}))
+        sys.exit(0)
+    delivery = {}
+    data = Path(os.environ["PLUGIN_DATA"]) if os.environ.get("PLUGIN_DATA") else None
+    command = str(event.get("prompt", "")).strip() if event.get("hook_event_name") == "UserPromptSubmit" else ""
+    main_session = (isinstance(event.get("session_id"), str) and bool(event["session_id"]) and
+                    event.get("agent_id") in (None, event["session_id"]))
+    name = event.get("hook_event_name")
+    if (not main_session or name not in ("UserPromptSubmit", "PreToolUse", "PreCompact", "PostCompact", "Stop")
+            or (name == "PreCompact" and event.get("trigger") != "auto")):
+        sys.exit(0)
+    if data is None:
+        print(json.dumps({"systemMessage": "컨텍스트 알림 · 플러그인 데이터 경로를 확인해 주세요."}))
+        sys.exit(0)
+    try:
+        output = handle(event, data,
                          Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"), delivery)
-    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, ImportError,
+            SyntaxError, RecursionError, OverflowError) as exc:
+        issue(delivery, "store" if isinstance(exc, sqlite3.Error) else "runtime", exc)
         error = getattr(exc, "sqlite_errorname", type(exc).__name__)
         # The completion event itself is sufficient evidence, even if storage is unavailable.
         output = None
-        if event.get("agent_id") in (None, event.get("session_id")):
-            if event.get("hook_event_name") == "PostCompact":
-                if delivery.get("fresh", True):
-                    note = (" 다음 훅에서 복구를 시도합니다." if "fresh" in delivery else "")
-                    output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다." + note}
-            elif (event.get("hook_event_name") == "UserPromptSubmit" and
-                  str(event.get("prompt", "")).strip() in ("알림 내역", "컨텍스트 진단")):
-                output = {"systemMessage": "알림 DB 조회 지연 · 잠시 후 다시 확인해 주세요."}
-            elif wants_status(event):
-                output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
+        if name == "PostCompact":
+            if delivery.get("fresh", True):
+                note = (" 다음 훅에서 복구를 시도합니다." if "fresh" in delivery else "")
+                output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다." + note}
+        elif command in ("알림 내역", "컨텍스트 진단"):
+            output = {"systemMessage": "알림 DB 조회 지연 · 잠시 후 다시 확인해 주세요."}
+        elif wants_status(event):
+            output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}
     if event.get("hook_event_name") == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
         try:
             archive = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))["archive_hook"]
-            extra = archive(event, Path(os.environ["PLUGIN_DATA"]),
+            extra = archive(event, data,
                             Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
-        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, ImportError,
+                SyntaxError, RecursionError, OverflowError) as exc:
+            issue(delivery, "archive", exc)
             error = getattr(exc, "sqlite_errorname", type(exc).__name__)
             extra = {"systemMessage": "자동 보관 설정이나 보호 상태를 확인할 수 없어 보관을 건너뛰었습니다."}
         for field, value in extra.items():
@@ -383,6 +411,25 @@ if __name__ == "__main__":
                 output[field] += "\n" + value
             else:
                 output[field]["additionalContext"] += "\n" + value["additionalContext"]
+    # Observability is independent of alert delivery. No transcript or exception strings.
+    note = None
+    problem = delivery.get("problem")
+    if problem and error == "ok":
+        error = problem[1]
+    try:
+        health = runpy.run_path(str(Path(__file__).with_name("health.py")))
+        saved = health["record"](data, event.get("hook_event_name"), problem)
+        if command == "컨텍스트 진단" and data:
+            note = health["summary"](data, local_time)
+            if not saved and os.environ.get("CONTEXT_NOTIFIER_HEALTH") != "0":
+                note += "\n이번 훅 상태 저장 지연 · 이전 기록일 수 있습니다."
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, SyntaxError, sqlite3.Error):
+        note = "훅 상태 기록을 확인할 수 없습니다."
+    if command == "컨텍스트 진단" and note:
+        if "hookSpecificOutput" in output:
+            output["hookSpecificOutput"]["additionalContext"] += "\n" + note
+        else:
+            output["systemMessage"] = output.get("systemMessage", "진단 조회 지연") + "\n" + note
     if os.environ.get("CONTEXT_NOTIFIER_DIAGNOSTICS") == "1":
         diagnostic(event, started, error)
     if output:

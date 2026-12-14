@@ -17,7 +17,7 @@ PLUGIN = ROOT / "plugins" / "context-notifier"
 
 class HookTests(unittest.TestCase):
     def setUp(self):
-        diagnostics = patch.dict(os.environ, CONTEXT_NOTIFIER_DIAGNOSTICS="0")
+        diagnostics = patch.dict(os.environ, CONTEXT_NOTIFIER_DIAGNOSTICS="0", CONTEXT_NOTIFIER_HEALTH="1")
         diagnostics.start()
         self.addCleanup(diagnostics.stop)
         self.temp = tempfile.TemporaryDirectory()
@@ -245,7 +245,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.7.2", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.7.3", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)
@@ -296,6 +296,67 @@ class HookTests(unittest.TestCase):
     def test_missing_transcript_duplicate(self):
         self.assertIn("완료", self.fire("PostCompact", transcript_path=None))
         self.assertIsNone(self.fire("PostCompact", transcript_path=None))
+
+    def test_health_scope_and_recovery(self):
+        self.sample(300)
+        self.fire("PreToolUse", transcript_path=str(self.root / "private-title.jsonl"))
+        self.fire("PreToolUse")
+        self.fire("Stop", agent_id="child")
+        self.fire("PreCompact", trigger="manual")
+        result = self.output("UserPromptSubmit", prompt="컨텍스트 진단")
+        text = result["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("채팅 기록 읽기 (FileNotFoundError)", text)
+        self.assertIn("Stop · 기록 없음", text)
+        self.assertIn("PreCompact · 기록 없음", text)
+        self.assertNotIn("private-title", text)
+        db = sqlite3.connect(self.root / "data/health.sqlite3")
+        try:
+            ok, failed = db.execute("SELECT last_ok,last_issue FROM outcomes WHERE hook='PreToolUse'").fetchone()
+            self.assertGreater(ok, failed)
+            self.assertEqual(db.execute("SELECT count(*) FROM outcomes").fetchone()[0], 2)
+            for secret in ("private-title", "main", "컨텍스트 진단", str(self.root)):
+                self.assertNotIn(secret, " ".join(db.iterdump()))
+        finally:
+            db.close()
+
+    def test_optional_health_faults_are_isolated(self):
+        self.sample(365000)
+        with patch.dict(os.environ, CONTEXT_NOTIFIER_HEALTH="0"):
+            self.assertIn("가까워", self.fire("Stop"))
+        data = self.root / "data"
+        self.assertFalse((data / "health.sqlite3").exists())
+        (data / "health.sqlite3").write_bytes(b"bad")
+        self.assertIn("완료", self.fire("PostCompact"))
+        self.assertIsNone(self.fire("PostCompact"))
+        report = self.output("UserPromptSubmit", prompt="컨텍스트 진단")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("훅 상태 기록을 읽지 못했습니다", report)
+
+    def test_input_format_and_uninitialized_queue(self):
+        for payload in (b"", b"[]", b'{"private-name":'):
+            result = subprocess.run([sys.executable, "-I", PLUGIN / "hooks/notify.py"],
+                                    input=payload, capture_output=True, check=True)
+            self.assertFalse(result.stderr)
+            self.assertIn("입력 형식", json.loads(result.stdout)["systemMessage"])
+            self.assertNotIn(b"private-name", result.stdout)
+        data = self.root / "data"
+        data.mkdir()
+        db = sqlite3.connect(data / "recovery.sqlite3")
+        db.execute("CREATE TABLE unrelated(id)")
+        db.close()
+        self.sample(365000)
+        self.assertIn("가까워", self.fire("Stop"))
+
+    def test_contention_does_not_block_alerts(self):
+        self.sample(10)
+        self.fire("Stop")
+        db = sqlite3.connect(self.root / "data/health.sqlite3")
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+            self.sample(365000)
+            self.assertIn("가까워", self.fire("PreToolUse"))
+            self.assertIsNone(self.fire("PreToolUse"))
+        finally:
+            db.close()
 
     def test_hook_registration(self):
         market = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))

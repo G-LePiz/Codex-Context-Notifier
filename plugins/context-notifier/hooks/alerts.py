@@ -77,6 +77,8 @@ def recover(db, store, sid, wait_state):
     if not store.exists() or store.stat().st_size == 0:
         return False
     with closing(sqlite3.connect(store, timeout=.5)) as queue:
+        if not queue.execute("SELECT 1 FROM sqlite_master WHERE name='completions' AND type='table'").fetchone():
+            return False
         rows = queue.execute("SELECT rowid,offset,stamp,kind FROM completions WHERE session=? AND pending=1 "
                              "ORDER BY rowid", (sid,)).fetchall()
         if not rows:

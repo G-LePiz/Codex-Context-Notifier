@@ -28,7 +28,7 @@ namespace ContextNotifier {
  public sealed class Reply {
     public double[][] points;
     public string[][] choices;
-    public string revision, error;
+    public string revision, error, failure;
     public long? value;
     public bool missing, saved;
     public Sample current;
@@ -42,17 +42,45 @@ namespace ContextNotifier {
     string selected, theme = "system";
     string readingSelection;
     bool delayed;
-    DateTime lastSuccess;
+    DateTime lastSuccess, lastFailure;
+    int failures, readerRestarts;
+    bool readerStarted;
+    string failureReason;
+    static string FailureReason(string category) {
+        switch(category) {
+            case "busy": return "DB 사용 중";
+            case "database": return "DB 읽기 오류";
+            case "permission": return "파일 접근 권한";
+            case "missing": return "파일 없음";
+            case "format": return "데이터 형식";
+            case "timeout": return "조회 시간 초과";
+            case "worker": return "조회 프로세스 연결";
+            default: return "로컬 조회 오류";
+        }
+    }
+    void UpdateDiagnostics() {
+        string last=lastSuccess==default(DateTime)?"기록 없음":lastSuccess.ToLocalTime().ToString("MM-dd HH:mm:ss");
+        string issue=lastFailure==default(DateTime)?"기록 없음":
+            lastFailure.ToLocalTime().ToString("MM-dd HH:mm:ss")+" · "+failureReason;
+        Get<TextBlock>("Health").ToolTip="마지막 조회 성공  "+last+"\n최근 오류  "+issue+
+            "\n연속 오류  "+failures+"회 · 조회 프로세스 재시작  "+readerRestarts+"회";
+    }
     Sample ResolveReading(Reply result) {
         delayed=!String.IsNullOrEmpty(result.error);
         if(delayed) {
+            failures++;
+            failureReason=FailureReason(result.failure);
+            lastFailure=DateTime.UtcNow;
+            UpdateDiagnostics();
             // Never attribute the previous selection's data to another chat.
             if(readingSelection!=selected || !Known(reading) ||
-               DateTime.UtcNow-lastSuccess>TimeSpan.FromMinutes(2))return null;
+               DateTime.UtcNow<lastSuccess || DateTime.UtcNow-lastSuccess>=TimeSpan.FromMinutes(2))return null;
             return reading;
         }
         readingSelection=selected;
+        failures=0;
         lastSuccess=DateTime.UtcNow;
+        UpdateDiagnostics();
         return result.current;
     }
     bool light, modal, updating;
@@ -402,13 +430,22 @@ namespace ContextNotifier {
     void CloseReader() {
         if(reader==null)return;
         try {
-            reader.StandardInput.Close();
+            try { reader.StandardInput.Close(); } catch(IOException) {}
             if(!reader.WaitForExit(400))reader.Kill();
         } catch(InvalidOperationException) {}
           catch(System.ComponentModel.Win32Exception) {}
         finally { reader.Dispose(); reader=null; }
     }
     Reply Snapshot(string sid) {
+        // Only retry a broken read pipe. Never replay settings changes or an 8s timeout.
+        try { return ReadOnce(sid); }
+        catch(IOException) { return ReadOnce(sid); }
+        catch(ObjectDisposedException) {
+            if(disposed)throw;
+            return ReadOnce(sid);
+        }
+    }
+    Reply ReadOnce(string sid) {
         lock(pipeLock) {
             if(disposed)throw new ObjectDisposedException("Tray");
             try {
@@ -419,13 +456,18 @@ namespace ContextNotifier {
                         UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
                         RedirectStandardOutput=true, WorkingDirectory=Path.GetTempPath()
                     });
+                    if(readerStarted)Interlocked.Increment(ref readerRestarts);
+                    readerStarted=true;
                 }
                 reader.StandardInput.WriteLine(sid);
                 reader.StandardInput.Flush();
                 var line=reader.StandardOutput.ReadLineAsync();
                 if(!line.Wait(8000))throw new TimeoutException();
                 if(line.Result==null)throw new EndOfStreamException();
-                return new JavaScriptSerializer().Deserialize<Reply>(line.Result);
+                var reply=new JavaScriptSerializer().Deserialize<Reply>(line.Result);
+                if(reply==null || (reply.error==null && reply.choices==null))
+                    throw new InvalidDataException("Invalid snapshot");
+                return reply;
             } catch { CloseReader(); throw; }
             finally { if(disposed)CloseReader(); }
         }
@@ -448,7 +490,11 @@ namespace ContextNotifier {
         int version=++generation;
         updating=true;
         Task.Run(()=>Ask(args)).ContinueWith(t=>{
-            Reply result=t.IsFaulted?new Reply{error="조회 실패 · Python 및 Codex 설치를 확인하세요."}:t.Result;
+            var cause=t.IsFaulted?t.Exception.GetBaseException():null;
+            Reply result=cause==null?t.Result:new Reply {
+                error="조회 실패 · Python 및 Codex 설치를 확인하세요.",
+                failure=cause is TimeoutException?"timeout":cause is InvalidDataException?"format":"worker"
+            };
             if (!disposed) win.Dispatcher.BeginInvoke(new Action(()=>{
                 if(version!=generation || disposed)return;
                 updating=false;
@@ -465,8 +511,8 @@ namespace ContextNotifier {
             var next=ResolveReading(r);
             if(delayed) {
                 Present(next);
-                Notice(next==null?"사용량 조회 지연 · 자동으로 다시 시도합니다.":
-                    "조회 지연 · 마지막으로 확인한 수치입니다.");
+                Notice(failureReason+(next==null?" · 자동으로 다시 시도합니다.":
+                    " · 마지막으로 확인한 수치입니다."));
                 return;
             }
             var choices=Get<StackPanel>("Options").Children;

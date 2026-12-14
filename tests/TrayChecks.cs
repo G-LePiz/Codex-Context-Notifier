@@ -113,11 +113,13 @@ namespace ContextNotifier {
     }
     void CheckRecovery() {
         var saved=current;
-        var failure=new Reply { error="test" };
+        var failure=new Reply { error="test", failure="busy" };
         Present(ResolveReading(failure));
         if(!delayed || current!=saved || Get<TextBlock>("Health").Text!="조회 지연" ||
            !IconTitle().Contains("조회 지연") || Get<Button>("Settings").IsEnabled)
             throw new Exception("Missing delayed status");
+        if(failures!=1 || !Get<TextBlock>("Health").ToolTip.ToString().Contains("DB 사용 중"))
+            throw new Exception("Missing error reason");
         PaintMini();
         if(Label("Badge").Text!="조회 지연")throw new Exception("Mini delayed");
         selected="different";
@@ -127,7 +129,7 @@ namespace ContextNotifier {
         if(ResolveReading(failure)!=null)throw new Exception("Stale timeout");
         if(ResolveReading(new Reply { missing=true })!=null || delayed)throw new Exception("Missing selection");
         Present(ResolveReading(new Reply {current=saved}));
-        if(delayed || !Get<Button>("Settings").IsEnabled || IconTitle().Contains("조회 지연"))
+        if(failures!=0 || delayed || !Get<Button>("Settings").IsEnabled || IconTitle().Contains("조회 지연"))
             throw new Exception("Recovery");
         Console.WriteLine("Delayed / expiry / selection isolation / recovery passed");
     }
@@ -247,7 +249,16 @@ namespace ContextNotifier {
             if(!t.reader.WaitForExit(3000))throw new Exception("Worker EOF");
             t.Press("Reload"); t.Pump();
             if(t.reader.Id==first || t.current==null)throw new Exception("Worker restart");
-            Console.WriteLine("Snapshot reuse / EOF / restart passed");
+            if(t.readerRestarts!=1)throw new Exception("Restart diagnostics");
+            // Simulate EOF after a request has entered the pipe, before the reply.
+            t.CloseReader();
+            t.reader=Process.Start(new ProcessStartInfo(runtime,"-I -B -c \"import sys; sys.stdin.readline()\"") {
+                UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true
+            });
+            t.Press("Reload"); t.Pump();
+            if(t.readerRestarts!=2 || t.delayed || t.current==null)
+                throw new Exception("In-flight EOF recovery");
+            Console.WriteLine("Snapshot reuse / EOF / restart / in-flight recovery passed");
             t.CheckWidget(); t.CheckRecovery(); t.CheckMeter();
             t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
