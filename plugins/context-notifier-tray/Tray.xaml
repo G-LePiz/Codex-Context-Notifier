@@ -96,10 +96,22 @@
       <StackPanel>
        <StackPanel Name="Metrics"/>
        <Border Height="1" Background="{DynamicResource Line}" Margin="0,8,0,5"/>
-       <Button Name="Expand" HorizontalContentAlignment="Stretch" Padding="1,7">
-        <Grid><TextBlock Text="실측 내역" FontWeight="SemiBold"/><TextBlock Name="Chevron" Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
+       <Button Name="Expand" HorizontalContentAlignment="Stretch" Height="40" Padding="12,0"
+               AutomationProperties.Name="{Binding Text, ElementName=ExpandLabel}">
+        <Button.Resources>
+         <SolidColorBrush x:Key="Hover" Color="#1687B3DE"/>
+        </Button.Resources>
+        <Grid>
+         <TextBlock Name="ExpandLabel" Text="실측 내역 보기" FontWeight="SemiBold"/>
+         <TextBlock Name="Chevron" Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;"
+                    FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+          <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
+         </TextBlock>
+        </Grid>
        </Button>
-       <StackPanel Name="Details" Visibility="Collapsed" Margin="0,0,0,6"/>
+       <Border Name="DetailsClip" Visibility="Collapsed" ClipToBounds="True">
+        <StackPanel Name="Details" Margin="12,2,12,6" VerticalAlignment="Top"/>
+       </Border>
       </StackPanel>
      </Border>
      <Grid Margin="2,12,0,0">

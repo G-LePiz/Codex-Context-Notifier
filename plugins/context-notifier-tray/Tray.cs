@@ -237,13 +237,37 @@ namespace ContextNotifier {
         setting=null;
         win.Hide();
     }
+    bool detailsOpen;
     void Expand() {
+        detailsOpen=!detailsOpen;
+        var clip=Get<Border>("DetailsClip");
         var details=Get<StackPanel>("Details");
-        bool open=details.Visibility!=Visibility.Visible;
-        Get<TextBlock>("Chevron").Text=open?"\uE70E":"\uE70D";
-        details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
-        if(open && SystemParameters.ClientAreaAnimation)
-            details.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));
+        var arrow=(RotateTransform)Get<TextBlock>("Chevron").RenderTransform;
+        Get<TextBlock>("ExpandLabel").Text=detailsOpen?"실측 내역 접기":"실측 내역 보기";
+        double from=clip.Visibility==Visibility.Visible?clip.ActualHeight:0;
+        double angle=arrow.Angle;
+        clip.BeginAnimation(FrameworkElement.HeightProperty,null);
+        arrow.BeginAnimation(RotateTransform.AngleProperty,null);
+        arrow.Angle=detailsOpen?180:0;
+        clip.Visibility=detailsOpen?Visibility.Visible:Visibility.Collapsed;
+        if(!SystemParameters.ClientAreaAnimation)return;
+
+        // Animate the viewport only, keeping glyphs at their native size.
+        clip.Visibility=Visibility.Visible;
+        details.Measure(new Size(Get<Button>("Expand").ActualWidth,double.PositiveInfinity));
+        var duration=TimeSpan.FromMilliseconds(180);
+        var ease=new QuadraticEase { EasingMode=EasingMode.EaseOut };
+        var slide=new DoubleAnimation(from,detailsOpen?details.DesiredSize.Height:0,duration) {
+            EasingFunction=ease
+        };
+        slide.Completed+=delegate {
+            if(!detailsOpen)clip.Visibility=Visibility.Collapsed;
+            clip.BeginAnimation(FrameworkElement.HeightProperty,null);
+        };
+        clip.BeginAnimation(FrameworkElement.HeightProperty,slide);
+        arrow.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(angle,arrow.Angle,duration) {
+            EasingFunction=ease, FillBehavior=FillBehavior.Stop
+        });
     }
     void TogglePicker() { Get<Border>("Picker").Visibility=Picking?Visibility.Collapsed:Visibility.Visible; }
     void Notice(string message) {

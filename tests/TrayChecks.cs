@@ -107,6 +107,14 @@ namespace ContextNotifier {
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");
             if(!t.Get<StackPanel>("Details").IsVisible)throw new Exception("Details");
+            var button=t.Get<Button>("Expand");
+            if(button.ActualHeight!=40 || button.Padding!=new Thickness(12,0,12,0) ||
+               t.Get<TextBlock>("ExpandLabel").Text!="실측 내역 접기")throw new Exception("Accordion");
+            t.Press("Expand"); t.Press("Expand"); t.Press("Expand"); t.Pump();
+            if(t.Get<StackPanel>("Details").IsVisible ||
+               t.Get<TextBlock>("ExpandLabel").Text!="실측 내역 보기" ||
+               ((RotateTransform)t.Get<TextBlock>("Chevron").RenderTransform).Angle!=0)
+                throw new Exception("Interrupted collapse");
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
             if(items.Count<2)throw new Exception("Empty");
