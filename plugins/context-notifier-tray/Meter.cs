@@ -99,20 +99,6 @@ namespace ContextNotifier {
         return cls=="Shell_TrayWnd" || cls=="Shell_SecondaryTrayWnd" ||
                cls=="TopLevelWindowForOverflowXamlIsland" || cls=="NotifyIconOverflowWindow";
     }
-    DateTime lastProbe, lastWrite;
-    bool NeedSnapshot() {
-        string home=Environment.GetEnvironmentVariable("CODEX_HOME");
-        if(String.IsNullOrEmpty(home))home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
-        string db=Path.Combine(home,"plugins","data","context-notifier-context-notifier-local","notifications.sqlite3");
-        var stamp=File.GetLastWriteTimeUtc(db);
-        var wal=File.GetLastWriteTimeUtc(db+"-wal");
-        if(wal>stamp)stamp=wal;
-        var now=DateTime.UtcNow;
-        if(!mini.IsVisible && stamp==lastWrite && (now-lastProbe).TotalSeconds<60)return false;
-        lastProbe=now;
-        lastWrite=stamp;
-        return true;
-    }
     void StartMeter(string label) {
         version=label;
         mini=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Mini.xaml")));
@@ -137,7 +123,7 @@ namespace ContextNotifier {
             if(hoverTicks<3 && ++hoverTicks==3)ShowMini();
         };
         background.Tick+=delegate {
-            if(win.IsVisible || updating || disposed || !NeedSnapshot())return;
+            if(win.IsVisible || updating || disposed)return;
             Request("snapshot "+(selected??""),r=>{
                 if(!win.IsVisible)UpdateMeter(r.current);
             });
