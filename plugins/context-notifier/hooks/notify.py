@@ -214,6 +214,12 @@ def handle(event, data_dir, home):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT warned, offset FROM cycles WHERE session = ?", (session,)).fetchone()
             state, offset = row or (None, 0)
+            if os.name == "nt" and name in {"UserPromptSubmit", "Stop", "PostCompact"}:
+                # Only remember IDs seen by trusted hooks. No chat text or paths.
+                db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
+                db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
+                db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
+                           "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
             detailed = name == "UserPromptSubmit" and str(event.get("prompt")).strip() == "컨텍스트 상세"
             if detailed or name == "PostCompact":
                 db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
