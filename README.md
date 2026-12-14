@@ -101,6 +101,9 @@ codex plugin add context-notifier@context-notifier-local
 컨텍스트 상세
 ```
 
+> [!TIP]
+> 사용량을 확인할 채팅에 직접 입력하세요. Chat Bridge로 다른 방에 전달한 메시지는 이 조회 훅을 실행하지 않을 수 있습니다.
+
 **테스트 채팅 기록을 사용한 예시** · ■□□□□□□□□□ **9.4%** 사용
 
 | 구분 | 항목 | 토큰 |
