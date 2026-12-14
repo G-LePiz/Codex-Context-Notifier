@@ -6,5 +6,10 @@
     "source": { "source": "local", "path": "./plugins/context-notifier" },
     "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
     "category": "Productivity"
+  }, {
+    "name": "context-notifier-tray",
+    "source": { "source": "local", "path": "./plugins/context-notifier-tray" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
   }]
 }

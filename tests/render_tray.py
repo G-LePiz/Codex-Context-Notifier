@@ -9,7 +9,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins/context-notifier"
+PLUGIN = ROOT / "plugins/context-notifier-tray"
 
 
 def render(home):

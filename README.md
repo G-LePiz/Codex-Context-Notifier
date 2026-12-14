@@ -14,7 +14,7 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**0.6.4 · Windows**　시계 옆 **C 아이콘**을 클릭하면 채팅을 보내지 않고도 사용률과 예상 압축까지 남은 토큰을 볼 수 있습니다. Windows 11에서 팝업 모서리에 겹쳐 보이던 회색 선을 없애고 창 주변에 자연스러운 그림자를 살렸습니다. 글자 크기와 모니터별 배율 처리는 그대로입니다. [트레이 실행하기](#windows-트레이)
+**0.7.0 · 트레이만 따로 업데이트하세요.** Windows 트레이와 알림 본체를 두 패키지로 나눴습니다. 본체 0.6.3 이상을 사용 중이면 기존 훅 5개의 신뢰를 유지한 채 [트레이만 업데이트](#트레이만-업데이트)할 수 있습니다.
 
 > [!IMPORTANT]
 > **0.3.0부터 채팅 자동 보관이 기본으로 켜집니다.** 첫날은 안내만 하고 다음 날부터 30일 이상 사용하지 않은 채팅을 확인합니다. 원하지 않으면 채팅창에 `자동 보관 끄기`를 보내세요.
@@ -39,6 +39,12 @@ Windows에서는 **PowerShell**, macOS와 Linux에서는 **터미널**을 여세
 ```sh
 codex plugin marketplace add https://github.com/G-LePiz/Codex-Context-Notifier.git --ref main
 codex plugin add context-notifier@context-notifier-local
+```
+
+Windows에서 시계 옆 **C 아이콘**도 사용하려면 아래 한 줄을 추가로 실행하세요. 트레이는 선택 사항입니다.
+
+```powershell
+codex plugin add context-notifier-tray@context-notifier-local
 ```
 
 ### 2. Codex에서 훅 5개 신뢰하기
@@ -68,14 +74,53 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ## 새 버전으로 업데이트
 
-GitHub에서 설치한 분은 새 버전 안내를 받으면 **각자 PC의 터미널**에서 아래 두 줄을 실행하세요. Windows 트레이를 사용 중이면 먼저 C 아이콘을 우클릭해 **종료**하세요.
+| 지금 필요한 작업 | 실행할 절차 |
+| --- | --- |
+| 본체 0.6.3 또는 0.6.4에서 새 트레이로 전환 | [트레이만 업데이트](#트레이만-업데이트) |
+| 트레이 디자인, 글자, 화면 배율 개선 | [트레이만 업데이트](#트레이만-업데이트) |
+| 본체 0.6.2 이하에서 전환 | [본체 업데이트](#본체-업데이트) 후 트레이 설치 |
+| 알림, 채팅 명령, 데이터 조회 또는 자동 보관 변경 | [본체 업데이트](#본체-업데이트) |
+
+<details>
+<summary>내 PC의 본체와 트레이 버전 확인하기</summary>
+
+PowerShell에서 실행하세요. 분리 전 버전에는 트레이가 본체 안에 있어 별도 트레이가 미설치로 표시됩니다.
+
+```powershell
+$homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+foreach ($name in 'context-notifier','context-notifier-tray') {
+    $file = Join-Path $homeDir "plugins/cache/context-notifier-local/$name/local/plugin.json"
+    if (Test-Path $file) { "$name $((Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json).version)" }
+    else { "$name 미설치" }
+}
+```
+
+</details>
+
+### 트레이만 업데이트
+
+1. 시계 옆 **C 아이콘 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
+2. GitHub에서 설치했다면 PowerShell에서 아래 두 줄을 실행하세요. 로컬 또는 ZIP 설치자는 등록한 폴더를 최신 버전으로 갱신한 뒤 둘째 줄만 실행하세요.
+
+```powershell
+codex plugin marketplace upgrade context-notifier-local
+codex plugin add context-notifier-tray@context-notifier-local
+```
+
+3. [트레이 실행 명령](#처음-실행하기)으로 다시 열고 C 아이콘에 마우스를 올려 버전을 확인하세요. **처음 전환할 때는 기존 바로 가기도 새 경로로 바꿔 주세요.** 기존 본체에 들어 있던 실행 파일을 열면 예전 화면이 뜰 수 있습니다.
+
+트레이 패키지에는 훅이 없습니다. 사용량 조회와 설정 처리는 설치된 본체의 `dashboard.py`를 이용합니다. 트레이만 업데이트할 때는 본체를 재설치하거나 훅 신뢰 설정을 변경하지 않습니다. 이미 검토 대기 중인 훅은 **설정 → Hooks**에서 직접 확인해 주세요.
+
+### 본체 업데이트
+
+본체 변경이 안내된 경우에만 진행하세요. 트레이가 실행 중이면 먼저 종료하세요. GitHub에서 설치했다면 아래 두 줄을 실행합니다. 로컬 설치자는 원본 폴더를 갱신한 뒤 둘째 줄만 실행하세요.
 
 ```sh
 codex plugin marketplace upgrade context-notifier-local
 codex plugin add context-notifier@context-notifier-local
 ```
 
-첫 줄은 최신 목록을 가져옵니다. **둘째 줄까지 실행하면 설치가 완료됩니다.** 0.6.4로 업데이트한 뒤 **설정 → Hooks**에서 훅 5개의 상태를 확인하세요. 변경됨으로 표시된 훅은 내용을 검토한 뒤 다시 신뢰하세요. 새 채팅에서 한 번 대화한 뒤 `컨텍스트 상세`를 보내 결과를 확인하세요. Windows 트레이는 아래 명령으로 다시 실행하세요.
+**설정 → Hooks**에서 변경됨으로 표시된 훅을 검토하고 다시 신뢰하세요. 새 채팅에서 한 번 대화한 뒤 `컨텍스트 상세`를 보내 확인하세요. 본체 0.7.0부터 Windows 트레이는 별도 설치입니다. 처음 전환하는 분은 위의 트레이 설치도 진행하세요.
 
 ## Windows 트레이
 
@@ -85,7 +130,7 @@ codex plugin add context-notifier@context-notifier-local
   <img src="docs/dark.png" width="45%" alt="다크 모드에서 실측 내역을 펼친 모습">
 </p>
 
-<p align="center"><sub>0.6.4 Windows 11 트레이 캡처 · 가상 채팅 예시 · 왼쪽은 기본 화면, 오른쪽은 실측 내역을 펼친 화면입니다.</sub></p>
+<p align="center"><sub>Windows 11 트레이 캡처 · 0.6.4와 0.7.0 공통 화면 · 가상 채팅 예시 · 왼쪽은 기본 화면, 오른쪽은 실측 내역을 펼친 화면입니다.</sub></p>
 
 <details>
 <summary>모니터마다 배율이 다르면 어떻게 되나요?</summary>
@@ -102,12 +147,12 @@ codex plugin add context-notifier@context-notifier-local
 
 ### 처음 실행하기
 
-1. 설치 또는 업데이트 후 훅 5개를 신뢰하고, 확인할 채팅에서 한 번 대화하세요.
+1. 본체와 Windows 트레이가 모두 설치되어 있는지 확인하세요. 본체 훅 5개를 처음 신뢰한 뒤 확인할 채팅에서 한 번 대화하세요.
 2. **PowerShell**에서 아래 세 줄을 함께 실행하세요. Windows용 Codex의 Python을 우선 사용합니다. 직접 설치한 Python은 3.11 이상이 필요합니다.
 
 ```powershell
 $homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$tray = Join-Path $homeDir 'plugins\cache\context-notifier-local\context-notifier\local\tray.cmd'
+$tray = Join-Path $homeDir 'plugins\cache\context-notifier-local\context-notifier-tray\local\tray.cmd'
 & $tray
 ```
 

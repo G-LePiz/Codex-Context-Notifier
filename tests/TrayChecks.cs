@@ -9,7 +9,7 @@ namespace ContextNotifier {
  public static class Tests {
     [STAThread]
     public static int Main(string[] args) {
-        try { Tray.Check(args[0],args[1],args[2]); return 0; }
+        try { Tray.Check(args[0],args[1],args[2],args[3]); return 0; }
         catch(Exception error) { Console.WriteLine(error);return 1; }
     }
  }
@@ -98,8 +98,8 @@ namespace ContextNotifier {
         using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
     }
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
-    public static void Check(string path,string runtime,string export) {
-        using(var t=new Tray(path,runtime)) {
+    public static void Check(string path,string runtime,string dashboard,string export) {
+        using(var t=new Tray(path,runtime,dashboard)) {
             t.Show(); t.Pump(); t.CheckDpi();
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);

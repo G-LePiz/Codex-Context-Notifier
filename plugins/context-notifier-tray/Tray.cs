@@ -37,7 +37,7 @@ namespace ContextNotifier {
     readonly Window win;
     readonly Forms.NotifyIcon icon = new Forms.NotifyIcon();
     readonly DispatcherTimer timer = new DispatcherTimer();
-    readonly string dir, python, themeFile;
+    readonly string dir, python, themeFile, dashboard;
     readonly bool modern;
     string selected, theme = "system";
     bool light, modal, updating, disposed;
@@ -89,8 +89,8 @@ namespace ContextNotifier {
         }
     }
 
-    public Tray(string directory, string runtime) {
-        dir=directory; python=runtime;
+    public Tray(string directory, string runtime, string dashboardPath) {
+        dir=directory; python=runtime; dashboard=dashboardPath;
         themeFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ContextNotifier","appearance.txt");
         try { if (File.Exists(themeFile)) theme=File.ReadAllText(themeFile).Trim(); } catch (IOException) {}
         if (theme!="light" && theme!="dark") theme="system";
@@ -143,7 +143,9 @@ namespace ContextNotifier {
         Click("Save",Save);
         ApplyTheme();
         icon.Icon=MakeIcon();
-        icon.Text="컨텍스트 알림";
+        var metadata=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(
+            File.ReadAllText(Path.Combine(dir,"plugin.json")));
+        icon.Text="컨텍스트 알림 트레이 "+metadata["version"];
         icon.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) Show();};
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("컨텍스트 상세",null,delegate {Show();});
@@ -251,7 +253,7 @@ namespace ContextNotifier {
     }
 
     Reply Ask(string args) {
-        var start=new ProcessStartInfo(python,"-I -B \""+Path.Combine(dir,"dashboard.py")+"\" "+args) {
+        var start=new ProcessStartInfo(python,"-I -B \""+dashboard+"\" "+args) {
             UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=dir
         };
         using(var p=Process.Start(start)) {
@@ -404,14 +406,14 @@ namespace ContextNotifier {
     }
     [STAThread]
     public static void Main(string[] args) {
-        try { Run(args[0],args[1]); }
+        try { Run(args[0],args[1],args[2]); }
         catch(Exception error) { MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류"); }
     }
-    public static void Run(string dir,string python) {
+    public static void Run(string dir,string python,string dashboard) {
         bool owner;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ContextNotifier.WPF.Open",out owner)) {
             if(!owner){signal.Set();return;}
-            using(var tray=new Tray(dir,python)) {
+            using(var tray=new Tray(dir,python,dashboard)) {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
                 try { tray.Show(); Dispatcher.Run(); }
                 finally { waiter.Unregister(null); }

@@ -1,0 +1,14 @@
+{
+  "name": "context-notifier-tray",
+  "version": "0.7.0",
+  "description": "컨텍스트 알림의 사용량과 압축 기준을 표시하는 Windows 트레이입니다. 본체 0.6.3 이상이 필요합니다.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "컨텍스트 알림 트레이",
+        "shortDescription": "Windows용 트레이 · 컨텍스트 알림 본체와 별도로 업데이트",
+        "category": "Productivity"
+      }
+    }
+  }
+}

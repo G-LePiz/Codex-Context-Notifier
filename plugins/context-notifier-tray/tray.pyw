@@ -1,5 +1,6 @@
 """Build only the bundled .NET Framework WPF sources, without downloads."""
 import ctypes
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,25 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 
 
+def dashboard_path(root):
+    # The two packages are siblings in the repository and in Codex's local cache.
+    if root.name == "local":
+        core = root.parent.parent / "context-notifier" / "local"
+    else:
+        core = root.parent / "context-notifier"
+    dashboard = core / "dashboard.py"
+    manifest = core / "plugin.json"
+    if not dashboard.is_file() or not manifest.is_file():
+        raise RuntimeError("컨텍스트 알림 본체 0.6.3 이상을 같은 마켓플레이스에서 먼저 설치하세요.")
+    info = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    version = tuple(int(part) for part in info["version"].split("-")[0].split("."))
+    if info["name"] != "context-notifier" or version < (0, 6, 3):
+        raise RuntimeError("컨텍스트 알림 본체를 0.6.3 이상으로 업데이트하세요.")
+    return dashboard
+
+
 def run(checks=None, export=None):
+    dashboard = dashboard_path(ROOT)
     base = Path(os.environ["SystemRoot"]) / "Microsoft.NET"
     framework = next((base / v / "v4.0.30319" for v in ("Framework64", "Framework")
                       if (base / v / "v4.0.30319/WPF/PresentationFramework.dll").exists()), None)
@@ -38,7 +57,7 @@ def run(checks=None, export=None):
             '<configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/>'
             '</startup><runtime><AppContextSwitchOverrides value="Switch.System.Windows.DoNotScaleForDpiChanges=false"/>'
             '</runtime></configuration>', encoding="utf-8")
-        command = [str(target), str(ROOT), str(runtime)]
+        command = [str(target), str(ROOT), str(runtime), str(dashboard)]
         if checks:
             command.append(str(export or ""))
         subprocess.run(command, cwd=ROOT, check=True)
