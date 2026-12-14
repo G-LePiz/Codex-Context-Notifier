@@ -37,7 +37,10 @@ namespace ContextNotifier {
         var json=new JavaScriptSerializer();
         using(var p=Process.Start(start)) {
             var output=p.StandardOutput.ReadToEndAsync();
-            if(!versions)p.StandardInput.WriteLine(json.Serialize(input??new object()));
+            if(!versions) {
+                var bytes=System.Text.Encoding.UTF8.GetBytes(json.Serialize(input??new object()));
+                p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
+            }
             p.StandardInput.Close();
             if(!p.WaitForExit(versions?27000:8000)){p.Kill();throw new TimeoutException();}
             if(p.ExitCode!=0)throw new IOException();

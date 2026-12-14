@@ -412,7 +412,14 @@ def handle(event, data_dir, home, delivery=None):
                         alerts["record"](db, session, notice_kind, alerts["now"]())
                 elif change in (WARNED,EARLY_SENT):
                     alerts["record"](db, session, notice_kind, alerts["now"]())
-                return output
+            if change == WARNED and name != "PreCompact" and command not in ("작업 인수인계",) and not command.startswith("인수인계 저장"):
+                try:
+                    helper = runpy.run_path(str(Path(__file__).with_name("handoff.py")))
+                    if helper["suggest"](data_dir,session):
+                        output["systemMessage"] += "\n작업을 이어가려면 ‘작업 인수인계’를 입력하세요."
+                except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ImportError):
+                    pass
+            return output
         raise sqlite3.OperationalError("concurrent cycle changes")
     finally:
         db.close()
@@ -481,7 +488,8 @@ if __name__ == "__main__":
             output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}
     command = command.replace("\r\n","\n")
-    handoff_command = (command in ("작업 인수인계","인수인계 내역","인수인계 저장") or
+    resume_command = command == "이전 작업 이어가기" or command.startswith("이전 작업 이어가기 ")
+    handoff_command = (resume_command or command in ("작업 인수인계","인수인계 내역","인수인계 저장") or
                        command.startswith(("인수인계 내역 ","인수인계 저장\n")))
     if handoff_command or (name=="Stop" and (data/"handoff.sqlite3").is_file()):
         try:
@@ -490,6 +498,9 @@ if __name__ == "__main__":
                 message = notes["finish"](event,data)
                 if message:
                     output["systemMessage"] = (output.get("systemMessage","")+"\n"+message).strip()
+            elif resume_command:
+                home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")
+                output.update(notes["resume"](data,home,event["session_id"],command))
             elif command=="인수인계 저장" or (command.startswith("인수인계 내역 ") and
                                           command not in [f"인수인계 내역 {i}" for i in range(1,6)]):
                 output.update(notes["reply"]("인수인계 저장은 다음 줄에 요약을, 내역은 1~5번을 입력하세요."))

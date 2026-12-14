@@ -13,7 +13,7 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
   const [ok, pinned, parent, busyChild, currentWork, switchedOff, recent, newlyPinned] = ids;
   const old = Math.floor(Date.now()/1000) - 31*86400;
   const rows = ids.map(id => ({id, kind:"codex", hostId:"local", status:"notLoaded", updatedAt:old}));
-  const archived = [];
+  const archived = [], logs = [];
   let checked = 0;
   let unavailable = false;
   let simulateStart = false, turnStarted = false;
@@ -21,6 +21,7 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
   const tools = {
     async exec_command({cmd}) {
       const target = cmd.split(" ").pop();
+      if (target.startsWith("log-")) logs.push(target);
       let value = [target];
       if (target === "after-") value = ids.filter(id => id !== busyChild).sort();
       if (target === parent) value = [parent,busyChild].sort();
@@ -50,6 +51,9 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
   };
   assert.equal((await sweep(tools,"guard")).archived,1);
   assert.deepEqual(archived,[ok]);
+  assert.ok(logs[0].includes("ok." + ok));
+  assert.ok(logs[0].includes("skip." + pinned));
+  assert.ok(logs[0].includes("skip." + parent));
   simulateStart = true;
   assert.equal((await sweep(tools,"guard")).archived,0);
   assert.deepEqual(archived,[ok]);

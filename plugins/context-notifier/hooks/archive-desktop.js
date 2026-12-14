@@ -1,9 +1,23 @@
 // Run inside the desktop's normal tool client so live status and pins come
-// from the host that owns the chats. Only counts leave this function.
+// from the host that owns the chats. Persist only validated IDs and fixed outcome codes locally.
 async function archiveIdleChats(tools, check, days = 30) {
   const cutoff = Math.floor(Date.now() / 1000) - days * 86400;
   const safeId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   let archived = 0;
+  const log = [];
+  let active = "";
+  let stage = "check";
+  async function flush() {
+    try {
+      while (log.length) {
+        const batch = log.splice(0, 20);
+        await members("log-" + batch.join("_"));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function call(name, args) {
     const result = await tools["mcp__codex_app__" + name](args);
     if (result.isError) throw Error("Desktop tool failed");
@@ -56,6 +70,9 @@ async function archiveIdleChats(tools, check, days = 30) {
       cursors.add(cursor);
     } while (cursor && candidates.size < roots.size);
     for (const id of candidates) {
+      active = id;
+      stage = "check";
+      log.push("skip." + id);
       const group = await members(id);
       if (!group?.includes(id)) continue;
       if (!await allIdle(group)) continue;
@@ -67,13 +84,18 @@ async function archiveIdleChats(tools, check, days = 30) {
       if (!await allIdle(group)) continue;
       const fresh = await members(id);
       if (JSON.stringify(group) !== JSON.stringify(fresh)) continue;
+      stage = "archive";
       const result = await tools.mcp__codex_app__set_thread_archived({source:"codex",
         hostId:"local", threadId:id, archived:true});
       if (result.isError) throw Error("Archive failed");
       archived++;
+      log[log.length - 1] = "ok." + id;
+      active = "";
     }
-    return {archived};
+    return await flush() ? {archived} : {archived, historyFailed:true};
   } catch {
-    return {archived, incomplete:true};
+    if (active) log[log.length - 1] = stage + "." + active;
+    else log.push("scan.none");
+    return {archived, incomplete:true, historyFailed:!await flush()};
   }
 }

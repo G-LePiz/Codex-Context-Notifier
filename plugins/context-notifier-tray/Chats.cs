@@ -10,7 +10,9 @@ namespace ContextNotifier {
     public int age;
  }
  public sealed class Handoff {
-    public string stamp,body;
+    public string stamp,body,title;
+    public long noteId;
+    public bool pinned,atRisk;
  }
  public sealed partial class Reply {
     public ArchiveItem[] planned,blocked;
@@ -18,11 +20,24 @@ namespace ContextNotifier {
     public int archiveDays;
     public bool archiveEnabled;
     public Handoff[] notes;
+    public int total,page,retention;
+    public bool library,recommend;
  }
  public partial class Tray {
     Reply chatList;
     int chatPage;
-    string chatView;
+    string chatView,noteScope="chat",noteQuery="";
+    bool ConfirmNote(string message) {
+        modal=true;
+        try {return MessageBox.Show(win,message,"작업 인수인계",MessageBoxButton.YesNo,
+                 MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;}
+        finally {modal=false;}
+    }
+    void MoveNote(int step) {
+        chatPage+=step;
+        if(chatList.library)LoadChats("Notes",null,"",chatPage);
+        else RenderChats();
+    }
     const int RowsPerPage=5;
     void InitChats() {
         Click("ChatsTab",()=>{
@@ -30,16 +45,50 @@ namespace ContextNotifier {
             Page("Chats");
             LoadChats("Plan",null);
         });
-        foreach(var key in new[]{"Plan","Blocked","Notes"})
+        foreach(var key in new[]{"Plan","Blocked","Audit","Notes"})
             Click(key,()=>LoadChats(key,null));
         Click("RefreshChats",()=>LoadChats(chatView,null));
         Click("Protect",()=>{if(chatList!=null && chatList.selectedChat!=null)LoadChats(chatView,chatList.selectedChat);});
-        Click("PrevPage",()=>{chatPage--;RenderChats();});
-        Click("NextPage",()=>{chatPage++;RenderChats();});
+        Click("PrevPage",()=>MoveNote(-1));
+        Click("NextPage",()=>MoveNote(1));
+        foreach(var key in new[]{"ThisChat","ThisProject","ThisAccount"})
+            Click(key,()=>{
+                noteScope=key=="ThisChat"?"chat":key=="ThisProject"?"project":"account";
+                Get<TextBox>("NoteQuery").Text=noteQuery="";
+                LoadChats("Notes",null);
+            });
+        Click("FindNote",()=>{noteQuery=Get<TextBox>("NoteQuery").Text;LoadChats("Notes",null);});
+        Click("Recommend",()=>Toggle("Recommend",!On("Recommend")));
+        Click("CopyNote",()=>{
+            try {Clipboard.SetText(chatList.notes[0].body);Notice("요약을 복사했습니다.");}
+            catch(System.Runtime.InteropServices.ExternalException){Notice("클립보드가 사용 중입니다.");}
+        });
+        Click("PinNote",()=>{
+            bool pinned=chatList.notes[0].pinned;
+            if(pinned && chatList.notes[0].atRisk && !ConfirmNote("고정을 해제하면 보관 한도를 초과한 요약이 삭제됩니다. 계속할까요?"))return;
+            LoadChats("Notes",null,pinned?"unpin":"pin");
+        });
+        Click("DeleteNote",()=>{
+            if(ConfirmNote("이 요약을 영구 삭제할까요? 채팅은 유지됩니다."))LoadChats("Notes",null,"delete",chatPage);
+        });
+        Click("SaveNotes",()=>{
+            int days;
+            if(!Int32.TryParse(Get<TextBox>("Retention").Text,out days)||days<0||days>365){
+                Notice("보관 기간은 0~365일입니다.");return;
+            }
+            if(days>0 && days!=chatList.retention && !ConfirmNote("모든 프로젝트에서 "+days+"일이 지난 미고정 요약을 즉시 삭제할까요?"))return;
+            LoadChats("Notes",null,"settings",chatPage,days);
+        });
     }
-    void LoadChats(string view,ArchiveItem change) {
+    void LoadChats(string view,ArchiveItem change,string operation="",int page=0,int retention=0) {
         if(updating || setting==null)return;
         if(chatView!=view || change==null)chatPage=0;
+        long noteId=chatList!=null && chatList.library && chatList.notes.Length>0?chatList.notes[0].noteId:0;
+        if(view!="Notes"){
+            noteScope="chat";
+            Get<TextBox>("NoteQuery").Text=noteQuery="";
+        }
+        Get<StackPanel>("Library").Visibility=Get<StackPanel>("NoteSettings").Visibility=Visibility.Collapsed;
         chatView=view;
         chatList=null;
         Notice("");
@@ -47,13 +96,14 @@ namespace ContextNotifier {
         Get<TextBlock>("ChatTarget").Text=current==null?"채팅을 선택하세요":current.title;
         Get<TextBlock>("ChatHelp").Text="";
         Get<TextBlock>("PageNumber").Text="";
-        foreach(var name in new[]{"Plan","Blocked","Notes"}) {
+        foreach(var name in new[]{"Plan","Blocked","Audit","Notes"}) {
             Get<Button>(name).SetResourceReference(Control.ForegroundProperty,view==name?"Accent":"Muted");
         }
         foreach(var key in new[]{"PrevPage","NextPage","Protect"})Get<Button>(key).IsEnabled=false;
-        Get<Button>("Protect").Visibility=view=="Notes"?Visibility.Collapsed:Visibility.Visible;
+        Get<Button>("Protect").Visibility=(view=="Notes" || view=="Audit")?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("ListInfo").Text="기록 확인 중…";
-        var input=new { sid=current==null?null:current.sid,notes=view=="Notes",
+        var input=new { sid=current==null?null:current.sid,notes=view=="Notes",audit=view=="Audit",
+                        scope=noteScope,query=noteQuery,page,operation,noteId,retention,recommend=On("Recommend"),
                         target=change==null?null:change.id,exclude=change!=null && !change.excluded };
         Get<StackPanel>("ChatsPage").IsEnabled=false;
         Request("chats",r=>{
@@ -64,27 +114,42 @@ namespace ContextNotifier {
                 Get<Button>("Protect").Visibility=Visibility.Collapsed;
                 return;
             }
+            if(r.library) {
+                chatPage=r.page;
+                Toggle("Recommend",r.recommend);
+                Get<TextBox>("Retention").Text=r.retention.ToString();
+                Get<StackPanel>("Library").Visibility=Get<StackPanel>("NoteSettings").Visibility=Visibility.Visible;
+                Get<DockPanel>("QueryRow").Visibility=noteScope=="chat"?Visibility.Collapsed:Visibility.Visible;
+                Get<System.Windows.Controls.Primitives.UniformGrid>("NoteActions").Visibility=r.total>0?Visibility.Visible:Visibility.Collapsed;
+                foreach(var key in new[]{"ThisChat","ThisProject","ThisAccount"})
+                    Get<Button>(key).SetResourceReference(Control.ForegroundProperty,
+                        key==("This"+(noteScope=="chat"?"Chat":noteScope=="project"?"Project":"Account"))?"Accent":"Muted");
+                if(operation=="settings")Notice("인수인계 설정을 적용했습니다.");
+            }
             chatList=r;
             RenderChats();
         },input);
     }
     void RenderChats() {
         if(chatList==null)return;
-        bool notes=chatView=="Notes", blocked=chatView=="Blocked";
+        bool notes=chatView=="Notes" || chatView=="Audit", blocked=chatView=="Blocked";
         var items=blocked?chatList.blocked:chatList.planned;
         var rows=Get<StackPanel>("ChatRows").Children;
         rows.Clear();
-        int count=notes?chatList.notes.Length:items.Length;
+        int count=chatList.library?chatList.total:notes?chatList.notes.Length:items.Length;
         int pages=notes?count:(count+RowsPerPage-1)/RowsPerPage;
         chatPage=Math.Max(0,Math.Min(chatPage,pages-1));
         Get<Button>("PrevPage").IsEnabled=chatPage>0;
         Get<Button>("NextPage").IsEnabled=chatPage+1<pages;
         Get<TextBlock>("PageNumber").Text=pages==0?"목록이 비어 있습니다":(chatPage+1)+" / "+pages;
         if(notes) {
-            Get<TextBlock>("ListInfo").Text="저장된 작업 인수인계  ·  "+count+"건";
-            Get<TextBlock>("ChatHelp").Text="이 채팅에 ‘작업 인수인계’를 보내세요. 요청한 요약만 최근 5건까지 이 PC에 저장합니다.";
+            Get<TextBlock>("ListInfo").Text=(chatView=="Audit"?"자동 보관 처리 내역  ·  ":"저장된 작업 인수인계  ·  ")+count+"건";
+            Get<TextBlock>("ChatHelp").Text=chatView=="Audit"?"복원은 Codex 설정 → 보관된 채팅에서 가능합니다.":
+                "‘작업 인수인계’로 저장합니다. 미고정 요약은 채팅별 최근 5건까지 유지합니다.";
             if(count==0)return;
-            var note=chatList.notes[chatPage];
+            var note=chatList.notes[chatList.library?0:chatPage];
+            Get<Button>("PinNote").Content=note.pinned?"고정 해제":"고정";
+            if(note.title!=null)rows.Add(new TextBlock { Text=(note.pinned?"★ ":"")+note.title,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeights.SemiBold });
             rows.Add(new TextBlock { Text=note.stamp.Replace("T"," "),Style=(Style)win.Resources["Quiet"] });
             rows.Add(new TextBlock { Text=note.body,TextWrapping=TextWrapping.Wrap,LineHeight=21,Margin=new Thickness(0,9,0,0) });
             return;

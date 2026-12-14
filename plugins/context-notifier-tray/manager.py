@@ -150,9 +150,15 @@ def chats(core,home,data,dashboard,payload):
     sid=payload.get("sid")
     if not sid or (core["request"](home,"snapshot",[sid]).get("current") or {}).get("sid")!=sid:
         return {"error":"확인할 채팅을 다시 선택하세요."}
+    if payload.get("audit"):
+        if "archive_history" not in policy:
+            return {"error":"보관 내역은 본체 0.11.0 이상에서 지원합니다."}
+        return dict(notes=policy["archive_history"](data,home,sid))
     if payload.get("notes"):
-        history=runpy.run_path(str(dashboard.parent/"hooks/handoff.py"))["history"]
-        return dict(notes=history(data,sid))
+        helper=runpy.run_path(str(dashboard.parent/"hooks/handoff.py"))
+        if "manage" in helper:
+            return helper["manage"](data,home,sid,payload)
+        return dict(notes=helper["history"](data,sid))
     result=policy["preview"](data,home,sid)
     target=payload.get("target")
     if target:

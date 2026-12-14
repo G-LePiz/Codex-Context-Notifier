@@ -267,8 +267,10 @@ namespace ContextNotifier {
                 throw new Exception("Picker did not close");
         }
         Press("SelectChat"); Pump(35); Press("SelectChat"); Press("SelectChat"); Press("SelectChat"); Pump();
+        // A delayed layout pass may follow Completed under load. Still require every final state.
+        for(int i=0;i<8 && !pickerOpen && (clip.IsVisible || win.ActualHeight!=closed || arrow.Angle!=0);i++)Pump(50);
         if(pickerOpen || clip.IsVisible || win.ActualHeight!=closed || arrow.Angle!=0)
-            throw new Exception("Interrupted picker");
+            throw new Exception(String.Format("Interrupted picker: open={0} visible={1} height={2}/{3} angle={4}",pickerOpen,clip.IsVisible,win.ActualHeight,closed,arrow.Angle));
     }
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     public static void Check(string path,string runtime,string dashboard,string export) {
@@ -338,8 +340,25 @@ namespace ContextNotifier {
                 ((Button)blockedRow.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
                 if(t.chatList.blocked.Length!=0 || t.chatList.planned.Length!=3)throw new Exception("Restore candidate");
                 t.Press("Notes"); t.Pump();
+                if(t.chatList==null)throw new Exception("Notes "+t.Get<TextBlock>("ListInfo").Text);
                 if(t.chatList.notes.Length!=1 || !t.chatList.notes[0].body.Contains("모바일"))throw new Exception("Notes");
+                t.Press("ThisProject"); t.Pump();
+                if(t.chatList==null)throw new Exception("ThisProject "+t.Get<TextBlock>("ListInfo").Text);
+                t.Get<TextBox>("NoteQuery").Text="로그인"; t.Press("FindNote"); t.Pump();
+                if(t.chatList==null)throw new Exception("FindNote "+t.Get<TextBlock>("ListInfo").Text);
+                if(t.chatList.total!=1)throw new Exception("Search");
+                t.Press("PinNote"); t.Pump();
+                if(t.chatList==null)throw new Exception("PinNote "+t.Get<TextBlock>("ListInfo").Text);
+                if(!t.chatList.notes[0].pinned)throw new Exception("Pin");
                 t.Capture(export,"handoff");
+                t.Press("PinNote"); t.Pump();
+                if(t.chatList==null)throw new Exception("PinNote "+t.Get<TextBlock>("ListInfo").Text);
+                t.Press("Recommend"); t.Press("SaveNotes"); t.Pump();
+                if(t.chatList==null)throw new Exception("SaveNotes "+t.Get<TextBlock>("ListInfo").Text);
+                if(t.chatList.recommend || t.chatList.notes[0].pinned)throw new Exception("Recommendation");
+                t.Press("Audit"); t.Pump();
+                if(t.chatList==null)throw new Exception("Audit "+t.Get<TextBlock>("ListInfo").Text);
+                if(t.chatList.notes.Length!=0)throw new Exception("Empty audit");
                 Console.WriteLine("Preview, exclusions, restore and handoff passed");
             }
             t.Press("PolicyTab"); t.Capture(export,"policies");
@@ -360,7 +379,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.11.1"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.12.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

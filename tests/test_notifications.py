@@ -48,6 +48,23 @@ class HookTests(unittest.TestCase):
     def fire(self, name, **extra):
         return self.output(name, **extra).get("systemMessage")
 
+    def test_resume_and_recommendation_hooks(self):
+        def ask(prompt,**extra):
+            return self.output("UserPromptSubmit",prompt=prompt,**extra)["hookSpecificOutput"]["additionalContext"]
+        with sqlite3.connect(self.root/"state_1.sqlite") as db:
+            db.execute("CREATE TABLE threads(id,name,title,creator_account_id,creator_user_id,cwd,archived)")
+            for sid in ("main","source"):
+                db.execute("INSERT INTO threads VALUES(?,?,NULL,1,1,?,0)",(sid,sid,str(self.root)))
+        db.close()
+        self.assertIn("저장했습니다",ask("인수인계 저장\n가상 작업 설명",session_id="source"))
+        self.assertIn("source",ask("이전 작업 이어가기"))
+        self.assertIn("가상 작업 설명",ask("이전 작업 이어가기 1"))
+        self.assertIn("0건",ask("자동 보관 내역"))
+        self.sample(380000)
+        self.assertIn("작업 인수인계",self.fire("Stop"))
+        self.assertIsNone(self.fire("Stop"))
+        self.assertNotIn("작업 인수인계",self.fire("Stop",session_id="source"))
+
     def test_handoff_request_stop_and_history(self):
         import re
         def ask(prompt,**extra):
@@ -363,7 +380,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.10.1", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.11.0", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)
