@@ -23,7 +23,8 @@ namespace ContextNotifier {
     bool graphBusy;
     double[][] points;
     DateTime graphAt;
-    string graphError;
+    string graphError, graphCompact;
+    long? graphWindow, graphLimit;
     static bool Known(Sample d) { return d!=null && d.used>=0 && d.window>0; }
     static double Rate(Sample d) { return Known(d)?100.0*d.used.Value/d.window.Value:0; }
     static int Level(Sample d) {
@@ -107,10 +108,11 @@ namespace ContextNotifier {
         var info=new LastInput { size=(uint)Marshal.SizeOf(typeof(LastInput)) };
         return GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount-info.tick)>=120000;
     }
-    int idleTicks;
+    int idleTicks, outsideTicks;
     void StartMeter(string label) {
         version=label;
         mini=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Mini.xaml")));
+        InitAnalysis();
         mini.SourceInitialized+=delegate { SetTextDpi(mini,VisualTreeHelper.GetDpi(mini)); };
         mini.DpiChanged+=(s,e)=>SetTextDpi(mini,e.NewDpi);
         mini.MouseLeftButtonUp+=delegate { EndHover(); Show(); };
@@ -129,6 +131,9 @@ namespace ContextNotifier {
             // Keep it alive at the original pointer until the user moves away.
             bool near=widget!=null && widget.IsVisible ? OverWidget(p) : mini.IsVisible ?
                 Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18 : OverIcon(p);
+            // Allow the pointer to cross the transparent margin to the range buttons.
+            if(near || mini.IsMouseOver)outsideTicks=0;
+            else if(mini.IsVisible && !win.IsVisible && !icon.ContextMenuStrip.Visible && ++outsideTicks<5)return;
             if(win.IsVisible || icon.ContextMenuStrip.Visible || (!near && !mini.IsMouseOver)) {
                 if(hoverTicks!=0 || mini.IsVisible)EndHover();
                 if(hover.Interval!=idleHover)hover.Interval=idleHover;
@@ -181,6 +186,10 @@ namespace ContextNotifier {
         PaintMini();
         mini.Opacity=0;
         mini.Show();
+        PositionMini();
+        mini.Opacity=1;
+    }
+    void PositionMini() {
         mini.UpdateLayout();
         var screen=Forms.Screen.FromPoint(hoverPoint).WorkingArea;
         var scale=PresentationSource.FromVisual(mini).CompositionTarget.TransformFromDevice;
@@ -191,7 +200,6 @@ namespace ContextNotifier {
         double top=mouse.Y-mini.ActualHeight-6;
         if(top<start.Y)top=mouse.Y+6;
         mini.Top=Math.Max(start.Y,Math.Min(top,end.Y-mini.ActualHeight));
-        mini.Opacity=1;
     }
     void PaintMini() {
         var d=reading;
@@ -210,9 +218,15 @@ namespace ContextNotifier {
         ((Border)mini.FindName("Meter")).Width=294*Math.Min(1,Rate(d)/100);
         Label("Remaining").Text=delayed?(d==null?"자동으로 다시 시도합니다":"마지막 측정  "+Ago(d.time)):d==null?"채팅에서 한 번 대화해 주세요":d.limit.HasValue && Known(d)?
             "예상 압축까지 "+Delta(d.limit,d.used)+" 토큰":"컨텍스트 여유  "+Delta(d.window,d.used)+" 토큰";
+        LoadGraph(d);
+    }
+    void LoadGraph(Sample d) {
         string sid=d==null?null:d.sid;
-        if(sid!=graphSid) {
-            graphSid=sid; points=null; graphAt=DateTime.MinValue; graphError=null;
+        if(sid!=graphSid || (d!=null && (graphCompact!=d.compact || graphWindow!=d.window || graphLimit!=d.limit))) {
+            graphCompact=d==null?null:d.compact;
+            graphWindow=d==null?null:d.window;
+            graphLimit=d==null?null:d.limit;
+            graphSid=sid; report=null; points=null; graphAt=DateTime.MinValue; graphError=null;
             graphRequest++; graphBusy=false;
         }
         if(sid!=null && !graphBusy && (DateTime.UtcNow-graphAt).TotalSeconds>=15) {
@@ -220,34 +234,37 @@ namespace ContextNotifier {
             graphBusy=true;
             Task.Run(()=>Ask(sid,true)).ContinueWith(t=>{
                 var result=t.IsFaulted?null:t.Result;
+                if(t.IsFaulted)GC.KeepAlive(t.Exception);
                 if(disposed)return;
                 win.Dispatcher.BeginInvoke(new Action(()=>{
                     if(disposed || request!=graphRequest)return;
                     graphBusy=false;
                     graphAt=DateTime.UtcNow;
+                    report=result;
                     points=result==null?null:result.points;
                     graphError=points==null?"기록을 읽지 못했습니다":null;
-                    if(mini.IsVisible)DrawGraph();
+                    if(mini.IsVisible || analysisOpen)DrawGraph();
                 }));
             });
         }
         DrawGraph();
     }
-    void DrawGraph() {
-        var chart=(Canvas)mini.FindName("Chart");
+    void Plot(Window panel, int span) {
+        var chart=(Canvas)panel.FindName("Chart");
         chart.Children.Clear();
-        var accent=(Brush)mini.Resources["Tint"];
+        var accent=(Brush)panel.Resources[panel==mini?"Tint":"Accent"];
         foreach(double y in new[]{3.5,39.5,74.5})
-            chart.Children.Add(new Shapes.Line { X1=0,X2=294,Y1=y,Y2=y,Stroke=(Brush)mini.Resources["Line"],StrokeThickness=1 });
+            chart.Children.Add(new Shapes.Line { X1=0,X2=294,Y1=y,Y2=y,Stroke=(Brush)panel.Resources["Line"],StrokeThickness=1 });
         double now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        double lastTime=0,peak=-1;
+        double lastTime=0,peak=-1,segment=-1;
         Point last=new Point();
         int count=0;
         if(points!=null)foreach(var point in points) {
-            if(point[0]<now-86400 || point[0]>now)continue;
-            var pos=new Point(4+286*(1-(now-point[0])/86400),74-70*point[1]/100);
+            if(point[0]<now-span || point[0]>now)continue;
+            var pos=new Point(4+286*(1-(now-point[0])/span),74-70*point[1]/100);
             peak=Math.Max(peak,point[1]);
-            if(point[0]-lastTime<=3600) {
+            var group=point.Length>2?point[2]:0;
+            if(point[0]-lastTime<=3600 && segment==group) {
                 var poly=new Shapes.Polygon { Fill=accent,Opacity=.12 };
                 poly.Points.Add(new Point(last.X,75));poly.Points.Add(last);
                 poly.Points.Add(pos);poly.Points.Add(new Point(pos.X,75));
@@ -255,11 +272,11 @@ namespace ContextNotifier {
                 chart.Children.Add(new Shapes.Line { X1=last.X,Y1=last.Y,X2=pos.X,Y2=pos.Y,Stroke=accent,StrokeThickness=2 });
             }
             Dot(chart,pos,accent,3);
-            last=pos;lastTime=point[0];count++;
+            last=pos;lastTime=point[0];segment=group;count++;
         }
         if(count>0)Dot(chart,last,accent,7);
-        Label("Peak").Text=count>0?"최고 "+peak.ToString("0.0")+"%":"";
-        Label("Hint").Text=count>0?"":graphBusy?"기록을 읽는 중…":graphError??"최근 24시간 측정 기록이 없습니다";
+        ((TextBlock)panel.FindName(panel==mini?"Peak":"High")).Text=count>0?"최고 "+peak.ToString("0.0")+"%":"";
+        ((TextBlock)panel.FindName("Hint")).Text=count>0?"":graphBusy?"기록을 읽는 중…":graphError??"이 기간의 측정 기록이 없습니다";
     }
     static void Dot(Canvas chart,Point p,Brush color,double size) {
         var dot=new Shapes.Ellipse { Width=size,Height=size,Fill=color };

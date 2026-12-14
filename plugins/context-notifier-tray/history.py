@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import sqlite3
 import sys
@@ -28,40 +29,68 @@ def records(stream):
             yield from reversed(lines[1:-1])
             tail = lines[0]
         elif tail is not None:
-            tail = lines[0] + tail if len(tail) + len(lines[0]) <= BLOCK else None
+            tail = (lines[0] + tail)[:BLOCK]
     if tail:
         yield tail
 
 
-def series(stream, now):
-    buckets = {}
+# Large compaction records can exceed a block. Read just the header.
+HEADER = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"compacted"')
+EVENT = re.compile(rb'"payload"\s*:\s*\{\s*"type"\s*:\s*"(token_count|context_compacted|user_message)"')
+
+
+def measurements(stream, now, span):
     for line in records(stream):
-        if b'"token_count"' not in line or len(line) > BLOCK:
+        head = line[:256]
+        marker = HEADER.match(head)
+        part = EVENT.search(head)
+        if not marker and not part and b'"token_count"' not in head:
             continue
         try:
-            event = json.loads(line)
-            payload = event["payload"]
-            if event["type"] != "event_msg" or payload["type"] != "token_count":
-                continue
-            stamp = datetime.fromisoformat(event["timestamp"])
+            if marker:
+                timestamp = marker[1].decode("ascii")
+                kind = "compact"
+            elif part and part[1] != b"token_count":
+                timestamp = re.match(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"', head)[1].decode("ascii")
+                kind = "user" if part[1]==b"user_message" else "compact"
+            else:
+                if len(line) > BLOCK:
+                    continue
+                event = json.loads(line)
+                payload = event["payload"]
+                if event["type"] != "event_msg" or payload["type"] != "token_count":
+                    continue
+                timestamp = event["timestamp"]
+                kind = "sample"
+            stamp = datetime.fromisoformat(timestamp)
             if not stamp.tzinfo:
                 continue
             ts = stamp.timestamp()
-            if ts < now - DAY:
+            if ts < now-span:
                 break
+            if ts > now:
+                continue
+            if kind != "sample":
+                yield ts,kind,None,None
+                continue
             info = payload["info"]
             used = info["last_token_usage"]["total_tokens"]
             limit = info["model_context_window"]
-            if ts > now or type(used) is not int or type(limit) is not int or used < 0 or limit <= 0:
-                continue
-            # Newest sample in each five-minute interval, grouped by absolute UTC time.
-            buckets.setdefault(int(ts // 300), [int(ts), min(100, 100 * used / limit)])
+            if type(used) is int and type(limit) is int and used >= 0 and limit > 0:
+                yield ts,kind,used,limit
         except (ValueError, KeyError, TypeError, OverflowError, OSError, RecursionError):
             continue
+
+
+def series(stream, now):
+    buckets = {}
+    for ts,kind,used,limit in measurements(stream, now, DAY):
+        if kind == "sample":
+            buckets.setdefault(int(ts // 300), [int(ts), min(100, 100 * used / limit)])
     return sorted(buckets.values())
 
 
-def read_history(core, home, sid):
+def read_history(core, home, sid, detailed=False):
     # Apply the same recent-chat and account checks as the detail panel.
     snapshot = core["request"](home, "snapshot", [sid])
     if (snapshot.get("current") or {}).get("sid") != sid:
@@ -75,12 +104,18 @@ def read_history(core, home, sid):
     if not path.is_relative_to((home / "sessions").resolve()) or not path.name.endswith(sid + ".jsonl"):
         return []
     with path.open("rb") as stream:
+        module = Path(core["__file__"]).with_name("insights.py") if detailed else None
+        if module and module.is_file():
+            now = time.time()
+            return runpy.run_path(str(module))["analyze"](
+                measurements(stream, now, 7*DAY), now, snapshot["current"].get("limit"))
         return series(stream, time.time())
 
 
 if __name__ == "__main__":
     try:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-        print(json.dumps({"points": read_history(runpy.run_path(sys.argv[1]), home, sys.argv[2])}))
+        result = read_history(runpy.run_path(sys.argv[1]), home, sys.argv[2], True)
+        print(json.dumps(result if isinstance(result,dict) else {"points":result}))
     except (OSError, ValueError, TypeError, sqlite3.Error, AttributeError):
         print(json.dumps({"error": "기록을 읽지 못했습니다."}))

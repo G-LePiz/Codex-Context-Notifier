@@ -156,6 +156,43 @@ namespace ContextNotifier {
         EndHover();
         if(mini.IsVisible || !win.IsVisible)throw new Exception("Mini dismissal");
     }
+    void CheckAnalysis(string export) {
+        Press("Analyze"); Pump();
+        for(int i=0;graphBusy && i<24;i++)Pump();
+        if(report==null)throw new Exception("No analysis");
+        if(report.graphs!=null) {
+            if(report.entries.Length!=1 || report.entries[0].before!=182630 || report.entries[0].after!=99000 ||
+               !report.minutes.HasValue || !report.turns.HasValue || !report.spike.HasValue)
+                throw new Exception("Forecast, spike or compaction missing "+Estimate());
+            foreach(var panel in new[]{win,mini}) {
+                if(panel==mini)ShowMini();
+                var buttons=(System.Windows.Controls.Primitives.UniformGrid)panel.FindName("Periods");
+                foreach(int k in new[]{0,1,3,2}) {
+                    ((Button)buttons.Children[k]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(60);
+                    if(period!=k || points.Length!=report.graphs[k].Length ||
+                        ((TextBlock)panel.FindName("StartAxis")).Text!=periods[k]+" 전")throw new Exception("Period");
+                }
+                if(panel==mini) {
+                    foreach(string mode in new[]{"dark","light"}) {
+                    theme=mode; PaintMini(); Pump(100);
+                    var dpi=VisualTreeHelper.GetDpi(mini);
+                    var image=new System.Windows.Media.Imaging.RenderTargetBitmap(
+                        (int)Math.Ceiling(mini.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(mini.ActualHeight*dpi.DpiScaleY),
+                        dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
+                    image.Render((Visual)mini.Content);
+                    var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                    using(var output=File.Create(Path.Combine(export,"mini-"+mode+".png")))encoder.Save(output);
+                    }
+                    theme="dark";
+                    EndHover();
+                }
+            }
+            Console.WriteLine("Four periods, forecast, spike, history passed: "+Estimate());
+            Capture(export,"analysis");
+        } else if(!Estimate().Contains("0.9.0"))throw new Exception("Legacy fallback");
+        Press("Analyze"); Pump();
+    }
     void CheckMotion() {
         var saved=current;
         var fill=Get<Border>("Fill");
@@ -272,6 +309,7 @@ namespace ContextNotifier {
                t.Get<TextBlock>("ExpandLabel").Text!="실측 내역 보기" ||
                ((RotateTransform)t.Get<TextBlock>("Chevron").RenderTransform).Angle!=0)
                 throw new Exception("Interrupted collapse");
+            t.CheckAnalysis(export);
             t.CheckPicker();
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
@@ -291,7 +329,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.9.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.10.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

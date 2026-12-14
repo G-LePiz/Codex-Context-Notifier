@@ -123,6 +123,40 @@
        </Border>
       </StackPanel>
      </Border>
+     <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="15,5">
+      <StackPanel>
+       <Button Name="Analyze" HorizontalContentAlignment="Stretch" Height="38" Padding="10,0">
+        <Grid>
+         <TextBlock Name="AnalyzeTitle" Text="사용량 분석" FontWeight="SemiBold"/>
+         <TextBlock Name="AnalyzeAction" Text="보기" HorizontalAlignment="Right" Foreground="{DynamicResource Accent}"/>
+        </Grid>
+       </Button>
+       <StackPanel Name="Analysis" Visibility="Collapsed" Margin="2,5,2,10">
+        <TextBlock Text="압축까지 · 추정" Style="{StaticResource Quiet}"/>
+        <TextBlock Name="Prediction" FontWeight="SemiBold" FontSize="16" Foreground="{DynamicResource Accent}" Margin="0,4,0,4"/>
+        <TextBlock Name="Spike" TextWrapping="Wrap" Margin="0,3,0,5"/>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,8,0,12"/>
+        <DockPanel>
+         <TextBlock Name="High" DockPanel.Dock="Right" Style="{StaticResource Quiet}"/>
+         <TextBlock Text="사용률 · 실측" FontWeight="SemiBold"/>
+        </DockPanel>
+        <UniformGrid Name="Periods" Columns="4" Margin="0,10"/>
+        <Grid Height="78">
+         <Canvas Name="Chart" Width="294" Height="78" ClipToBounds="True"/>
+         <TextBlock Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+        </Grid>
+        <Grid Margin="0,5,0,0">
+         <TextBlock Name="StartAxis" Style="{StaticResource Quiet}"/>
+         <TextBlock Name="MiddleAxis" HorizontalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <TextBlock Text="지금" HorizontalAlignment="Right" Style="{StaticResource Quiet}"/>
+        </Grid>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,14"/>
+        <TextBlock Text="최근 7일 압축 이력" FontWeight="SemiBold"/>
+        <TextBlock Text="압축 전후 인접 실측값 · 토큰" Style="{StaticResource Quiet}" Margin="0,5,0,0"/>
+        <StackPanel Name="Events"/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
      <Grid Margin="2,12,0,0">
       <StackPanel VerticalAlignment="Center">
        <TextBlock Name="Updated" Style="{StaticResource Quiet}"/>

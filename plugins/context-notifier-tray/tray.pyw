@@ -59,7 +59,8 @@ def run(checks=None, export=None):
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationClient", "UIAutomationTypes"):
             args.append("/reference:" + str(framework / "WPF" / (name + ".dll")))
         args.append(str(info))
-        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs"), str(ROOT / "Settings.cs")])
+        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs"), str(ROOT / "Settings.cs"),
+                     str(ROOT / "Analysis.cs")])
         if checks:
             args.extend(["/main:ContextNotifier.Tests", str(checks)])
         build = subprocess.run(args, cwd=ROOT, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,

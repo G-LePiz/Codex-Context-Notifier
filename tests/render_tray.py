@@ -36,7 +36,14 @@ def render(home):
             if idx == 1:
                 with path.open("w", encoding="utf8") as stream:
                     for n in range(97):
-                        amount = used if n==96 else 27000 + (n*1970 if n<80 else 3200*(n-80)+72000)
+                        amount = used if n==96 else 27000 + (n*1970 if n<80 else 2000*(n-80)+72000)
+                        moment = now-timedelta(minutes=2+14*(96-n))
+                        if n==80:
+                            stream.write(json.dumps(dict(timestamp=(moment-timedelta(minutes=2)).isoformat(),
+                                type="compacted",payload={}))+"\n")
+                        if n>90:
+                            stream.write(json.dumps(dict(timestamp=(moment-timedelta(minutes=1)).isoformat(),
+                                type="event_msg",payload=dict(type="user_message")))+"\n")
                         info["last_token_usage"]["total_tokens"]=amount
                         json.dump(dict(type="event_msg",timestamp=(now-timedelta(minutes=2+14*(96-n))).isoformat(),
                                        payload=dict(type="token_count",info=info)),stream)

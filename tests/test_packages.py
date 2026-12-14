@@ -43,7 +43,7 @@ class PackageTests(unittest.TestCase):
                 resolve_dashboard(tray)
             dashboard = core / "dashboard.py"
             dashboard.touch()
-            for version in ("0.6.2", "0.6.3", "0.6.4", "0.7.0", "0.7.1", "0.7.2", "0.7.3", "0.8.0"):
+            for version in ("0.6.2", "0.6.3", "0.6.4", "0.7.0", "0.7.1", "0.7.2", "0.7.3", "0.8.0", "0.9.0"):
                 (core / "plugin.json").write_text(json.dumps(dict(name=CORE.name, version=version)))
                 if version == "0.6.2":
                     with self.assertRaises(RuntimeError):

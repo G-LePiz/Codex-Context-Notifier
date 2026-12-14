@@ -277,6 +277,7 @@ namespace ContextNotifier {
         bool changed=current==null || next==null || current.used!=next.used || current.window!=next.window;
         current=next;
         UpdateMeter(next);
+        if(analysisOpen)LoadGraph(next);
         if(switched && Motion)
             Get<StackPanel>("Overview").BeginAnimation(UIElement.OpacityProperty,Tween(.2,1,200));
         Paint(current,!switched && changed,switched || changed);

@@ -18,7 +18,7 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
-        self.release = dict(sha="a"*40, latestCore="0.8.1", latestTray="0.10.0")
+        self.release = dict(sha="a"*40, latestCore="0.9.1", latestTray="0.10.1")
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
 
     def test_cache_downgrade_offline_and_revision(self):
@@ -53,7 +53,7 @@ class UpdateTests(unittest.TestCase):
             return git(remote,"rev-parse","HEAD")
         old = commit("0.9.0")
         git(self.home,"clone",remote.as_uri(),str(source))
-        sha = commit("0.10.0")
+        sha = commit(self.release["latestTray"])
         self.release["sha"] = sha
         self.u.update(ROOT=source/"plugins"/TRAY.name, INSTALLED=self.home/"absent")
         install = self.u["install"]
