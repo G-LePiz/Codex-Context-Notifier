@@ -60,7 +60,7 @@ namespace ContextNotifier {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
     [StructLayout(LayoutKind.Sequential)] struct Margins { public int Left, Right, Top, Bottom; }
     T Get<T>(string name) where T : class { return (T)win.FindName(name); }
-    void Click(string name, Action fn) { Get<Button>(name).Click += delegate { fn(); }; }
+    void Click(string name, Action fn) { WireHover(Get<Button>(name)); Get<Button>(name).Click += delegate { fn(); }; }
     static SolidColorBrush ColorOf(string hex) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
     static Brush Gradient(string a, string b) { return new LinearGradientBrush(ColorOf(a).Color, ColorOf(b).Color, 28); }
     static string Num(long? n) { return n.HasValue ? n.Value.ToString("N0", CultureInfo.InvariantCulture) : "—"; }
@@ -114,7 +114,7 @@ namespace ContextNotifier {
                 if(win.IsVisible) Position();
             }));
         };
-        win.Deactivated+=delegate { if (!modal && !Editing) Hide(); };
+        win.Deactivated+=OnDeactivated;
         win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
             if(Editing) Cancel(); else if(Picking) TogglePicker(); else Hide();
             e.Handled=true;
@@ -158,11 +158,95 @@ namespace ContextNotifier {
         icon.Visible=true;
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            if (!win.IsVisible || Editing || Picking || updating) return;
+            if (!win.IsVisible || closing || Editing || Picking || updating) return;
             if(theme=="system" && light!=IsLight()) ApplyTheme();
             Refresh();
         };
-        timer.Start();
+        win.IsVisibleChanged+=delegate {
+            if(win.IsVisible)timer.Start(); else timer.Stop();
+        };
+        Get<Border>("Track").SizeChanged+=delegate {
+            if(current!=null && current.used.HasValue && current.window>0)
+                PaintUsage((double)current.used.Value/current.window.Value,true,false);
+        };
+    }
+
+    bool closing;
+    bool Motion { get { return win.IsVisible && !closing && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast; } }
+    static DoubleAnimation Tween(double from,double to,int ms) {
+        return new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(ms)) {
+            EasingFunction=new QuadraticEase { EasingMode=EasingMode.EaseOut },
+            FillBehavior=FillBehavior.Stop
+        };
+    }
+    void WireHover(Button button) {
+        Action update=delegate {
+            var layer=button.Template.FindName("Highlight",button) as Border;
+            if(layer==null)return;
+            double start=layer.Opacity;
+            double end=button.IsMouseOver || button.IsKeyboardFocused ? 1 : 0;
+            layer.Opacity=end;
+            layer.BeginAnimation(UIElement.OpacityProperty,Motion?Tween(start,end,120):null);
+        };
+        button.MouseEnter+=delegate { update(); };
+        button.MouseLeave+=delegate { update(); };
+        button.IsKeyboardFocusedChanged+=delegate { update(); };
+    }
+
+    static ColorAnimation Tint(Color from,Color to,int ms) {
+        return new ColorAnimation(from,to,TimeSpan.FromMilliseconds(ms)) { FillBehavior=FillBehavior.Stop };
+    }
+    static Brush Blend(Brush old,Brush next,int ms) {
+        var a=old as SolidColorBrush;
+        var b=next as SolidColorBrush;
+        if(a!=null && b!=null && a.Color!=b.Color)
+            b.BeginAnimation(SolidColorBrush.ColorProperty,Tint(a.Color,b.Color,ms));
+        var g=old as LinearGradientBrush;
+        var h=next as LinearGradientBrush;
+        if(g!=null && h!=null) {
+            for(int i=0;i<h.GradientStops.Count;i++) {
+                var stop=h.GradientStops[i];
+                var from=g.GradientStops[i].Color;
+                if(from!=stop.Color)stop.BeginAnimation(GradientStop.ColorProperty,Tint(from,stop.Color,ms));
+            }
+        }
+        return next;
+    }
+
+    static readonly DependencyProperty PercentValue=DependencyProperty.RegisterAttached(
+        "PercentValue",typeof(double),typeof(Tray),new PropertyMetadata(-1.0,(d,e)=>{
+            double value=(double)e.NewValue;
+            ((TextBlock)d).Text=value<0?"—":value.ToString("0.0",CultureInfo.InvariantCulture)+"%";
+        }));
+    static void AnimateValue(UIElement element,DependencyProperty property,double from,double to,int ms,bool move) {
+        DoubleAnimation animation=null;
+        if(move && from!=to) {
+            animation=Tween(from,to,ms);
+            animation.Completed+=delegate { element.BeginAnimation(property,null); };
+        }
+        element.BeginAnimation(property,animation);
+    }
+    void PaintUsage(double ratio,bool valid,bool animate) {
+        var percent=Get<TextBlock>("Percent");
+        var fill=Get<Border>("Fill");
+        double start=(double)percent.GetValue(PercentValue);
+        double end=valid?100*ratio:-1;
+        double width=Get<Border>("Track").ActualWidth*Math.Max(0,Math.Min(1,ratio));
+        double previous=fill.Width;
+        percent.SetValue(PercentValue,end);
+        fill.Width=width;
+        bool move=animate && Motion && valid && start>=0;
+        AnimateValue(percent,PercentValue,start,end,400,move);
+        AnimateValue(fill,FrameworkElement.WidthProperty,previous,width,450,move);
+    }
+
+    void Present(Sample next) {
+        bool switched=current!=null && next!=null && current.sid!=next.sid;
+        bool changed=current==null || next==null || current.used!=next.used || current.window!=next.window;
+        current=next;
+        if(switched && Motion)
+            Get<StackPanel>("Overview").BeginAnimation(UIElement.OpacityProperty,Tween(.2,1,200));
+        Paint(current,!switched && changed,switched || changed);
     }
 
     bool IsLight() {
@@ -177,6 +261,7 @@ namespace ContextNotifier {
         } catch(Exception) {Notice("테마를 이번 실행에만 적용했습니다.");}
     }
     void ApplyTheme() {
+        bool wasLight=light;
         light=IsLight();
         var r=win.Resources;
         var handle=new WindowInteropHelper(win).Handle;
@@ -193,21 +278,24 @@ namespace ContextNotifier {
                 DwmSetWindowAttribute(handle,38,ref acrylic,4)==0;
             if(glass) HwndSource.FromHwnd(handle).CompositionTarget.BackgroundColor=Colors.Transparent;
         }
-        r["Back"]=light?Gradient(glass?"#E1F2F8FF":"#F2F8FF",glass?"#EAF6F8FC":"#F6F8FC"):
-                        Gradient(glass?"#E018273B":"#18273B",glass?"#EB101927":"#101927");
-        r["Ink"]=ColorOf(light?"#11223C":"#F2F7FF");
-        r["Muted"]=ColorOf(light?"#394F68":"#C3D3E8");
-        r["Accent"]=ColorOf(light?"#095BBB":"#8DC4FF");
-        r["Line"]=ColorOf(light?"#211C477F":"#30DAEEFF");
-        r["Edge"]=ColorOf(light?"#B0FFFFFF":"#32DEF0FF");
-        r["Card"]=ColorOf(light?"#BBFFFFFF":"#16C9DCFF");
-        r["Hover"]=ColorOf(light?"#CCDFF9":"#354E70");
-        r["Track"]=ColorOf(light?"#221F5C97":"#35C6DFFF");
-        r["Hero"]=light?Gradient("#D7E9FF","#DFF8F3"):Gradient("#293F66","#143D47");
+        Action<string,Brush> set=(key,brush)=>{
+            r[key]=wasLight!=light && Motion ? Blend(r[key] as Brush,brush,250) : brush;
+        };
+        set("Back",light?Gradient(glass?"#E1F2F8FF":"#F2F8FF",glass?"#EAF6F8FC":"#F6F8FC"):
+                        Gradient(glass?"#E018273B":"#18273B",glass?"#EB101927":"#101927"));
+        set("Ink",ColorOf(light?"#11223C":"#F2F7FF"));
+        set("Muted",ColorOf(light?"#394F68":"#C3D3E8"));
+        set("Accent",ColorOf(light?"#095BBB":"#8DC4FF"));
+        set("Line",ColorOf(light?"#211C477F":"#30DAEEFF"));
+        set("Edge",ColorOf(light?"#B0FFFFFF":"#32DEF0FF"));
+        set("Card",ColorOf(light?"#BBFFFFFF":"#16C9DCFF"));
+        set("Hover",ColorOf(light?"#CCDFF9":"#354E70"));
+        set("Track",ColorOf(light?"#221F5C97":"#35C6DFFF"));
+        set("Hero",light?Gradient("#D7E9FF","#DFF8F3"):Gradient("#293F66","#143D47"));
         var button=Get<Button>("Theme");
         button.Content=theme=="system"?"\uE7F4":light?"\uE706":"\uE708";
         button.ToolTip="테마 변경 · "+(theme=="system"?"시스템":light?"라이트":"다크");
-        Paint(current);
+        Paint(current,false,false);
     }
 
     bool Editing { get {return Get<StackPanel>("Editor").Visibility==Visibility.Visible;} }
@@ -225,17 +313,39 @@ namespace ContextNotifier {
     }
     void Show() {
         if(modal)return;
+        bool entering=!win.IsVisible || closing;
+        closing=false;
+        var frame=Get<Border>("SurfaceFrame");
+        frame.BeginAnimation(UIElement.OpacityProperty,null);
         anchor=Forms.Screen.FromPoint(Forms.Cursor.Position);
         win.Show(); win.Activate(); win.UpdateLayout(); Position();
+        if(entering && Motion) {
+            frame.BeginAnimation(UIElement.OpacityProperty,Tween(.15,1,200));
+            var shift=new TranslateTransform();
+            frame.Child.RenderTransform=shift;
+            shift.BeginAnimation(TranslateTransform.YProperty,Tween(7,0,200));
+        }
         if(!Editing) Refresh();
     }
+    void OnDeactivated(object sender,EventArgs args) { if(!modal && !Editing) Hide(); }
     void Hide() {
-        if(modal)return;
+        if(modal || closing || !win.IsVisible)return;
+        if(!Motion) { FinishHide(); return; }
+        closing=true;
+        var frame=Get<Border>("SurfaceFrame");
+        var fade=Tween(frame.Opacity,0,150);
+        fade.Completed+=delegate { if(closing)FinishHide(); };
+        frame.BeginAnimation(UIElement.OpacityProperty,fade);
+    }
+    void FinishHide() {
+        closing=false;
+        win.Hide();
+        Get<TextBlock>("Percent").BeginAnimation(PercentValue,null);
+        Get<Border>("Fill").BeginAnimation(FrameworkElement.WidthProperty,null);
         Get<Border>("Picker").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
         setting=null;
-        win.Hide();
     }
     bool detailsOpen;
     void Expand() {
@@ -250,7 +360,7 @@ namespace ContextNotifier {
         arrow.BeginAnimation(RotateTransform.AngleProperty,null);
         arrow.Angle=detailsOpen?180:0;
         clip.Visibility=detailsOpen?Visibility.Visible:Visibility.Collapsed;
-        if(!SystemParameters.ClientAreaAnimation)return;
+        if(!Motion)return;
 
         // Animate the viewport only, keeping glyphs at their native size.
         clip.Visibility=Visibility.Visible;
@@ -309,8 +419,7 @@ namespace ContextNotifier {
             choices.Clear();
             AddChoice(null,"최근 활동 자동 선택");
             if(r.choices!=null)foreach(var c in r.choices)AddChoice(c[0],c[1]);
-            current=r.current;
-            Paint(current);
+            Present(r.current);
             Notice(r.error??(r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
                 current==null?"훅을 신뢰한 뒤 확인할 채팅에서 한 번 대화하세요.":
                 !current.used.HasValue?"최근 측정값이 없습니다. 다음 응답 후 다시 확인하세요.":""));
@@ -319,6 +428,7 @@ namespace ContextNotifier {
     void AddChoice(string id,string title) {
         var item=new Button {Content=new TextBlock {Text=title,TextTrimming=TextTrimming.CharacterEllipsis},
             HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(9,8,9,8)};
+        WireHover(item);
         if(id==selected)item.SetResourceReference(Control.ForegroundProperty,"Accent");
         item.Click+=delegate {
             selected=id;
@@ -327,7 +437,7 @@ namespace ContextNotifier {
         };
         Get<StackPanel>("Options").Children.Add(item);
     }
-    void Paint(Sample data) {
+    void Paint(Sample data,bool animate,bool updateUsage) {
         Sample d=data??new Sample();
         Usage u=d.usage??new Usage();
         var title=Get<TextBlock>("TitleText");
@@ -339,13 +449,13 @@ namespace ContextNotifier {
         bool warn=d.used>=d.warning;
         var status=Get<TextBlock>("Health");
         status.Text=!valid?"측정 대기":warn?"압축 임박":ratio>=.7?"주의":"여유";
-        status.Foreground=ColorOf(warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
-        Get<TextBlock>("Percent").Text=valid?(100*ratio).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
+        var color=ColorOf(warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
+        status.Foreground=Motion?Blend(status.Foreground,color,updateUsage?300:250):color;
         Get<TextBlock>("Size").Text=Num(d.used)+" / "+Num(d.window);
         var fill=Get<Border>("Fill");
-        fill.Background=warn?Gradient("#F0826D","#EC365D"):ratio>=.7?Gradient("#F39B32","#D46A10"):Gradient("#2977F4","#14B69D");
-        var track=Get<Border>("Track");
-        fill.Width=Math.Max(0,track.ActualWidth*Math.Min(1,ratio));
+        var gradient=warn?Gradient("#F0826D","#EC365D"):ratio>=.7?Gradient("#F39B32","#D46A10"):Gradient("#2977F4","#14B69D");
+        fill.Background=Motion?Blend(fill.Background,gradient,300):gradient;
+        if(updateUsage) PaintUsage(ratio,valid,animate);
         Get<TextBlock>("LeftCount").Text=Delta(d.limit,d.used);
         string[] fields={Delta(d.window,d.used),Num(d.warning),Num(d.limit),Num(u.input_tokens),Num(u.cached_input_tokens),Num(u.output_tokens),Num(u.reasoning_output_tokens)};
         for(int i=0;i<fields.Length;i++)metrics[i].Text=fields[i];
@@ -373,6 +483,7 @@ namespace ContextNotifier {
             if(amount>current.window)continue;
             string text=amount==0?"자동":amount.ToString();
             var b=new Button {Content=amount==0?"자동":(amount/10000)+"만", Margin=new Thickness(0,2,5,2)};
+            WireHover(b);
             b.SetResourceReference(Control.BackgroundProperty,"Card");
             b.Click+=delegate {field.Text=text;};
             presets.Add(b);

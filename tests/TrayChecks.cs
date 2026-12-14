@@ -16,11 +16,11 @@ namespace ContextNotifier {
 }
 namespace ContextNotifier {
  public partial class Tray {
-    void Pump() {
+    void Pump(int waitMs=300) {
         var frame = new DispatcherFrame();
         var clock = Stopwatch.StartNew();
         var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        tick.Tick += delegate { if ((!updating && clock.ElapsedMilliseconds>300) || clock.ElapsedMilliseconds>12000) frame.Continue=false; };
+        tick.Tick += delegate { if ((!updating && clock.ElapsedMilliseconds>waitMs) || clock.ElapsedMilliseconds>12000) frame.Continue=false; };
         tick.Start();
         Dispatcher.PushFrame(frame);
         tick.Stop();
@@ -97,13 +97,58 @@ namespace ContextNotifier {
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
     }
+    void CheckMotion() {
+        var saved=current;
+        var fill=Get<Border>("Fill");
+        var percent=Get<TextBlock>("Percent");
+        var track=Get<Border>("Track");
+        var high=new Sample {sid=saved.sid,used=90000,window=100000,warning=85000};
+        var low=new Sample {sid=saved.sid,used=10000,window=100000,warning=85000};
+        foreach(var next in new[]{high,low}) {
+            double from=fill.Width;
+            double start=(double)percent.GetValue(PercentValue);
+            double target=next.used.Value/1000.0;
+            double end=target*track.ActualWidth/100;
+            var prior=((SolidColorBrush)Get<TextBlock>("Health").Foreground).Color;
+            Present(next);
+            Pump(95);
+            var tint=(SolidColorBrush)Get<TextBlock>("Health").Foreground;
+            var midColor=tint.Color;
+            double mid=(double)percent.GetValue(PercentValue);
+            Console.WriteLine("Motion {0}: {1:F1} -> {2:F1} -> {3}; bar {4:F1}",Motion,start,mid,target,fill.Width);
+            if(Motion && ((mid-start)*(mid-target)>=0 || (fill.Width-from)*(fill.Width-end)>=0))
+                throw new Exception("Missing intermediate usage");
+            Pump(500);
+            if(Motion && (midColor==prior || midColor==tint.Color))
+                throw new Exception("Status color did not transition");
+            if(Math.Abs(fill.Width-end)>.01 || (double)percent.GetValue(PercentValue)!=target)
+                throw new Exception("Incorrect final usage");
+        }
+        Present(low);
+        if(DependencyPropertyHelper.GetValueSource(fill,FrameworkElement.WidthProperty).IsAnimated)
+            throw new Exception("Unchanged usage restarted motion");
+        Present(saved);
+        Pump(520);
+        theme=light?"dark":"light";
+        ApplyTheme();
+        var ink=(SolidColorBrush)win.Resources["Ink"];
+        Pump(70);
+        var middle=ink.Color;
+        Pump();
+        if(Motion && middle==ink.Color)throw new Exception("Theme did not transition");
+        Hide(); Show(); Pump();
+        if(!win.IsVisible || closing || !timer.IsEnabled)throw new Exception("Reopen during close");
+    }
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     public static void Check(string path,string runtime,string dashboard,string export) {
         using(var t=new Tray(path,runtime,dashboard)) {
+            // External focus changes during capture must not dismiss the test window.
+            t.win.Deactivated-=t.OnDeactivated;
             t.Show(); t.Pump(); t.CheckDpi();
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
+            t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");
             if(!t.Get<StackPanel>("Details").IsVisible)throw new Exception("Details");
@@ -128,7 +173,10 @@ namespace ContextNotifier {
             t.Get<TextBox>("Amount").Text="1"; t.Press("Save");
             if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Range guard");
             t.Press("Cancel"); t.Pump();
-            t.Press("Dismiss"); if(t.win.IsVisible)throw new Exception("Hide");
+            t.OnDeactivated(t.win,EventArgs.Empty); t.Pump();
+            if(t.win.IsVisible)throw new Exception("Deactivate");
+            t.Show(); t.Pump();
+            t.Press("Dismiss"); t.Pump(); if(t.win.IsVisible || t.timer.IsEnabled)throw new Exception("Hide");
             t.Show(); t.Press("Reload"); t.Pump();
             if(t.current==null)throw new Exception("Reload");
             Console.WriteLine("Themes / details / select / settings / cancel / reopen / refresh passed");
