@@ -1,4 +1,4 @@
-"""Windows-only WPF checks and README screenshots with fictional data."""
+"""Windows-only WPF checks with fictional data. Offscreen renders omit DWM shadows."""
 import json
 import os
 from pathlib import Path
@@ -40,7 +40,7 @@ def render(home):
         meta.commit()
         db.commit()
     os.environ["CODEX_HOME"] = str(home)
-    runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", ROOT/"docs")
+    runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
 
 
 if __name__ == "__main__":

@@ -98,6 +98,14 @@ namespace ContextNotifier {
         int build;
         modern=int.TryParse(Convert.ToString(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion","CurrentBuildNumber","0")),out build) && build>=22621;
         win.AllowsTransparency=!modern;
+        if(modern) {
+            // DWM clips the whole surface and casts the shadow. A second rounded
+            // WPF outline would expose the backdrop between the two curves.
+            var frame=Get<Border>("SurfaceFrame");
+            frame.CornerRadius=new CornerRadius(0);
+            frame.BorderThickness=new Thickness(0);
+            frame.Padding=new Thickness(1);
+        }
         win.SourceInitialized+=delegate { SetTextDpi(VisualTreeHelper.GetDpi(win)); ApplyTheme(); };
         win.DpiChanged+=(s,e)=>{
             SetTextDpi(e.NewDpi);
@@ -175,6 +183,9 @@ namespace ContextNotifier {
             int dark=light?0:1, corner=2, acrylic=3;
             DwmSetWindowAttribute(handle,20,ref dark,4);
             DwmSetWindowAttribute(handle,33,ref corner,4);
+            // DWMWA_BORDER_COLOR: keep the system default in high contrast.
+            int borderColor=SystemParameters.HighContrast ? -1 : -2;
+            DwmSetWindowAttribute(handle,34,ref borderColor,4);
             var margin=new Margins {Left=-1,Top=-1,Right=-1,Bottom=-1};
             glass=!SystemParameters.HighContrast && DwmExtendFrameIntoClientArea(handle,ref margin)==0 &&
                 DwmSetWindowAttribute(handle,38,ref acrylic,4)==0;

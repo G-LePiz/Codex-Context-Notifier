@@ -59,6 +59,12 @@ namespace ContextNotifier {
     }
     void Capture(string dir, string key) {
         Pump();
+        var frame=Get<Border>("SurfaceFrame");
+        if(modern && (frame.CornerRadius!=new CornerRadius(0) ||
+            frame.BorderThickness!=new Thickness(0) || frame.Padding!=new Thickness(1)))
+            throw new Exception("Duplicate frame or changed inset");
+        if(!modern && (frame.CornerRadius!=new CornerRadius(16) || frame.BorderThickness!=new Thickness(1)))
+            throw new Exception("Missing fallback frame");
         var body = Get<TextBlock>("TitleText");
         Console.WriteLine("{0}: {1} {2} {3} {4} {5}",key,body.FontSize,body.FontWeight,
             TextOptions.GetTextFormattingMode(body), TextOptions.GetTextRenderingMode(body), TextOptions.GetTextHintingMode(body));

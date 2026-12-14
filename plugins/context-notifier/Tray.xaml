@@ -43,7 +43,7 @@
    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/>
   </Style>
  </Window.Resources>
- <Border CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{DynamicResource Back}">
+ <Border Name="SurfaceFrame" CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{DynamicResource Back}">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
    <StackPanel Margin="17,14,17,13">
     <Grid Margin="2,0,0,13">
