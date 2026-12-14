@@ -196,7 +196,7 @@ def estimate_limit(home, cwd, model, usable):
     return min(limits) if limits else None
 
 
-def handle(event, data_dir, home):
+def handle(event, data_dir, home, delivery=None):
     name = event.get("hook_event_name")
     session = event.get("session_id")
     if not isinstance(session, str) or not session or event.get("agent_id") not in (None, session):
@@ -208,19 +208,43 @@ def handle(event, data_dir, home):
     path = event.get("transcript_path")
     # Inherit the plugin directory ACL on Windows, including the local Codex runtime identity.
     data_dir.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(data_dir / "notifications.sqlite3", timeout=2)
+    queue = data_dir / "recovery.sqlite3"
+    command = str(event.get("prompt", "")).strip() if name == "UserPromptSubmit" else ""
+    alerts = runpy.run_path(str(Path(__file__).with_name("alerts.py")))
+    main = data_dir / "notifications.sqlite3"
+    if name == "PostCompact":
+        try:
+            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
+        except (OSError, sqlite3.Error):
+            # If the recovery store itself is unavailable, keep the main store usable.
+            queue = main
+            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
+        if delivery is not None:
+            delivery["fresh"] = fresh
+    db = sqlite3.connect(main, timeout=1)
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cycles (session TEXT PRIMARY KEY, warned INTEGER, offset INTEGER)")
-        detailed = name == "UserPromptSubmit" and str(event.get("prompt")).strip() == "컨텍스트 상세"
+        try:
+            alerts["recover"](db, queue, session, WAIT_FOR_LOW)
+        except (sqlite3.DatabaseError, OSError) as exc:
+            # A damaged auxiliary journal must not disable every future hook.
+            if name == "PostCompact" or getattr(exc, "sqlite_errorcode", None) not in (
+                sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CANTOPEN
+            ):
+                raise
+        detailed = command == "컨텍스트 상세"
         remember = os.name == "nt" and name in {"UserPromptSubmit", "Stop", "PostCompact"}
         if remember:
             db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
-        if detailed or name == "PostCompact":
+        if detailed:
             db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
 
+        measured = None
+
         def evaluate(state, offset):
+            nonlocal measured
             query = wants_status(event)
-            if state == WARNED and not query:
+            if state == WARNED and not query and command != "컨텍스트 진단":
                 return {}, None
             output = {}
             message = STARTING
@@ -230,9 +254,10 @@ def handle(event, data_dir, home):
                 try:
                     sample = next(samples, None)
                 except OSError:
-                    if not query:
+                    if not query and command not in alerts["REPORTS"]:
                         raise
                     sample = None
+                measured = sample[3] if sample else None
                 if not sample and not query:
                     return {}, None
                 used, usable = sample[:2] if sample else (None, None)
@@ -269,13 +294,13 @@ def handle(event, data_dir, home):
             before = cycle()
             state, offset = before or (None, 0)
             if name == "PostCompact":
-                try:
-                    offset = os.path.getsize(path)
-                except (OSError, TypeError):
-                    offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
-                output, change = {"systemMessage": COMPLETED}, WAIT_FOR_LOW
+                if not fresh:
+                    return {}
+                output, change = {"systemMessage": COMPLETED}, None
             else:
                 output, change = evaluate(state, offset)
+            if command in alerts["REPORTS"]:
+                output.update(alerts["report"](db, data_dir, session, command, local_time, measured))
             if not remember and change is None:
                 if before == cycle():
                     return output
@@ -290,9 +315,8 @@ def handle(event, data_dir, home):
                                "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
                 if change is not None:
                     db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, change, offset))
-                if name == "PostCompact":
-                    db.execute("INSERT OR REPLACE INTO last_compact VALUES (?, ?)",
-                               (session, datetime.now(timezone.utc).isoformat()))
+                if change == WARNED:
+                    alerts["record"](db, session, "warning", alerts["now"]())
                 return output
         raise sqlite3.OperationalError("concurrent cycle changes")
     finally:
@@ -325,16 +349,22 @@ def diagnostic(event, started, error):
 if __name__ == "__main__":
     started, error = time.monotonic(), "ok"
     event = json.load(sys.stdin.buffer)
+    delivery = {}
     try:
         output = handle(event, Path(os.environ["PLUGIN_DATA"]),
-                         Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+                         Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"), delivery)
     except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
         error = getattr(exc, "sqlite_errorname", type(exc).__name__)
         # The completion event itself is sufficient evidence, even if storage is unavailable.
         output = None
         if event.get("agent_id") in (None, event.get("session_id")):
             if event.get("hook_event_name") == "PostCompact":
-                output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다."}
+                if delivery.get("fresh", True):
+                    note = (" 다음 훅에서 복구를 시도합니다." if "fresh" in delivery else "")
+                    output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다." + note}
+            elif (event.get("hook_event_name") == "UserPromptSubmit" and
+                  str(event.get("prompt", "")).strip() in ("알림 내역", "컨텍스트 진단")):
+                output = {"systemMessage": "알림 DB 조회 지연 · 잠시 후 다시 확인해 주세요."}
             elif wants_status(event):
                 output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}

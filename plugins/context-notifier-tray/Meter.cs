@@ -144,7 +144,7 @@ namespace ContextNotifier {
             if(!mini.IsVisible && IdleDesktop() && ++idleTicks<3)return;
             idleTicks=0;
             Request("snapshot "+(selected??""),r=>{
-                if(!win.IsVisible)UpdateMeter(r.current);
+                if(!win.IsVisible)UpdateMeter(ResolveReading(r));
             });
         };
         background.Start();
@@ -158,7 +158,7 @@ namespace ContextNotifier {
     }
     Sample reading;
     string IconTitle() {
-        return "컨텍스트 알림 "+version+(Known(reading)?" · "+Rate(reading).ToString("0.0")+"%":"");
+        return "컨텍스트 알림 "+version+(delayed?" · 조회 지연":"")+(Known(reading)?" · "+Rate(reading).ToString("0.0")+"%":"");
     }
     void UpdateMeter(Sample sample) {
         reading=sample;
@@ -204,11 +204,11 @@ namespace ContextNotifier {
         r["Line"]=ColorOf(day?"#26172E4A":"#35C6DFFF");
         r["Tint"]=ColorOf(Tint(level,day));
         Label("Chat").Text=d==null?"컨텍스트 알림":d.title;
-        Label("Badge").Text=level<0?"측정 대기":level==2?"압축 임박":level==1?"주의":"여유";
+        Label("Badge").Text=delayed?"조회 지연":level<0?"측정 대기":level==2?"압축 임박":level==1?"주의":"여유";
         Label("Rate").Text=Known(d)?Rate(d).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         Label("Tokens").Text=Known(d)?Num(d.used)+" / "+Num(d.window):"";
         ((Border)mini.FindName("Meter")).Width=294*Math.Min(1,Rate(d)/100);
-        Label("Remaining").Text=d==null?"채팅에서 한 번 대화해 주세요":d.limit.HasValue && Known(d)?
+        Label("Remaining").Text=delayed?(d==null?"자동으로 다시 시도합니다":"마지막 측정  "+Ago(d.time)):d==null?"채팅에서 한 번 대화해 주세요":d.limit.HasValue && Known(d)?
             "예상 압축까지 "+Delta(d.limit,d.used)+" 토큰":"컨텍스트 여유  "+Delta(d.window,d.used)+" 토큰";
         string sid=d==null?null:d.sid;
         if(sid!=graphSid) {

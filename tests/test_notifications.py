@@ -214,7 +214,88 @@ class HookTests(unittest.TestCase):
             self.assertNotIn("main", " ".join(diag.iterdump()))
         finally:
             diag.close()
-        self.assertNotIn("저장하지 못했습니다", self.fire("PostCompact"))
+        self.assertIsNone(self.fire("Stop"))
+        self.assertIsNone(self.fire("PostCompact"))
+        with sqlite3.connect(self.root / "data/notifications.sqlite3") as check:
+            row = check.execute("SELECT warned,offset FROM cycles WHERE session='main'").fetchone()
+            self.assertEqual(row, (0, self.log.stat().st_size))
+            self.assertEqual(check.execute("SELECT COUNT(*) FROM alerts").fetchone()[0], 1)
+        check.close()
+
+    def test_history_and_parallel_completion(self):
+        def ask(prompt, sid="main"):
+            return self.output("UserPromptSubmit", prompt=prompt, session_id=sid)["hookSpecificOutput"]["additionalContext"]
+        self.sample(365000)
+        self.assertIsNotNone(self.fire("Stop"))
+        with self.log.open("a") as stream:
+            stream.write(json.dumps(dict(type="compacted", timestamp="2026-12-01T12:00:00Z")) + "\n")
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            messages = list(pool.map(self.fire, ["PostCompact"] * 4))
+        self.assertEqual(sum(bool(m) for m in messages), 1)
+        self.sample(20000)
+        self.assertIsNone(self.fire("PostCompact"))
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(370000)
+        self.assertIsNotNone(self.fire("PreToolUse"))
+        with self.log.open("a") as stream:
+            stream.write(json.dumps(dict(type="compacted", timestamp="2026-12-01T12:01:00Z")) + "\n")
+        self.assertIn("완료", self.fire("PostCompact", trigger="manual"))
+        report = ask("알림 내역")
+        self.assertEqual(report.count("사전 알림"), 2)
+        self.assertEqual(report.count("자동 압축 완료"), 1)
+        self.assertEqual(report.count("수동 압축 완료"), 1)
+        self.assertIn("기록 없음", ask("알림 내역", "other"))
+        self.assertIn("본체 0.7.2", ask("컨텍스트 진단"))
+        ask("자동 보관 끄기")
+        self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
+        self.assertNotIn(str(self.root), report)
+
+    def test_damaged_recovery_store(self):
+        self.sample(123)
+        self.fire("Stop")
+        (self.root / "data/recovery.sqlite3").write_bytes(b"unreadable journal")
+        self.assertIn("완료", self.fire("PostCompact"))
+        self.assertIsNone(self.fire("PostCompact"))
+        self.assertIn("자동 압축 완료", self.output("UserPromptSubmit", prompt="알림 내역")
+                      ["hookSpecificOutput"]["additionalContext"])
+
+    def test_history_limit_and_no_content(self):
+        import runpy
+        helper = runpy.run_path(str(PLUGIN / "hooks/alerts.py"))
+        db = sqlite3.connect(":memory:")
+        try:
+            with db:
+                for i in range(40):
+                    helper["record"](db, "mock", "warning", f"2026-12-14T12:00:{i:02d}+00:00")
+            self.assertEqual(db.execute("SELECT count(*) FROM alerts").fetchone()[0], 32)
+            self.assertEqual([r[1] for r in db.execute("PRAGMA table_info(alerts)")],
+                             ["session", "kind", "stamp"])
+        finally:
+            db.close()
+
+    def test_existing_cycle_and_offset_fallback(self):
+        data = self.root / "data"
+        data.mkdir()
+        db = sqlite3.connect(data / "notifications.sqlite3")
+        try:
+            with db:
+                db.execute("CREATE TABLE cycles(session TEXT PRIMARY KEY, warned INTEGER, offset INTEGER)")
+                db.execute("INSERT INTO cycles VALUES('main',1,0)")
+        finally:
+            db.close()
+        self.sample(370000)
+        self.assertIsNone(self.fire("Stop"))
+        self.assertIn("완료", self.fire("PostCompact"))
+        self.assertIsNone(self.fire("PostCompact"))
+        self.sample(20000)
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(375000)
+        self.assertIn("가까워", self.fire("Stop"))
+        self.assertIn("완료", self.fire("PostCompact"))
+
+    def test_missing_transcript_duplicate(self):
+        self.assertIn("완료", self.fire("PostCompact", transcript_path=None))
+        self.assertIsNone(self.fire("PostCompact", transcript_path=None))
 
     def test_hook_registration(self):
         market = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))

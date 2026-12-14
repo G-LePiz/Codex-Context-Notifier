@@ -111,6 +111,26 @@ namespace ContextNotifier {
         if(Slot(bar,tray,battery,1.5).Width!=111)throw new Exception("Widget scaling");
         Console.WriteLine("Widget placement, fallback and scaling passed");
     }
+    void CheckRecovery() {
+        var saved=current;
+        var failure=new Reply { error="test" };
+        Present(ResolveReading(failure));
+        if(!delayed || current!=saved || Get<TextBlock>("Health").Text!="조회 지연" ||
+           !IconTitle().Contains("조회 지연") || Get<Button>("Settings").IsEnabled)
+            throw new Exception("Missing delayed status");
+        PaintMini();
+        if(Label("Badge").Text!="조회 지연")throw new Exception("Mini delayed");
+        selected="different";
+        if(ResolveReading(failure)!=null)throw new Exception("Stale selection");
+        selected=null;
+        lastSuccess=DateTime.UtcNow.AddMinutes(-3);
+        if(ResolveReading(failure)!=null)throw new Exception("Stale timeout");
+        if(ResolveReading(new Reply { missing=true })!=null || delayed)throw new Exception("Missing selection");
+        Present(ResolveReading(new Reply {current=saved}));
+        if(delayed || !Get<Button>("Settings").IsEnabled || IconTitle().Contains("조회 지연"))
+            throw new Exception("Recovery");
+        Console.WriteLine("Delayed / expiry / selection isolation / recovery passed");
+    }
     void CheckMeter() {
         if(iconKey!="0/58" || !background.IsEnabled)throw new Exception("Live icon");
         var history=Ask(current.sid,true);
@@ -228,7 +248,7 @@ namespace ContextNotifier {
             t.Press("Reload"); t.Pump();
             if(t.reader.Id==first || t.current==null)throw new Exception("Worker restart");
             Console.WriteLine("Snapshot reuse / EOF / restart passed");
-            t.CheckWidget(); t.CheckMeter();
+            t.CheckWidget(); t.CheckRecovery(); t.CheckMeter();
             t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");

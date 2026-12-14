@@ -19,7 +19,7 @@ def serve(dashboard, home):
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
             result = request(home, "snapshot", [sid] if sid else [])
-        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, ImportError, SyntaxError):
             result = {"error": "로컬 기록이나 설정을 확인할 수 없습니다. 권한과 파일을 확인하세요."}
         print(json.dumps(result, ensure_ascii=True), flush=True)
 

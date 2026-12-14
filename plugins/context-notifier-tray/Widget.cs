@@ -85,7 +85,7 @@ namespace ContextNotifier {
         var r=widget.Resources;
         r["TextColor"]=ColorOf(widgetDay?"#101521":"#FFFFFF");
         r["Rail"]=ColorOf(widgetDay?"#39000000":"#49FFFFFF");
-        r["Tone"]=ColorOf(Tint(Level(reading),widgetDay));
+        r["Tone"]=ColorOf(delayed?(widgetDay?"#984B00":"#FFCA81"):Tint(Level(reading),widgetDay));
         var label=(TextBlock)widget.FindName("WidgetNumber");
         label.Text=Known(reading)?Math.Min(100,Math.Floor(Rate(reading))).ToString("0")+"%":"—";
         ((Border)widget.FindName("WidgetBar")).Width=36*Math.Min(1,Rate(reading)/100);

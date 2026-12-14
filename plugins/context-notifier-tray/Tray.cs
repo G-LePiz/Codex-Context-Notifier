@@ -40,6 +40,21 @@ namespace ContextNotifier {
     readonly string dir, python, themeFile, dashboard;
     readonly bool modern;
     string selected, theme = "system";
+    string readingSelection;
+    bool delayed;
+    DateTime lastSuccess;
+    Sample ResolveReading(Reply result) {
+        delayed=!String.IsNullOrEmpty(result.error);
+        if(delayed) {
+            // Never attribute the previous selection's data to another chat.
+            if(readingSelection!=selected || !Known(reading) ||
+               DateTime.UtcNow-lastSuccess>TimeSpan.FromMinutes(2))return null;
+            return reading;
+        }
+        readingSelection=selected;
+        lastSuccess=DateTime.UtcNow;
+        return result.current;
+    }
     bool light, modal, updating;
     volatile bool disposed;
     int generation;
@@ -447,11 +462,18 @@ namespace ContextNotifier {
         Request("snapshot "+(selected??""),r=>{
             Get<Button>("Reload").IsEnabled=true;
             if(Editing)return;
+            var next=ResolveReading(r);
+            if(delayed) {
+                Present(next);
+                Notice(next==null?"사용량 조회 지연 · 자동으로 다시 시도합니다.":
+                    "조회 지연 · 마지막으로 확인한 수치입니다.");
+                return;
+            }
             var choices=Get<StackPanel>("Options").Children;
             choices.Clear();
             AddChoice(null,"최근 활동 자동 선택");
             if(r.choices!=null)foreach(var c in r.choices)AddChoice(c[0],c[1]);
-            Present(r.current);
+            Present(next);
             Notice(r.error??(r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
                 current==null?"훅을 신뢰한 뒤 확인할 채팅에서 한 번 대화하세요.":
                 !current.used.HasValue?"최근 측정값이 없습니다. 다음 응답 후 다시 확인하세요.":""));
@@ -480,8 +502,8 @@ namespace ContextNotifier {
         double ratio=valid?(double)d.used.Value/d.window.Value:0;
         bool warn=d.used>=d.warning;
         var status=Get<TextBlock>("Health");
-        status.Text=!valid?"측정 대기":warn?"압축 임박":ratio>=.7?"주의":"여유";
-        var color=ColorOf(warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
+        status.Text=delayed?"조회 지연":!valid?"측정 대기":warn?"압축 임박":ratio>=.7?"주의":"여유";
+        var color=ColorOf(delayed?(light?"#984B00":"#FFCA81"):warn?(light?"#AC243A":"#FF99A6"):ratio>=.7?(light?"#984B00":"#FFCA81"):(light?"#006A60":"#79E8CE"));
         status.Foreground=Motion?Blend(status.Foreground,color,updateUsage?300:250):color;
         Get<TextBlock>("Size").Text=Num(d.used)+" / "+Num(d.window);
         var fill=Get<Border>("Fill");
@@ -497,7 +519,7 @@ namespace ContextNotifier {
         var last=Get<TextBlock>("Compacted");
         last.Text="최근 압축  "+Ago(d.compact);
         last.ToolTip=d.compact;
-        Get<Button>("Settings").IsEnabled=d.window>=10000;
+        Get<Button>("Settings").IsEnabled=!delayed && d.window>=10000;
     }
     void Edit() {
         if(current==null || updating)return;
