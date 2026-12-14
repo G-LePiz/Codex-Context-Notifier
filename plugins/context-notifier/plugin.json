@@ -1,13 +1,13 @@
 {
   "name": "context-notifier",
-  "version": "0.3.0",
-  "description": "토큰 현황과 압축 알림을 확인하고 30일 이상 사용하지 않은 채팅을 자동 보관합니다.",
+  "version": "0.4.0",
+  "description": "최근 요청의 토큰 내역과 예상 압축 시점을 조회하고 압축 알림과 장기 미사용 채팅 자동 보관을 관리합니다.",
   "extensions": {
     "com.openai": {
       "hooks": "./hooks/hooks.json",
       "interface": {
         "displayName": "컨텍스트 알림",
-        "shortDescription": "토큰 조회, 압축 알림, 장기 미사용 채팅 자동 보관",
+        "shortDescription": "컨텍스트 상세 조회, 압축 알림, 채팅 자동 보관",
         "category": "Productivity"
       }
     }

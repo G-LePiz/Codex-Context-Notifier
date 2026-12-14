@@ -78,6 +78,46 @@ class HookTests(unittest.TestCase):
         self.assertIn("12,345", report())
         self.assertIn("추정할 수 없음", report())
 
+    def detail(self, **extra):
+        return self.output("UserPromptSubmit", prompt="컨텍스트 상세", **extra)["hookSpecificOutput"]["additionalContext"]
+
+    def test_detail_breakdown(self):
+        usage = dict(total_tokens=237500, input_tokens=237000, cached_input_tokens=210000,
+                     output_tokens=500, reasoning_output_tokens=0)
+        record = dict(type="event_msg", timestamp="2026-01-01T00:00:00Z",
+                      payload=dict(type="token_count", info=dict(model_context_window=475000,
+                                   last_token_usage=usage, total_token_usage=dict(total_tokens=9999999))))
+        self.log.write_bytes(json.dumps(record).encode()+b"\n")
+        report = self.detail()
+        for value in ("실측", "계산", "추정", "합계: 237,500", "입력: 237,000", "캐시 입력: 210,000",
+                      "출력: 500", "추론 출력: 0", "50.0%", "여유: 237,500", "남은 양: 162,500",
+                      "360,000", "400,000", "475,000", "항목별 기록 없음"):
+            self.assertIn(value, report)
+        self.assertNotIn("9,999,999", report)
+        self.assertNotIn("hookSpecificOutput", self.output("UserPromptSubmit", prompt="컨텍스트 상세 개발"))
+
+    def test_detail_after_compaction(self):
+        self.sample(420000)
+        self.assertIn("남은 양: 0토큰", self.detail())
+        self.assertIn("420,000", self.detail())
+        self.fire("PostCompact")
+        report = self.detail()
+        self.assertIn("최근 측정값 없음", report)
+        self.assertNotIn("420,000", report)
+        self.assertNotIn("압축 완료 기록: 기록 없음", report)
+        self.assertIn("압축 완료 기록: 기록 없음", self.detail(session_id="other", transcript_path=""))
+        self.sample(410000)
+        self.assertNotIn("systemMessage", self.output("UserPromptSubmit", prompt="컨텍스트 상세"))
+
+    def test_detail_no_estimate_or_window(self):
+        self.sample(17000)
+        self.config.write_text("broken = [")
+        report = self.detail()
+        self.assertIn("17,000", report)
+        self.assertIn("예상 자동 압축 기준: 확인 불가", report)
+        self.assertIn("캐시 입력: 확인 불가", report)
+        self.assertIn("사용률: 확인 불가", self.detail(transcript_path=""))
+
     def test_two_cycles(self):
         self.sample(359999)
         self.assertIsNone(self.fire("Stop"))

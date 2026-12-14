@@ -23,7 +23,7 @@ COMPLETED = "이전 대화의 컨텍스트 압축이 완료됐습니다."
 def wants_status(event):
     prompt = event.get("prompt")
     return (event.get("hook_event_name") == "UserPromptSubmit" and isinstance(prompt, str)
-            and prompt.strip() == "토큰 현황")
+            and prompt.strip() in {"토큰 현황", "컨텍스트 상세"})
 
 
 def status_reply(used=None, threshold=None, limit=None):
@@ -38,6 +38,62 @@ def status_reply(used=None, threshold=None, limit=None):
 
 def positive(value):
     return type(value) is int and value > 0
+
+
+def local_time(value):
+    try:
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is not None:
+            return stamp.astimezone().isoformat(sep=" ", timespec="seconds")
+    except (TypeError, ValueError, OSError, OverflowError):
+        pass
+    return "기록 없음"
+
+
+def detail_reply(sample=None, threshold=None, limit=None, compacted=None):
+    used, window, usage, timestamp = sample or (None, None, {}, None)
+
+    def tokens(value):
+        return f"{value:,}토큰" if type(value) is int and value >= 0 else "확인 불가"
+
+    def remaining(target):
+        if used is None or not positive(target):
+            return "확인 불가"
+        return tokens(max(0, target - used))
+
+    lines = [
+        "아래 컨텍스트 상세를 실측·계산·추정 구분과 수치, 사용률 막대를 유지해 한국어 표로 보여주세요.",
+        "컨텍스트 상세 · 조회 직전 최근 요청 기준 (실시간 잔량 아님)",
+        "실측 · Codex 기록",
+        "측정 시각: " + local_time(timestamp),
+        "최근 요청 합계: " + (tokens(used) if used is not None else "최근 측정값 없음"),
+        "입력: " + tokens(usage.get("input_tokens")),
+        "캐시 입력: " + tokens(usage.get("cached_input_tokens")),
+        "출력: " + tokens(usage.get("output_tokens")),
+        "추론 출력: " + tokens(usage.get("reasoning_output_tokens")),
+        "캐시 입력과 추론 출력은 별도 참고값이며 합계에 다시 더하지 않습니다.",
+        "기록된 컨텍스트 크기: " + tokens(window if positive(window) else None),
+        "최근 압축 완료 기록: " + local_time(compacted),
+        "계산 · 최근 요청 기준",
+    ]
+    if used is not None and positive(window):
+        ratio = used / window
+        filled = min(10, round(ratio * 10))
+        lines.append(f"사용률: {'■' * filled}{'□' * (10 - filled)} {ratio:.1%}")
+    else:
+        lines.append("사용률: 확인 불가")
+    lines.extend([
+        "컨텍스트 여유: " + remaining(window),
+        "추정 · 모델 정보와 로컬 설정 기준",
+        "사전 알림 경고선: " + tokens(threshold),
+        "예상 자동 압축 기준: " + tokens(limit),
+        "예상 압축까지 남은 양: " + remaining(limit),
+        "메시지·시스템·MCP·스킬별 토큰: 확인 불가 (항목별 기록 없음)",
+    ])
+    if used is None:
+        lines.append("한 번 더 대화한 뒤 다시 조회하세요.")
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": "\n".join(lines)}}
 
 
 def recent_samples(path, after):
@@ -82,7 +138,7 @@ def recent_samples(path, after):
                 continue
             usage = info.get("last_token_usage")
             if isinstance(usage, dict) and positive(usage.get("total_tokens")):
-                yield usage["total_tokens"], info.get("model_context_window")
+                yield usage["total_tokens"], info.get("model_context_window"), usage, record.get("timestamp")
     return None
 
 
@@ -158,12 +214,17 @@ def handle(event, data_dir, home):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT warned, offset FROM cycles WHERE session = ?", (session,)).fetchone()
             state, offset = row or (None, 0)
+            detailed = name == "UserPromptSubmit" and str(event.get("prompt")).strip() == "컨텍스트 상세"
+            if detailed or name == "PostCompact":
+                db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
             if name == "PostCompact":
                 try:
                     offset = os.path.getsize(path)
                 except (OSError, TypeError):
                     offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
                 db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WAIT_FOR_LOW, offset))
+                db.execute("INSERT OR REPLACE INTO last_compact VALUES (?, ?)",
+                           (session, datetime.now(timezone.utc).isoformat()))
                 return {"systemMessage": COMPLETED}
             query = wants_status(event)
             if state == WARNED and not query:
@@ -181,10 +242,16 @@ def handle(event, data_dir, home):
                     sample = None
                 if not sample and not query:
                     return
-                used, usable = sample or (None, None)
-                limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
+                used, usable = sample[:2] if sample else (None, None)
+                try:
+                    limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    limit = None
                 threshold = (limit * WARNING_PERCENT + 99) // 100 if limit else None
-                if query:
+                if detailed:
+                    last = db.execute("SELECT stamp FROM last_compact WHERE session = ?", (session,)).fetchone()
+                    output = detail_reply(sample, threshold, limit, last[0] if last else None)
+                elif query:
                     output = status_reply(used, threshold, limit)
                 if state == WARNED or used is None or threshold is None:
                     return output
@@ -194,7 +261,7 @@ def handle(event, data_dir, home):
                     return output
                 # A low and the following high may both have arrived between two hooks.
                 if state == WAIT_FOR_LOW and not any(
-                    window == usable and count < threshold for count, window in samples
+                    window == usable and count < threshold for count, window, _, _ in samples
                 ):
                     return output
                 message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
@@ -217,7 +284,7 @@ if __name__ == "__main__":
             if event.get("hook_event_name") == "PostCompact":
                 output = {"systemMessage": COMPLETED}
             elif wants_status(event):
-                output = status_reply()
+                output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}
     if event.get("hook_event_name") == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
         try:
