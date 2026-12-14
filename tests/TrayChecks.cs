@@ -339,7 +339,43 @@ namespace ContextNotifier {
                 if(t.projectData==null)throw new Exception(t.Get<TextBlock>("ProjectStatus").Text);
                 if(t.projectData.chatCount!=2 || t.projectData.noteCount!=1 || t.projectData.excludedCount!=1 ||
                    t.projectData.projectRows.Length!=2)throw new Exception("Project totals");
+                var anchor=t.selected;
+                t.Press("OrderUsage");t.Pump();
+                if(t.projectData.projectRows[0].used!=151164)throw new Exception("Rate sorting");
+                t.Press("OrderRemaining");t.Pump();
+                if(t.projectData.projectRows[0].remaining!=93636)throw new Exception("Remaining sort");
                 t.Capture(export,"project");
+                var projectButton=(Button)t.Get<StackPanel>("ProjectList").Children[0];
+                projectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
+                if(t.projectData.projectRows.Length!=1 || t.projectData.projectRows[0].usage.output_tokens!=684 ||
+                   t.projectDetail==null || t.selected!=anchor)throw new Exception("Project detail");
+                t.Capture(export,"project-detail");
+                t.Press("ProjectBack");t.Pump();
+                if(t.projectDetail!=null || t.projectOrder!="remaining" || t.selected!=anchor)throw new Exception("Project return");
+                t.Press("OrderRecent");t.Pump();
+                t.Press("ProjectAuto");t.ProjectTick();
+                if(t.projectBusy || t.projectAuto)throw new Exception("Pause refresh");
+                var oldProject=t.projectData;
+                t.Get<TextBox>("ProjectQuery").Text="입력 중";
+                t.Press("ProjectAuto");t.ProjectTick();
+                if(t.projectBusy)throw new Exception("Query edit should pause background updates");
+                t.Get<TextBox>("ProjectQuery").Text="";
+                t.Press("ProjectAuto");
+                t.Press("ProjectAuto");t.ProjectTick();
+                for(int i=0;t.projectBusy && i<25;i++)t.Pump();
+                if(t.projectBusy || t.projectData==null || oldProject==t.projectData)throw new Exception("Refresh project");
+                t.ProjectTick();
+                if(t.projectBusy)throw new Exception("Duplicate refresh");
+                t.projectDue=DateTime.MinValue;
+                t.ProjectTick();
+                t.Press("OrderUsage");t.Pump();
+                for(int i=0;t.projectBusy && i<25;i++)t.Pump();
+                if(t.projectBusy || t.projectOrder!="usage" || t.projectData.projectRows[0].used!=151164)
+                    throw new Exception("Stale automatic read replaced sort");
+                if(Level(new Sample{used=90,window=100,warning=90})!=2 || Level(new Sample{used=71,window=100,warning=90})!=1 ||
+                   Level(new Sample{used=80,window=100,multi=true,limit=95,early=75,urgent=90})!=3 ||
+                   Level(new Sample{used=20,window=100})!=0 || Level(new Sample())!=-1)throw new Exception("Dashboard levels");
+                Console.WriteLine("Project sort, detail, return and automatic refresh passed");
                 t.Press("ProjectNotes");t.Pump();
                 if(t.projectData.matched!=1 || !t.projectData.projectRows[0].hasNote)throw new Exception("Notes filter");
                 t.Press("ProjectExcluded");t.Pump();
@@ -350,6 +386,8 @@ namespace ContextNotifier {
                 t.Press("ProjectRefresh");t.Pump();
                 if(t.projectData.matched!=1)throw new Exception("Project refresh");
                 t.Press("ChatsTab");t.Pump();t.Press("Blocked");t.Pump();
+                t.projectDue=DateTime.MinValue;t.ProjectTick();
+                if(t.projectBusy)throw new Exception("Background refresh outside project tab");
                 Console.WriteLine("Project totals, search, filters and refresh passed");
                 t.Press("Protect");t.Pump();
                 var blockedRow=(DockPanel)t.Get<StackPanel>("ChatRows").Children[0];
@@ -395,7 +433,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.13.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.14.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

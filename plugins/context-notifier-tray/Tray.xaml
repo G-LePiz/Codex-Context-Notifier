@@ -336,7 +336,8 @@
          <Button Name="ProjectRefresh" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE72C;" ToolTip="프로젝트 새로고침" AutomationProperties.Name="프로젝트 새로고침"/>
          <TextBlock Name="ProjectHeading" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <UniformGrid Columns="3" Margin="0,10,0,0">
+        <TextBlock Name="ProjectTarget" Style="{StaticResource Quiet}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+        <UniformGrid Name="ProjectFilters" Columns="3" Margin="0,10,0,0">
          <Button Name="ProjectAll" Padding="0,6"><StackPanel><TextBlock Name="ChatTotal" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="전체 채팅" FontSize="13"/></StackPanel></Button>
          <Button Name="ProjectNotes" Padding="0,6"><StackPanel><TextBlock Name="NoteTotal" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="인수인계" FontSize="13"/></StackPanel></Button>
          <Button Name="ProjectExcluded" Padding="0,6"><StackPanel><TextBlock Name="ExcludedTotal" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="보관 제외" FontSize="13"/></StackPanel></Button>
@@ -345,6 +346,8 @@
       </Border>
       <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
        <StackPanel>
+        <Button Name="ProjectBack" Content="‹  채팅 목록으로" Visibility="Collapsed" HorizontalAlignment="Left" Padding="0,5"/>
+        <StackPanel Name="ProjectControls">
         <DockPanel>
          <Button DockPanel.Dock="Right" Name="ProjectFind" Content="검색" Background="{DynamicResource Card}" Padding="12,7"/>
          <Grid>
@@ -352,7 +355,16 @@
           <TextBlock Name="ProjectHint" Style="{StaticResource Quiet}" Text="채팅명 검색" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,0,0"/>
          </Grid>
         </DockPanel>
-        <TextBlock Name="ProjectStatus" Style="{StaticResource Quiet}" Margin="0,12,0,3" TextWrapping="Wrap"/>
+        <UniformGrid Columns="3" Margin="0,8,0,0">
+         <Button Name="OrderRecent" Content="최근 활동순" Padding="0,6"/>
+         <Button Name="OrderUsage" Content="사용률순" Padding="0,6"/>
+         <Button Name="OrderRemaining" Content="압축 임박순" Padding="0,6"/>
+        </UniformGrid>
+        </StackPanel>
+        <DockPanel Margin="0,6,0,2">
+         <Button Name="ProjectAuto" DockPanel.Dock="Right" Content="자동 갱신 켜짐" FontSize="13" Padding="6,4" Background="{DynamicResource Card}"/>
+         <TextBlock Name="ProjectStatus" Style="{StaticResource Quiet}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
         <StackPanel Name="ProjectList"/>
         <Grid Margin="0,6,0,0" Name="ProjectPager">
          <Button Name="ProjectPrev" Content="이전" HorizontalAlignment="Left"/>
@@ -361,7 +373,7 @@
         </Grid>
        </StackPanel>
       </Border>
-      <TextBlock Text="최근 요청 실측값 기준 · 압축까지 남은 토큰은 추정값입니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="3,9,3,0"/>
+      <TextBlock Name="ProjectFootnote" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="3,9,3,0"/>
      </StackPanel>
      <StackPanel Name="UpdatePage" Visibility="Collapsed">
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">

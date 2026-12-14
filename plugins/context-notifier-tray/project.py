@@ -1,4 +1,4 @@
-"""On-demand project dashboard. Read only metadata and a bounded page of token samples."""
+"""On-demand project dashboard. Read only metadata and bounded token samples."""
 from contextlib import closing
 from datetime import datetime
 from uuid import UUID
@@ -25,7 +25,7 @@ def note_sessions(policy, data):
         return sessions
 
 
-def measurement(core,home,root,raw,sid,model,offset):
+def measurement(core,home,root,raw,sid,model,offset,limits,detail):
     notify = core["notify"]
     try:
         if str(UUID(sid))!=sid or not raw:
@@ -36,17 +36,23 @@ def measurement(core,home,root,raw,sid,model,offset):
         sample = next(notify["recent_samples"](path,offset),None)
         if not sample:
             return {}
-        used,window,_,stamp = sample
+        used,window,usage,stamp = sample
         result = dict(used=used,measured=notify["local_time"](stamp))
+        if detail:
+            fields = ("input_tokens","output_tokens","cached_input_tokens","reasoning_output_tokens")
+            result["usage"] = {k:usage[k] for k in fields if type(usage.get(k)) is int and 0<=usage[k]<2**63}
         if not notify["positive"](window):
             return result
         result["window"] = window
     except (OSError,ValueError,TypeError,AttributeError,RuntimeError,OverflowError):
         return {}
     try:
-        limit = notify["estimate_limit"](home,root,model,window)
+        key = (model,window)
+        if key not in limits:
+            limits[key] = notify["estimate_limit"](home,root,model,window)
+        limit = limits[key]
         if notify["positive"](limit):
-            result["remaining"] = max(0,limit-used)
+            result.update(limit=limit,remaining=max(0,limit-used))
     except (OSError,ValueError,TypeError,AttributeError,OverflowError):
         pass
     return result
@@ -115,16 +121,43 @@ def overview(core,home,data,payload):
     filtered = [c for c in chats if c[0] in subset and query in c[1].casefold()]
     pages = (len(filtered)+PAGE_SIZE-1)//PAGE_SIZE
     page = max(0,min(pages-1,int(payload.get("page",0))))
-    items = []
-    visible = filtered[page*PAGE_SIZE:(page+1)*PAGE_SIZE]
+    order = payload.get("order") or "recent"
+    if order not in ("recent","usage","remaining"):
+        raise ValueError("Unknown order")
+    detail = payload.get("detail")
+    start = page*PAGE_SIZE
+    if detail:
+        targets = [c for c in filtered if c[0]==detail]
+        if not targets:
+            return {"error":"해당 채팅은 현재 목록에 없습니다. 목록으로 돌아가 새로고침하세요."}
+    elif order=="recent":
+        targets = filtered[start:start+PAGE_SIZE]
+    else:
+        # Rank the complete filtered set before pagination. Collapse repeated model lookups.
+        targets = filtered
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log:
-        offsets = {key:(log.execute("SELECT offset FROM cycles WHERE session=?",(key,)).fetchone() or (0,))[0]
-                   for key,_,_,_ in visible}
-    for key,title,path,model in visible:
-        stats = measurement(core,home,root,path,key,model,offsets[key] or 0)
-        items.append(dict(title=title,suffix=key[-6:],selected=key==sid,
+        log.execute("BEGIN")
+        cycles = {key:(log.execute("SELECT offset,warned FROM cycles WHERE session=?",(key,)).fetchone() or (0,None))
+                  for key,_,_,_ in targets}
+    items,limits = [],{}
+    for key,title,path,model in targets:
+        stats = measurement(core,home,root,path,key,model,cycles[key][0] or 0,limits,bool(detail))
+        items.append(dict(id=key,title=title,suffix=key[-6:],selected=key==sid,
                           hasNote=notes is not None and key in notes,
                           excluded=excluded is not None and key in excluded,**stats))
+    if not detail and order!="recent":
+        if order=="usage":
+            items.sort(key=lambda row:-row["used"]/row["window"] if row.get("window") else float("inf"))
+        else:
+            items.sort(key=lambda row:row.get("remaining",float("inf")))
+        items = items[start:start+PAGE_SIZE]
+    for row in items:
+        key = row["id"]
+        rule = policy["preferences"](data,owner[2],key)
+        caution,early,urgent = policy["thresholds"](rule,row.get("limit"))
+        advanced = cycles[key][1]==core["notify"]["EARLY_SENT"]
+        row.update(caution=caution,early=early,urgent=urgent,multi=rule["multi"],
+                   warning=urgent if urgent and advanced else early or urgent)
     return dict(project=root.name or str(root),page=page,pages=pages,matched=len(filtered),
                 chatCount=len(chats),noteCount=None if notes is None else len(keys & notes),
                 excludedCount=None if excluded is None else len(keys & excluded),projectRows=items,

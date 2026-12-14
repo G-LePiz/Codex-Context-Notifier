@@ -71,7 +71,7 @@ def render(home):
     os.environ["CODEX_HOME"] = str(home)
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
     if os.environ.get("CHAT_CAPTURES"):
-        for name in ("archive.png","excluded.png","handoff.png","project.png","settings.png","policies.png","rules.png","updates.png"):
+        for name in ("archive.png","excluded.png","handoff.png","project.png","project-detail.png","settings.png","policies.png","rules.png","updates.png","dark.png","light.png"):
             (Path(os.environ["CHAT_CAPTURES"])/name).write_bytes((home/name).read_bytes())
 
 

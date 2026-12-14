@@ -147,7 +147,8 @@ namespace ContextNotifier {
         };
         win.Deactivated+=OnDeactivated;
         win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
-            if(Editing) Cancel(); else if(pickerOpen) TogglePicker(); else Hide();
+            if(Editing && Get<StackPanel>("ProjectPage").IsVisible && projectDetail!=null)BackToProject();
+            else if(Editing) Cancel(); else if(pickerOpen) TogglePicker(); else Hide();
             e.Handled=true;
         }};
         win.Closing+=(s,e)=>{ if(!disposed){e.Cancel=true; if (!modal) Hide();} };
@@ -191,7 +192,8 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            if (!win.IsVisible || closing || Editing || pickerOpen || updating) return;
+            if (!win.IsVisible || closing || pickerOpen || updating || modal) return;
+            if(Editing) { ProjectTick(); return; }
             if(theme=="system" && light!=IsLight()) ApplyTheme();
             Refresh();
         };
@@ -320,6 +322,7 @@ namespace ContextNotifier {
                         Gradient(glass?"#E018273B":"#18273B",glass?"#EB101927":"#101927"));
         set("Ink",ColorOf(light?"#11223C":"#F2F7FF"));
         set("Muted",ColorOf(light?"#394F68":"#C3D3E8"));
+        for(int i=-1;i<=3;i++)set("ProjectLevel"+i,ColorOf(Tint(i,light)));
         set("Accent",ColorOf(light?"#095BBB":"#8DC4FF"));
         set("Line",ColorOf(light?"#211C477F":"#30DAEEFF"));
         set("Edge",ColorOf(light?"#B0FFFFFF":"#32DEF0FF"));
@@ -547,7 +550,8 @@ namespace ContextNotifier {
         var title=Get<TextBlock>("TitleText");
         title.Text=d.title??"채팅 선택";
         title.ToolTip=d.title;
-        Get<TextBlock>("Mode").Text=selected==null?"자동":"고정";
+        Get<TextBlock>("Mode").Text=selected==null?"최근 활동":"고정";
+        Get<Button>("SelectChat").ToolTip=selected==null?"최근 훅 활동 기준입니다. 화면에 열린 채팅과 다를 수 있습니다.":"직접 선택한 채팅입니다.";
         bool valid=d.used.HasValue && d.window>0;
         double ratio=valid?(double)d.used.Value/d.window.Value:0;
         int level=Level(d);

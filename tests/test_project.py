@@ -39,7 +39,7 @@ class ProjectTests(unittest.TestCase):
         with closing(sqlite3.connect(data/"notifications.sqlite3")) as log, log:
             log.execute("CREATE TABLE tray_recent(session)")
             log.execute("INSERT INTO tray_recent VALUES(?)",(self.ids[0],))
-            log.execute("CREATE TABLE cycles(session,offset)")
+            log.execute("CREATE TABLE cycles(session,offset,warned)")
         with closing(sqlite3.connect(data/"handoff.sqlite3")) as notes, notes:
             notes.execute("CREATE TABLE notes(session,stamp,body)")
             notes.executemany("INSERT INTO notes VALUES(?,?,?)",[(self.ids[i],"","private") for i in [0,0,1,7,8,9,10]])
@@ -62,6 +62,31 @@ class ProjectTests(unittest.TestCase):
         last=self.show(page=100)
         self.assertEqual((last["page"],last["pages"],len(last["projectRows"])),(1,2,3))
         self.assertEqual(last["projectRows"][0]["used"],40004)
+
+    def test_rank_before_pagination_and_keep_unknown_last(self):
+        ranked=self.show(order="usage")
+        self.assertEqual([row["used"] for row in ranked["projectRows"]],[40006,40005,40004,40000])
+        self.assertNotIn("usage",ranked["projectRows"][0])
+        self.assertTrue(all("used" not in row for row in self.show(order="remaining",page=1)["projectRows"]))
+        self.assertEqual(self.show(order="usage",query="항목 0")["matched"],1)
+        small=self.home/"sessions"/(self.ids[0]+".jsonl")
+        info=dict(model_context_window=50000,last_token_usage=dict(total_tokens=20000,input_tokens=19900,
+                   output_tokens=100,discard="sensitive"))
+        small.write_text(json.dumps(dict(type="event_msg",payload=dict(type="token_count",info=info)))+"\n")
+        for order in ("usage","remaining"):
+            self.assertEqual(self.show(order=order)["projectRows"][0]["id"],self.ids[0])
+        row=self.show(detail=self.ids[0])["projectRows"][0]
+        self.assertEqual(row["usage"],dict(input_tokens=19900,output_tokens=100))
+        self.assertTrue(row["selected"])
+        self.assertEqual(row["warning"],(row["limit"]*90+99)//100)
+
+    def test_detail_respects_scope(self):
+        for sid in self.ids[7:]:
+            self.assertIn("error",self.show(detail=sid))
+        self.assertIn("error",self.show(group="notes",detail=self.ids[4]))
+        row=self.show(detail=self.ids[6])["projectRows"][0]
+        self.assertFalse(row["selected"])
+        self.assertEqual(row["used"],40006)
 
     def test_no_writes_and_missing_samples(self):
         before={p:p.read_bytes() for p in self.data.iterdir()}
