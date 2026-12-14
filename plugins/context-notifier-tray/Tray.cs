@@ -529,6 +529,8 @@ namespace ContextNotifier {
         timer.Stop();
         hover.Stop();
         background.Stop();
+        placement.Stop();
+        if(widget!=null)widget.Close();
         mini.Close();
         icon.Visible=false;
         icon.ContextMenuStrip.Dispose();
@@ -547,7 +549,7 @@ namespace ContextNotifier {
             if(!owner){signal.Set();return;}
             using(var tray=new Tray(dir,python,dashboard)) {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
-                try { tray.Show(); Dispatcher.Run(); }
+                try { tray.InitWidget(); tray.Show(); Dispatcher.Run(); }
                 finally { waiter.Unregister(null); }
             }
         }

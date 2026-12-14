@@ -97,6 +97,20 @@ namespace ContextNotifier {
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
     }
+    void CheckWidget() {
+        var bar=new System.Drawing.Rectangle(0,1392,3440,48);
+        var tray=new System.Drawing.Rectangle(2818,1392,622,48);
+        var battery=new System.Drawing.Rectangle(2742,1392,74,48);
+        var empty=System.Drawing.Rectangle.Empty;
+        var box=Slot(bar,tray,battery,1);
+        if(box.Right!=2740 || box.Width!=74 || box.Height!=40 || !bar.Contains(box))
+            throw new Exception("Battery anchor");
+        if(Slot(bar,tray,empty,1).Right!=2816 || !Slot(bar,empty,empty,1).IsEmpty ||
+           !Slot(bar,tray,new System.Drawing.Rectangle(15,1392,74,48),1).IsEmpty)
+            throw new Exception("Widget fallback");
+        if(Slot(bar,tray,battery,1.5).Width!=111)throw new Exception("Widget scaling");
+        Console.WriteLine("Widget placement, fallback and scaling passed");
+    }
     void CheckMeter() {
         if(iconKey!="0/58" || !background.IsEnabled)throw new Exception("Live icon");
         var history=Ask(current.sid,true);
@@ -197,7 +211,7 @@ namespace ContextNotifier {
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
-            t.CheckMeter();
+            t.CheckWidget(); t.CheckMeter();
             t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");

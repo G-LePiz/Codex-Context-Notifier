@@ -114,7 +114,7 @@ namespace ContextNotifier {
             var p=Forms.Cursor.Position;
             // Showing the preview can dismiss the Windows overflow island.
             // Keep it alive at the original pointer until the user moves away.
-            bool near=mini.IsVisible ?
+            bool near=widget!=null && widget.IsVisible ? OverWidget(p) : mini.IsVisible ?
                 Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18 : OverIcon(p);
             if(win.IsVisible || icon.ContextMenuStrip.Visible || (!near && !mini.IsMouseOver)) {
                 if(hoverTicks!=0 || mini.IsVisible)EndHover(); return;
@@ -132,7 +132,7 @@ namespace ContextNotifier {
         UpdateMeter(null);
     }
     void EndHover() {
-        if(nativeIcon.hwnd==IntPtr.Zero)hover.Stop();
+        if(nativeIcon.hwnd==IntPtr.Zero && widget==null)hover.Stop();
         hoverTicks=0;
         if(mini.IsVisible)mini.Hide();
         icon.Text=IconTitle();
@@ -143,6 +143,7 @@ namespace ContextNotifier {
     }
     void UpdateMeter(Sample sample) {
         reading=sample;
+        PaintWidget();
         int level=Level(sample);
         string number=Known(sample)?Math.Min(100,Math.Floor(Rate(sample))).ToString("0"):"—";
         string key=level+"/"+number;
