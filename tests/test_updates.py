@@ -1,0 +1,93 @@
+import json
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+PLUGINS = Path(__file__).resolve().parents[1]/"plugins"
+TRAY = PLUGINS/"context-notifier-tray"
+CORE = PLUGINS/"context-notifier"
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
+        self.release = dict(sha="a"*40, latestCore="0.8.1", latestTray="0.10.0")
+        self.u.update(APP=self.home, latest=Mock(return_value=self.release))
+
+    def test_cache_downgrade_offline_and_revision(self):
+        check = self.u["check"]
+        self.assertTrue(check(True,CORE,TRAY)["trayNew"])
+        self.assertTrue(check(True,CORE,TRAY)["coreNew"])
+        self.u["latest"].assert_called_once()
+        self.release.update(latestCore="0.7.2",latestTray="0.9.0")
+        result = check(False,CORE,TRAY)
+        self.assertFalse(result["coreNew"] or result["trayNew"])
+        with self.assertRaisesRegex(ValueError,"changed"):
+            self.u["install"]("both","b"*40)
+        self.u["latest"].side_effect = TimeoutError()
+        self.assertIn("error",check(False,CORE,TRAY))
+        self.u["latest"].reset_mock()
+        self.assertIn("error",check(True,CORE,TRAY))
+        self.u["latest"].assert_not_called()
+
+    @unittest.skipUnless(shutil.which("git"),"Git required")
+    def test_tray_only_git(self):
+        git = self.u["git"]
+        remote = self.home/"repo"
+        remote.mkdir()
+        source = self.home/"TraySource"
+        git(remote,"init","-b","main")
+        package = remote/"plugins"/TRAY.name
+        package.mkdir(parents=True)
+        def commit(v):
+            (package/"plugin.json").write_text(json.dumps(dict(name=TRAY.name,version=v)))
+            git(remote,"add",".")
+            git(remote,"-c","user.email=test@example.invalid","-c","user.name=test","commit","-m",v)
+            return git(remote,"rev-parse","HEAD")
+        old = commit("0.9.0")
+        git(self.home,"clone",remote.as_uri(),str(source))
+        sha = commit("0.10.0")
+        self.release["sha"] = sha
+        self.u.update(ROOT=source/"plugins"/TRAY.name, INSTALLED=self.home/"absent")
+        install = self.u["install"]
+        with self.assertRaisesRegex(ValueError,"checkout"):
+            install("tray",sha)
+        self.u.update(ORIGIN=remote.as_uri())
+        dirty = source/"local.txt"
+        dirty.write_text("preserve")
+        with self.assertRaisesRegex(ValueError,"checkout"):
+            install("tray",sha)
+        self.assertEqual(old,git(source,"rev-parse","HEAD"))
+        dirty.unlink()
+        install("tray",sha)
+        self.assertEqual(sha,git(source,"rev-parse","HEAD"))
+        with self.assertRaisesRegex(ValueError,"tray"):
+            install("tray",sha)
+
+    def test_policy_and_conflict(self):
+        m = runpy.run_path(str(TRAY/"manager.py"))["manage"].__globals__
+        m["startup"] = Mock(return_value=False)
+        def call(action, **args):
+            return m["manage"](self.home,CORE/"dashboard.py",action,args)
+        original = call("settings")
+        values = dict(original["options"], archive=False, days=21, automatic=False)
+        payload = dict(options=values,optionsRevision=original["optionsRevision"])
+        self.assertTrue(call("save",**payload)["saved"])
+        self.assertEqual(values,call("boot")["options"])
+        self.assertIn("error",call("save",**payload))
+        current = call("settings")
+        payload.update(options=dict(values,percent=100),optionsRevision=current["optionsRevision"])
+        with self.assertRaises(ValueError):
+            call("save",**payload)
+        payload.update(options=dict(values,archive=True),changeLimit=True,revision="stale",amount="auto",window=123456)
+        self.assertIn("error",call("save",**payload))
+        self.assertEqual(values,call("boot")["options"])
+        self.assertFalse((self.home/"config.toml").exists())
+        self.assertTrue(all(not c.args for c in m["startup"].call_args_list))

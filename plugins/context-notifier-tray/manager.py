@@ -1,0 +1,147 @@
+"""Tray settings bridge. Only the explicit save operation changes user settings."""
+from contextlib import closing
+from datetime import date
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import sqlite3
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
+                motion=True, automatic=True, archive=True, startup=False)
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "CodexContextNotifier"
+
+
+def startup(change=None):
+    if os.name != "nt":
+        return False
+    import winreg
+    access = winreg.KEY_QUERY_VALUE | (winreg.KEY_SET_VALUE if change is not None else 0)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, access) as key:
+            if change is True:
+                exe = Path(sys.executable).with_name("pythonw.exe")
+                if not exe.is_file():
+                    raise FileNotFoundError()
+                cmd = subprocess.list2cmdline([str(exe), "-I", "-B", str(ROOT / "tray.pyw"), "--background"])
+                if len(cmd) > 260:
+                    raise ValueError("startup path too long")
+                winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, cmd)
+            elif change is False:
+                winreg.DeleteValue(key, RUN_NAME)
+                return False
+            return bool(winreg.QueryValueEx(key, RUN_NAME)[0])
+    except FileNotFoundError:
+        if change:
+            raise
+        return False
+
+
+def read_options(db):
+    values = DEFAULTS.copy()
+    if db:
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "options" in tables:
+            row = db.execute("SELECT percent,warning,completion,days,widget,motion,automatic FROM options WHERE id=1").fetchone()
+            if row:
+                for key, value in zip(("percent","warning","completion","days","widget","motion","automatic"), row):
+                    values[key] = bool(value) if type(DEFAULTS[key]) is bool else value
+        if "policy" in tables:
+            row = db.execute("SELECT enabled FROM policy WHERE id=1").fetchone()
+            if row:
+                values["archive"] = bool(row[0])
+    values["startup"] = startup()
+    return values
+
+
+def load(data):
+    path = data / "archive.sqlite3"
+    if path.exists():
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+            return read_options(db)
+    return read_options(None)
+
+
+def revision(values):
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def save(data, values, previous, modern):
+    if (set(values) != set(DEFAULTS) or any(type(values[k]) is not type(v) for k, v in DEFAULTS.items())
+            or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
+        raise ValueError("invalid preferences")
+    data.mkdir(parents=True, exist_ok=True)
+    changed = False
+    with closing(sqlite3.connect(data / "archive.sqlite3", timeout=1)) as db:
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                old = read_options(db)
+                if revision(old) != previous:
+                    raise ValueError("settings changed")
+                if not modern and any(values[k] != old[k] for k in ("warning","completion","percent","days","archive")):
+                    raise ValueError("requires core 0.8")
+                db.execute("""CREATE TABLE IF NOT EXISTS options(id INTEGER PRIMARY KEY CHECK(id=1),
+                    percent INTEGER,warning INTEGER,completion INTEGER,days INTEGER,widget INTEGER,
+                    motion INTEGER,automatic INTEGER)""")
+                db.execute("""INSERT OR REPLACE INTO options VALUES
+                    (1,:percent,:warning,:completion,:days,:widget,:motion,:automatic)""", values)
+                if old["archive"] != values["archive"] or old["days"] != values["days"]:
+                    # Invalidate in-flight permits. Never archive on the day of a change.
+                    db.execute("""CREATE TABLE IF NOT EXISTS policy(id INTEGER PRIMARY KEY CHECK(id=1),
+                               enabled INTEGER,day TEXT,permit TEXT)""")
+                    db.execute("INSERT OR REPLACE INTO policy VALUES(1,?,?, '')",
+                               (int(values["archive"]), date.today().isoformat()))
+                if old["startup"] != values["startup"]:
+                    startup(values["startup"])
+                    changed = True
+        except Exception:
+            if changed:
+                startup(old["startup"])
+            raise
+
+
+def manage(home, dashboard, action, payload):
+    data = home / "plugins/data/context-notifier-context-notifier-local"
+    if action == "boot":
+        return {"options": load(data)}
+    core = runpy.run_path(str(dashboard))
+    modern = "preferences" in core.get("archive", {})
+    if action == "settings":
+        values = load(data)
+        result = core["request"](home, "settings", [])
+        return dict(result, options=values, optionsRevision=revision(values), supportsOptions=modern,
+                    core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
+    if action != "save":
+        raise ValueError("unknown operation")
+    old = load(data)
+    if revision(old) != payload["optionsRevision"]:
+        return {"error": "설정이 바뀌었습니다. 다시 열어 주세요."}
+    values = payload["options"]
+    save(data, values, payload["optionsRevision"], modern)
+    if payload.get("changeLimit"):
+        try:
+            result = core["request"](home, "save", [payload["revision"], payload["amount"], payload["window"]])
+            if not result.get("saved"):
+                raise ValueError("revision")
+        except Exception:
+            try:
+                save(data, old, revision(values), modern)
+            except Exception:
+                return {"error": "일부 설정이 저장됐습니다. 설정을 다시 열어 확인하세요."}
+            return {"error": "압축 기준을 저장할 수 없습니다. 설정을 다시 열어 주세요."}
+    return {"saved": True, "options": values}
+
+
+if __name__ == "__main__":
+    try:
+        home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")
+        result = manage(home, Path(sys.argv[1]), sys.argv[2], json.load(sys.stdin.buffer))
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, ImportError):
+        result = {"error": "설정 파일과 권한을 확인하고 다시 열어 주세요."}
+    print(json.dumps(result, ensure_ascii=True))

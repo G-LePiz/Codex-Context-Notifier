@@ -128,22 +128,100 @@
        <TextBlock Name="Updated" Style="{StaticResource Quiet}"/>
        <TextBlock Name="Compacted" Style="{StaticResource Quiet}" Margin="0,4,0,0"/>
       </StackPanel>
-      <Button Name="Settings" HorizontalAlignment="Right" Background="{DynamicResource Card}" Padding="12,9" IsEnabled="False">
-       <StackPanel Orientation="Horizontal"><TextBlock Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="압축 설정"/></StackPanel>
+      <Button Name="Settings" HorizontalAlignment="Right" Background="{DynamicResource Card}" Padding="12,9">
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Name="SettingsLabel" Text="설정"/></StackPanel>
       </Button>
      </Grid>
     </StackPanel>
     <StackPanel Name="Editor" Visibility="Collapsed">
-     <Border Style="{StaticResource PanelStyle}"><StackPanel>
-      <TextBlock FontWeight="Bold" FontSize="16" Text="자동 압축 기준"/>
-      <TextBlock Name="Range" Margin="0,9,0,12" Style="{StaticResource Quiet}"/>
-      <WrapPanel Name="Presets"/>
-      <TextBox Name="Amount" TextOptions.TextHintingMode="Fixed" Margin="0,10,0,12" Padding="10,8" FontSize="16" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" MaxLength="12" AutomationProperties.Name="압축 기준 토큰"/>
-      <TextBlock TextWrapping="Wrap" Text="모든 프로젝트의 기본값이 바뀝니다.&#xA;자동을 선택하면 지정한 값이 삭제됩니다.&#xA;값이 낮을수록 더 자주 압축될 수 있습니다." Foreground="{DynamicResource Muted}" LineHeight="21"/>
-     </StackPanel></Border>
+     <UniformGrid Columns="3">
+      <Button Name="GeneralTab" Content="일반" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+      <Button Name="PolicyTab" Content="알림 · 보관" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+      <Button Name="UpdateTab" Content="업데이트" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+     </UniformGrid>
+     <StackPanel Name="GeneralPage">
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="테마 · 즉시 적용"/>
+         <Button DockPanel.Dock="Right" Name="Appearance" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="작업표시줄 위젯"/>
+         <Button DockPanel.Dock="Right" Name="WidgetOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="애니메이션"/>
+         <Button DockPanel.Dock="Right" Name="MotionOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="Windows 로그인 시 실행"/>
+         <Button DockPanel.Dock="Right" Name="Login" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <Border Name="Limits" Margin="0,8,0,0" Style="{StaticResource PanelStyle}">
+       <StackPanel>
+        <TextBlock FontWeight="Bold" FontSize="16" Text="자동 압축 기준"/>
+        <TextBlock Name="Range" TextWrapping="Wrap" Margin="0,9,0,12" Style="{StaticResource Quiet}"/>
+        <WrapPanel Name="Presets"/>
+        <TextBox Name="Amount" TextOptions.TextHintingMode="Fixed" Margin="0,10,0,12" Padding="10,8" FontSize="16" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" MaxLength="12" AutomationProperties.Name="압축 기준 토큰"/>
+        <TextBlock TextWrapping="Wrap" Text="모든 프로젝트의 기본값이 바뀝니다.&#xA;자동을 선택하면 지정한 값이 삭제됩니다.&#xA;값이 낮을수록 더 자주 압축될 수 있습니다." Foreground="{DynamicResource Muted}" LineHeight="21"/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel Name="PolicyPage" Visibility="Collapsed">
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Name="Support" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
+        <StackPanel Name="Policies">
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="사전 알림"/>
+          <Button DockPanel.Dock="Right" Name="Warn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="압축 기준 대비 비율 · 50~99%"/>
+          <TextBox DockPanel.Dock="Right" Name="WarnAt" Width="58" MaxLength="3" Padding="8,5" Margin="2,4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="압축 기준 대비 비율 · 50~99%"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="압축 완료 알림"/>
+          <Button DockPanel.Dock="Right" Name="Done" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <Border Height="1" Background="{DynamicResource Line}" Margin="0,8"/>
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="채팅 자동 보관"/>
+          <Button DockPanel.Dock="Right" Name="Archive" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="미사용 기간 · 1~365일"/>
+          <TextBox DockPanel.Dock="Right" Name="Days" Width="58" MaxLength="3" Padding="8,5" Margin="2,4" Background="{DynamicResource Back}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" AutomationProperties.Name="미사용 기간 · 1~365일"/>
+         </DockPanel>
+         <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="보관 설정은 다음 날부터 적용됩니다.&#xA;고정된 채팅과 작업 중인 채팅은 제외합니다."/>
+        </StackPanel>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel Name="UpdatePage" Visibility="Collapsed">
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="하루 한 번 자동 확인"/>
+         <Button DockPanel.Dock="Right" Name="Automatic" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="GitHub에서 새 버전을 확인합니다.&#xA;설치 버튼을 누르면 업데이트가 시작됩니다."/>
+        <TextBlock Name="Versions" TextWrapping="Wrap" LineHeight="23" Margin="0,8" FontWeight="SemiBold"/>
+        <TextBlock Name="Result" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,6"/>
+        <Button Name="CheckNow" Content="지금 확인" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        <Button Name="InstallAll" Content="둘 다 업데이트" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        <Button Name="InstallCore" Content="본체 업데이트" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        <Button Name="InstallTray" Content="트레이 업데이트" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="설치 전 변경한 설정을 저장하세요.&#xA;설치 후 트레이가 자동으로 재시작됩니다.&#xA;본체 업데이트 후 훅 신뢰를 확인하세요."/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
       <Button Name="Cancel" Content="취소" Padding="14,9" Margin="0,0,8,0"/>
-      <Button Name="Save" Content="변경 검토" Padding="16,9" Foreground="{DynamicResource Accent}" Background="{DynamicResource Card}" FontWeight="Bold"/>
+      <Button Name="Save" Content="저장" Padding="16,9" Foreground="{DynamicResource Accent}" Background="{DynamicResource Card}" FontWeight="Bold"/>
      </StackPanel>
     </StackPanel>
     <TextBlock Name="Notice" TextWrapping="Wrap" Margin="2,10,2,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>

@@ -1,7 +1,7 @@
 // Run inside the desktop's normal tool client so live status and pins come
 // from the host that owns the chats. Only counts leave this function.
-async function archiveIdleChats(tools, check) {
-  const cutoff = Math.floor(Date.now() / 1000) - 30 * 86400;
+async function archiveIdleChats(tools, check, days = 30) {
+  const cutoff = Math.floor(Date.now() / 1000) - days * 86400;
   const safeId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   let archived = 0;
   async function call(name, args) {

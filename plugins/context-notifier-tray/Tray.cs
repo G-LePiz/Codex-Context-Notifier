@@ -25,7 +25,7 @@ namespace ContextNotifier {
     public long? used, window, limit, warning;
     public Usage usage;
  }
- public sealed class Reply {
+ public sealed partial class Reply {
     public double[][] points;
     public string[][] choices;
     public string revision, error, failure;
@@ -168,6 +168,7 @@ namespace ContextNotifier {
         Click("Theme",()=>SetTheme(theme=="system"?"light":theme=="light"?"dark":"system"));
         Click("SelectChat",TogglePicker);
         Click("Expand",Expand);
+        SetupSettings();
         Click("Settings",Edit);
         Click("Cancel",Cancel);
         Click("Save",Save);
@@ -183,6 +184,7 @@ namespace ContextNotifier {
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("트레이 종료",null,delegate {if(!modal)win.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);});
         icon.ContextMenuStrip=menu;
+        trayVersion=metadata["version"].ToString();
         StartMeter(metadata["version"].ToString());
         icon.Visible=true;
         WatchIcon();
@@ -202,7 +204,7 @@ namespace ContextNotifier {
     }
 
     bool closing;
-    bool Motion { get { return win.IsVisible && !closing && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast; } }
+    bool Motion { get { return options.motion && win.IsVisible && !closing && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast; } }
     static DoubleAnimation Tween(double from,double to,int ms) {
         return new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(ms)) {
             EasingFunction=new QuadraticEase { EasingMode=EasingMode.EaseOut },
@@ -285,7 +287,7 @@ namespace ContextNotifier {
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))!=0);
     }
     void SetTheme(string value) {
-        theme=value; ApplyTheme();
+        theme=value; ApplyTheme(); Appearance();
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(themeFile));
             File.WriteAllText(themeFile,theme);
@@ -486,10 +488,10 @@ namespace ContextNotifier {
             return new JavaScriptSerializer().Deserialize<Reply>(output.Result);
         }
     }
-    void Request(string args,Action<Reply> done) {
+    void Request(string args,Action<Reply> done,object input=null) {
         int version=++generation;
         updating=true;
-        Task.Run(()=>Ask(args)).ContinueWith(t=>{
+        Task.Run(()=>args.StartsWith("snapshot ")?Ask(args):Bridge(args,input)).ContinueWith(t=>{
             var cause=t.IsFaulted?t.Exception.GetBaseException():null;
             Reply result=cause==null?t.Result:new Reply {
                 error="조회 실패 · Python 및 Codex 설치를 확인하세요.",
@@ -565,22 +567,25 @@ namespace ContextNotifier {
         var last=Get<TextBlock>("Compacted");
         last.Text="최근 압축  "+Ago(d.compact);
         last.ToolTip=d.compact;
-        Get<Button>("Settings").IsEnabled=!delayed && d.window>=10000;
+
     }
     void Edit() {
-        if(current==null || updating)return;
+        if(updating){++generation;updating=false;}
+        Page("General");
+        long window=current==null || delayed?0:current.window??0;
+        Get<Border>("Limits").IsEnabled=window>=10000;
         SetPicker(false,false);
         Get<StackPanel>("Overview").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Editor").Visibility=Visibility.Visible;
         Get<Button>("Reload").IsEnabled=false;
         Get<Button>("Save").IsEnabled=false;
-        Get<TextBlock>("Range").Text="자동 또는 10,000 ~ "+Num(current.window)+" 사이의 정수";
+        Get<TextBlock>("Range").Text=window<10000?"사용량 측정 후 변경할 수 있습니다.":"자동 또는 10,000 ~ "+Num(window)+" 사이의 정수";
         var field=Get<TextBox>("Amount");
         field.Text="";
         var presets=Get<WrapPanel>("Presets").Children;
         presets.Clear();
         foreach(int amount in new[]{0,100000,150000,200000,300000,400000}) {
-            if(amount>current.window)continue;
+            if(amount>window)continue;
             string text=amount==0?"자동":amount.ToString();
             var b=new Button {Content=amount==0?"자동":(amount/10000)+"만", Margin=new Thickness(0,2,5,2)};
             WireHover(b);
@@ -593,6 +598,7 @@ namespace ContextNotifier {
             if(!Editing)return;
             if(r.error!=null){Notice(r.error);return;}
             setting=r;
+            LoadOptions(r);
             field.Text=r.value.HasValue?r.value.Value.ToString():"자동";
             Get<Button>("Save").IsEnabled=true;
         });
@@ -607,9 +613,12 @@ namespace ContextNotifier {
         if(setting==null || updating || modal)return;
         long count;
         string val=Get<TextBox>("Amount").Text.Trim();
-        if(val!="자동" && (!long.TryParse(val,NumberStyles.None,CultureInfo.InvariantCulture,out count)||count<10000||count>current.window)) {
+        bool change=val!=(setting.value.HasValue?setting.value.Value.ToString():"자동");
+        if(change && val!="자동" && (!long.TryParse(val,NumberStyles.None,CultureInfo.InvariantCulture,out count)||count<10000||count>current.window)) {
             Notice("범위 안의 숫자만 입력하거나 자동을 선택하세요.");return;
         }
+        if(!ValidateOptions())return;
+        if(change) {
         string before=setting.value.HasValue?Num(setting.value):"자동";
         modal=true;
         var confirm=MessageBox.Show(win,"사용자 기본값을 변경할까요?\n\n"+before+"   →   "+val+
@@ -617,24 +626,28 @@ namespace ContextNotifier {
            "압축 기준 변경", MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
         modal=false;
         if(confirm!=MessageBoxResult.Yes)return;
+        }
         modal=true;
         Get<Button>("Save").IsEnabled=false;
         Get<Button>("Cancel").IsEnabled=false;
-        Request("save "+setting.revision+" "+(val=="자동"?"auto":val)+" "+current.window,r=>{
+        var input=new {options=setting.options,optionsRevision=setting.optionsRevision,revision=setting.revision,
+                       amount=val=="자동"?"auto":val,changeLimit=change,window=current==null?0:current.window};
+        Request("save",r=>{
             modal=false;
             Get<Button>("Cancel").IsEnabled=true;
+            Get<Button>("Save").IsEnabled=true;
             if(!r.saved){Notice(r.error??"저장하지 못했습니다. 설정을 다시 열어 주세요.");return;}
-            modal=true;
-            MessageBox.Show(win,"저장했습니다. 새 채팅에서 확인하세요.","컨텍스트 알림");
-            modal=false;
+            options=r.options;
+            if(widget!=null){ LocateWidget(); if(options.automatic)Check(true); }
             Cancel();
-        });
+        },input);
     }
     public void Dispose() {
         disposed=true;
         if(Monitor.TryEnter(pipeLock)) {
             try { CloseReader(); } finally { Monitor.Exit(pipeLock); }
         }
+        checks.Stop();
         timer.Stop();
         hover.Stop();
         background.Stop();
@@ -649,16 +662,16 @@ namespace ContextNotifier {
     }
     [STAThread]
     public static void Main(string[] args) {
-        try { Run(args[0],args[1],args[2]); }
+        try { Run(args[0],args[1],args[2],args.Length>3 && args[3]=="--background"); }
         catch(Exception error) { MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류"); }
     }
-    public static void Run(string dir,string python,string dashboard) {
+    public static void Run(string dir,string python,string dashboard,bool hidden=false) {
         bool owner;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ContextNotifier.WPF.Open",out owner)) {
             if(!owner){signal.Set();return;}
             using(var tray=new Tray(dir,python,dashboard)) {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
-                try { tray.InitWidget(); tray.Show(); Dispatcher.Run(); }
+                try { tray.Boot(); if(!hidden)tray.Show(); Dispatcher.Run(); }
                 finally { waiter.Unregister(null); }
             }
         }

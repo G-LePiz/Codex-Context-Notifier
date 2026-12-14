@@ -74,7 +74,7 @@ def dashboard(home, data, selected=None):
         limit = None
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage,
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
-        limit=limit, warning=(limit * notify["WARNING_PERCENT"] + 99) // 100 if limit else None)
+        limit=limit, warning=(limit * archive["preferences"](data)["percent"] + 99) // 100 if limit else None)
 
 
 def read_setting(home):

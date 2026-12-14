@@ -116,7 +116,7 @@ namespace ContextNotifier {
         var failure=new Reply { error="test", failure="busy" };
         Present(ResolveReading(failure));
         if(!delayed || current!=saved || Get<TextBlock>("Health").Text!="조회 지연" ||
-           !IconTitle().Contains("조회 지연") || Get<Button>("Settings").IsEnabled)
+           !IconTitle().Contains("조회 지연") || !Get<Button>("Settings").IsEnabled)
             throw new Exception("Missing delayed status");
         if(failures!=1 || !Get<TextBlock>("Health").ToolTip.ToString().Contains("DB 사용 중"))
             throw new Exception("Missing error reason");
@@ -283,6 +283,26 @@ namespace ContextNotifier {
             Console.WriteLine("Selected "+t.current.sid+" "+t.current.used);
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            t.Press("PolicyTab"); t.Capture(export,"policies");
+            if(t.setting.supportsOptions) {
+                t.Get<TextBox>("Days").Text="0"; t.Press("Save");
+                if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Day validation");
+                t.Get<TextBox>("Days").Text="45";
+                t.Press("Warn");
+            }
+            t.Press("UpdateTab"); t.Capture(export,"updates");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.9.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
+            t.ShowVersions(); t.Pump();
+            if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
+                throw new Exception("Update buttons");
+            t.release=null;
+            t.Press("Automatic"); t.Press("GeneralTab"); t.Press("MotionOn"); t.Press("Save"); t.Pump();
+            if(t.Editing || t.options.automatic || t.options.motion)throw new Exception("Save failed "+t.Get<TextBlock>("Notice").Text);
+            t.Press("Settings"); t.Pump();
+            if(t.On("Automatic") || t.On("MotionOn") || (t.setting.supportsOptions &&
+               (t.On("Warn") || t.Get<TextBox>("Days").Text!="45")))throw new Exception("Persistence");
+            Console.WriteLine("Settings pages, validation, save and persistence passed");
             t.Get<TextBox>("Amount").Text="1"; t.Press("Save");
             if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Range guard");
             t.Press("Cancel"); t.Pump();

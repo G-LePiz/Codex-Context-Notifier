@@ -22,6 +22,23 @@ def readonly(path):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
 
 
+def preferences(data):
+    defaults = dict(percent=90, warning=True, completion=True, days=DAYS)
+    path = data / "archive.sqlite3"
+    if not path.is_file():
+        return defaults
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.08)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='options' AND type='table'").fetchone():
+                return defaults
+            row = db.execute("SELECT percent,warning,completion,days FROM options WHERE id=1").fetchone()
+            if row and all(type(x) is int for x in row) and 50 <= row[0] <= 99 and 1 <= row[3] <= 365:
+                return dict(percent=row[0], warning=bool(row[1]), completion=bool(row[2]), days=row[3])
+    except (sqlite3.Error, OSError):
+        pass
+    return defaults
+
+
 def latest_store(home, name):
     versions = [(int(p.stem.split("_")[-1]), p) for p in home.glob(name + "_*.sqlite")
                 if p.stem.split("_")[-1].isdigit()]
@@ -97,12 +114,22 @@ def next_action(db, command, today):
         return None, permit
 
 
+def archive_days(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='options' AND type='table'").fetchone():
+        return DAYS
+    row = db.execute("SELECT days FROM options WHERE id=1").fetchone()
+    if not row or type(row[0]) is not int or not 1 <= row[0] <= 365:
+        raise ValueError("Invalid archive period")
+    return row[0]
+
+
 def eligible_now(data, home, current, permit):
     with closing(readonly(data / "archive.sqlite3")) as db:
         row = db.execute(SETTINGS).fetchone()
         if row != (1, date.today().isoformat(), permit) or not permit:
             return {}
-    return groups(home, current, int(time.time()) - DAYS * 86400)
+        days = archive_days(db)
+    return groups(home, current, int(time.time()) - days * 86400)
 
 
 def archive_hook(event, data, home):
@@ -115,6 +142,9 @@ def archive_hook(event, data, home):
     data.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(data / "archive.sqlite3", timeout=2)) as db:
         note, permit = next_action(db, command, date.today().isoformat())
+        days = archive_days(db) if permit or note == INTRO else DAYS
+        if note == INTRO:
+            note = note.replace("30일", f"{days}일")
     if note:
         if command in (ON, OFF):
             return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
@@ -131,7 +161,7 @@ def archive_hook(event, data, home):
     else:
         check = shlex.join(args)
     script = Path(__file__).with_name("archive-desktop.js").read_text(encoding="utf-8")
-    script += "\ntext(await archiveIdleChats(tools, " + json.dumps(check) + "));"
+    script += "\ntext(await archiveIdleChats(tools, " + json.dumps(check) + ", " + str(days) + "));"
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
             "컨텍스트 알림의 하루 한 번 자동 보관 점검입니다. 일반 도구 권한을 사용해 다음 JavaScript를 "
             "functions.exec에서 실행하세요. 별도 검색이나 다른 방법으로 대체하지 마세요. 도구가 없거나 incomplete이면 "

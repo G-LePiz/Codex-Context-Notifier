@@ -106,6 +106,7 @@ namespace ContextNotifier {
         if(!icon.Visible)icon.Visible=true;
     }
     void LocateWidget() {
+        if(!options.widget){slot=Draw.Rectangle.Empty; Fallback(); return;}
         var bar=FindWindow("Shell_TrayWnd",null);
         var area=Area(bar);
         if(area.IsEmpty){ slot=Draw.Rectangle.Empty; Fallback(); return; }

@@ -59,7 +59,7 @@ def run(checks=None, export=None):
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationClient", "UIAutomationTypes"):
             args.append("/reference:" + str(framework / "WPF" / (name + ".dll")))
         args.append(str(info))
-        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs")])
+        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs"), str(ROOT / "Settings.cs")])
         if checks:
             args.extend(["/main:ContextNotifier.Tests", str(checks)])
         build = subprocess.run(args, cwd=ROOT, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -86,6 +86,8 @@ def run(checks=None, export=None):
         command = [str(target), str(ROOT), str(runtime), str(dashboard)]
         if checks:
             command.append(str(export or ""))
+        elif "--background" in sys.argv:
+            command.append("--background")
         subprocess.run(command, cwd=folder or temp, check=True)
 
 

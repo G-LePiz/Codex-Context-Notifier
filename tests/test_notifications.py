@@ -48,6 +48,27 @@ class HookTests(unittest.TestCase):
     def fire(self, name, **extra):
         return self.output(name, **extra).get("systemMessage")
 
+    def test_custom_alerts(self):
+        import runpy
+        m = runpy.run_path(str(PLUGIN.parent/"context-notifier-tray/manager.py"))
+        data = self.root/"data"
+        old = m["load"](data)
+        values = dict(old, percent=80, completion=False, days=45)
+        m["save"](data,values,m["revision"](old),True)
+        self.sample(320000)
+        first = self.output("UserPromptSubmit",prompt="토큰 현황")
+        self.assertIn("320,000",first["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("가까워졌습니다",first["systemMessage"])
+        self.assertIsNone(self.fire("Stop"))
+        self.assertIsNone(self.fire("PostCompact"))
+        self.sample(250000)
+        self.assertIsNone(self.fire("Stop"))
+        self.sample(330000)
+        self.assertIn("가까워졌습니다",self.fire("Stop"))
+        m["save"](data,dict(values,warning=False),m["revision"](values),True)
+        self.assertIsNone(self.fire("PreCompact",session_id="second"))
+        self.assertIn("hookSpecificOutput",self.output("UserPromptSubmit",prompt="토큰 현황",session_id="second"))
+
     def test_status_and_warning_share_boundary(self):
         self.config.write_text("model_auto_compact_token_limit = 400001")
         self.sample(360000)
@@ -245,7 +266,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.7.3", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.8.0", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

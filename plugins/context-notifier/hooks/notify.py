@@ -12,7 +12,6 @@ from pathlib import Path
 
 
 LOOKBACK_BYTES = 512 * 1024
-WARNING_PERCENT = 90
 # Existing databases store 0 immediately after compaction and 1 after a warning.
 WAIT_FOR_LOW = 0
 WARNED = 1
@@ -215,16 +214,21 @@ def handle(event, data_dir, home, delivery=None):
     data_dir.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
     queue = data_dir / "recovery.sqlite3"
     command = str(event.get("prompt", "")).strip() if name == "UserPromptSubmit" else ""
+    policy = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))
+    prefs = policy["preferences"](data_dir)
+    if delivery is not None:
+        delivery["policy"] = policy
+        delivery["completion"] = prefs["completion"]
     alerts = runpy.run_path(str(Path(__file__).with_name("alerts.py")))
     main = data_dir / "notifications.sqlite3"
     if name == "PostCompact":
         try:
-            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
+            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"), prefs["completion"])
         except (OSError, sqlite3.Error) as exc:
             issue(delivery, "recovery", exc)
             # If the recovery store itself is unavailable, keep the main store usable.
             queue = main
-            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"))
+            fresh = alerts["enqueue"](queue, session, path, event.get("trigger"), prefs["completion"])
         if delivery is not None:
             delivery["fresh"] = fresh
     db = sqlite3.connect(main, timeout=1)
@@ -251,7 +255,7 @@ def handle(event, data_dir, home, delivery=None):
         def evaluate(state, offset):
             nonlocal measured
             query = wants_status(event)
-            if state == WARNED and not query and command != "컨텍스트 진단":
+            if (state == WARNED or not prefs["warning"]) and not query and command != "컨텍스트 진단":
                 return {}, None
             output = {}
             message = STARTING
@@ -274,13 +278,13 @@ def handle(event, data_dir, home, delivery=None):
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     issue(delivery, "settings", exc)
                     limit = None
-                threshold = (limit * WARNING_PERCENT + 99) // 100 if limit else None
+                threshold = (limit * prefs["percent"] + 99) // 100 if limit else None
                 if detailed:
                     last = db.execute("SELECT stamp FROM last_compact WHERE session = ?", (session,)).fetchone()
                     output = detail_reply(sample, threshold, limit, last[0] if last else None)
                 elif query:
                     output = status_reply(used, threshold, limit)
-                if state == WARNED or used is None or threshold is None:
+                if not prefs["warning"] or state == WARNED or used is None or threshold is None:
                     return output, None
                 if used < threshold:
                     if state == WAIT_FOR_LOW:
@@ -292,6 +296,8 @@ def handle(event, data_dir, home, delivery=None):
                 ):
                     return output, None
                 message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
+            if not prefs["warning"]:
+                return output, None
             output["systemMessage"] = message
             return output, WARNED
 
@@ -305,7 +311,7 @@ def handle(event, data_dir, home, delivery=None):
             if name == "PostCompact":
                 if not fresh:
                     return {}
-                output, change = {"systemMessage": COMPLETED}, None
+                output, change = ({"systemMessage": COMPLETED} if prefs["completion"] else {}), None
             else:
                 output, change = evaluate(state, offset)
             if command in alerts["REPORTS"]:
@@ -386,7 +392,7 @@ if __name__ == "__main__":
         # The completion event itself is sufficient evidence, even if storage is unavailable.
         output = None
         if name == "PostCompact":
-            if delivery.get("fresh", True):
+            if delivery.get("fresh", True) and delivery.get("completion", True):
                 note = (" 다음 훅에서 복구를 시도합니다." if "fresh" in delivery else "")
                 output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다." + note}
         elif command in ("알림 내역", "컨텍스트 진단"):
@@ -396,7 +402,7 @@ if __name__ == "__main__":
     output = output or {}
     if event.get("hook_event_name") == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
         try:
-            archive = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))["archive_hook"]
+            archive = (delivery.get("policy") or runpy.run_path(str(Path(__file__).with_name("archive_policy.py"))))["archive_hook"]
             extra = archive(event, data,
                             Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, ImportError,

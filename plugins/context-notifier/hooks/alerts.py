@@ -45,11 +45,13 @@ def completion(path, trigger):
         return "missing/" + str(trigger == "auto"), -int(epoch * 1000000), stamp
 
 
-def enqueue(store, sid, path, trigger):
+def enqueue(store, sid, path, trigger, enabled=True):
     # Commit the recovery record first. An independent lock on notifications.sqlite3
     # must not erase the compaction boundary or produce duplicate messages.
     key, offset, stamp = completion(path, trigger)
     kind = {"auto": "auto", "manual": "manual"}.get(trigger, "complete")
+    if not enabled:
+        kind = "muted"
     with closing(sqlite3.connect(store, timeout=.5)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS completions
@@ -93,7 +95,8 @@ def recover(db, store, sid, wait_state):
                     continue
                 db.execute("INSERT OR REPLACE INTO cycles VALUES(?,?,?)", (sid, wait_state, offset))
                 db.execute("INSERT OR REPLACE INTO last_compact VALUES(?,?)", (sid, stamp))
-                record(db, sid, kind, stamp)
+                if kind != "muted":
+                    record(db, sid, kind, stamp)
                 last = (stamp,)
         with queue:
             queue.execute("UPDATE completions SET pending=0 WHERE session=? AND pending=1 AND rowid<=?",
