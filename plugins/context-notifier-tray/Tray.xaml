@@ -168,10 +168,11 @@
      </Grid>
     </StackPanel>
     <StackPanel Name="Editor" Visibility="Collapsed">
-     <UniformGrid Columns="3">
-      <Button Name="GeneralTab" Content="일반" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
-      <Button Name="PolicyTab" Content="알림 · 보관" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
-      <Button Name="UpdateTab" Content="업데이트" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+     <UniformGrid Columns="4">
+      <Button Name="GeneralTab" Content="일반" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
+      <Button Name="PolicyTab" Content="알림 · 보관" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
+      <Button Name="ChatsTab" Content="채팅" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
+      <Button Name="UpdateTab" Content="업데이트" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
      </UniformGrid>
      <StackPanel Name="GeneralPage">
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
@@ -272,6 +273,30 @@
          </DockPanel>
          <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="보관 설정은 다음 날부터 적용됩니다.&#xA;고정된 채팅과 작업 중인 채팅은 제외합니다."/>
         </StackPanel>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel Name="ChatsPage" Visibility="Collapsed">
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Text="선택한 채팅" Style="{StaticResource Quiet}"/>
+        <TextBlock Name="ChatTarget" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="0,5,0,8"/>
+        <Button Name="Protect" Background="{DynamicResource Card}" Padding="6,7" Margin="0,0,0,10"/>
+        <UniformGrid Columns="3">
+         <Button Name="Plan" Content="보관 후보" Padding="0,7"/>
+         <Button Name="Blocked" Content="제외 목록" Padding="0,7"/>
+         <Button Name="Notes" Content="인수인계" Padding="0,7"/>
+        </UniformGrid>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,9"/>
+        <TextBlock Name="ListInfo" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,4,0,8"/>
+        <StackPanel Name="ChatRows"/>
+        <Grid Margin="0,10,0,4">
+         <Button Name="PrevPage" Content="이전" HorizontalAlignment="Left" Padding="10,6"/>
+         <TextBlock Name="PageNumber" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <Button Name="NextPage" Content="다음" HorizontalAlignment="Right" Padding="10,6"/>
+        </Grid>
+        <TextBlock Name="ChatHelp" TextWrapping="Wrap" Style="{StaticResource Quiet}" LineHeight="19"/>
+        <Button Name="RefreshChats" Content="새로고침" Padding="0,8" Margin="0,10,0,0" Background="{DynamicResource Card}"/>
        </StackPanel>
       </Border>
      </StackPanel>

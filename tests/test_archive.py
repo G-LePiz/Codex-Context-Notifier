@@ -52,6 +52,52 @@ class ArchiveTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "archive.sqlite3")) as db, db:
             db.execute("UPDATE policy SET day=?", ((date.today() - timedelta(days=1)).isoformat(),))
 
+    def test_exclusion_protects_parent_and_invalidates_permit(self):
+        parent=self.chat()
+        child=self.chat(parent=parent)
+        self.fire("안녕")
+        self.yesterday()
+        self.fire("다음 날")
+        def permit():
+            with closing(sqlite3.connect(self.data/"archive.sqlite3")) as db:
+                return db.execute("SELECT permit FROM policy").fetchone()[0]
+        issued=permit()
+        self.assertIn(parent,policy["eligible_now"](self.data,self.home,self.session,issued))
+        policy["exclude"](self.data,child,True)
+        self.assertFalse(policy["eligible_now"](self.data,self.home,self.session,issued))
+        self.yesterday()
+        self.assertEqual(self.fire("다음 날"),{})
+        previous=permit()
+        self.assertFalse(policy["eligible_now"](self.data,self.home,self.session,previous))
+        policy["exclude"](self.data,child,False)
+        self.assertFalse(policy["eligible_now"](self.data,self.home,self.session,previous))
+
+    def test_preview_and_commands_are_not_archive(self):
+        self.chat(chat_id=self.session)
+        other=self.chat()
+        pinned=self.chat(pinned=1)
+        foreign=self.chat()
+        with closing(sqlite3.connect(self.home/"state_5.sqlite")) as db,db:
+            for key in ("creator_account_id","creator_user_id","title","name"):
+                db.execute("ALTER TABLE threads ADD COLUMN "+key)
+            db.execute("UPDATE threads SET creator_account_id=1, creator_user_id=1")
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(foreign,))
+            db.execute("UPDATE threads SET title='selected' WHERE id=?",(self.session,))
+        def ask(text):
+            result=self.fire(text)["hookSpecificOutput"]["additionalContext"]
+            self.assertNotIn("archiveIdleChats",result)
+            return result
+        self.assertIn("후보 1건",ask("자동 보관 예정"))
+        self.assertIn("제외했습니다",ask("자동 보관 제외"))
+        self.assertIn("selected",ask("자동 보관 제외 목록"))
+        self.assertIn("해제했습니다",ask("자동 보관 제외 해제"))
+        self.assertIn("제외 목록 0건",ask("자동 보관 제외 목록"))
+        view=policy["preview"](self.data,self.home,self.session)
+        self.assertEqual([item["id"] for item in view["planned"]],[other])
+        with closing(sqlite3.connect(self.data/"archive.sqlite3")) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='policy'").fetchone())
+        self.assertIn("오늘은 보관하지",self.fire("일반 채팅")["systemMessage"])
+
     def test_commands_and_daily_dispatch(self):
         self.chat()
         self.assertIn("오늘은 보관하지", self.fire("안녕")["systemMessage"])

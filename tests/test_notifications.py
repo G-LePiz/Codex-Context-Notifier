@@ -48,6 +48,30 @@ class HookTests(unittest.TestCase):
     def fire(self, name, **extra):
         return self.output(name, **extra).get("systemMessage")
 
+    def test_handoff_request_stop_and_history(self):
+        import re
+        def ask(prompt,**extra):
+            return self.output("UserPromptSubmit",prompt=prompt,**extra)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("없다고",ask("인수인계 내역"))
+        note=ask("작업 인수인계",turn_id="test")
+        tag=re.search(r"\[인수인계 끝 [0-9a-f]+\]",note).group()
+        answer="## 작업 인수인계\n목적 · 새 화면 검증\n다음 · 테스트\n"+tag
+        self.assertIsNone(self.fire("Stop",turn_id="other",last_assistant_message=answer))
+        self.assertIn("저장했습니다",self.fire("Stop",turn_id="test",last_assistant_message=answer))
+        self.assertIsNone(self.fire("Stop",turn_id="test",last_assistant_message=answer))
+        self.assertIn("새 화면 검증",ask("인수인계 내역 1"))
+        self.assertNotIn("새 화면 검증",ask("인수인계 내역",session_id="other"))
+        self.assertIn("없다고",ask("인수인계 내역 2"))
+        ask("작업 인수인계")
+        self.assertIn("저장되지",self.fire("Stop",last_assistant_message="일반 답변"))
+        self.assertNotIn("일반 답변",ask("인수인계 내역"))
+        self.assertIn("못했습니다",ask("인수인계 저장\npassword=example"))
+        for i in range(6):
+            self.assertIn("저장했습니다",ask("인수인계 저장\n요약-"+str(i)))
+        self.assertIn("요약-1",ask("인수인계 내역 5"))
+        self.assertNotIn("요약-0",ask("인수인계 내역"))
+        self.assertNotIn("example",ask("인수인계 내역"))
+
     def profile(self, scope=0, sid="main", **fields):
         import runpy
         policy=runpy.run_path(str(PLUGIN/"hooks/archive_policy.py"))
@@ -339,7 +363,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.10.0", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.10.1", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

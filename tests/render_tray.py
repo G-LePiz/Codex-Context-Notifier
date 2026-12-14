@@ -52,6 +52,20 @@ def render(home):
                          (sid, 1, 1, 0, title, title, str(path), str(home), "test"))
             db.execute("INSERT INTO tray_recent VALUES (?)", (sid,))
             db.execute("INSERT INTO last_compact VALUES (?,?)", (sid, (now-timedelta(hours=3)).isoformat()))
+        for field in ("created_at","updated_at","recency_at","is_pinned","attached_thread_parent_id"):
+            meta.execute("ALTER TABLE threads ADD COLUMN "+field)
+        meta.execute("UPDATE threads SET created_at=?,updated_at=?,recency_at=?,is_pinned=0",
+                     (int(now.timestamp()),)*3)
+        meta.execute("CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id)")
+        for i,title in enumerate(["재고 조회 조건 검토","월간 통계 화면 개선","기존 API 호환성 점검","고정 채팅","계정 외부"]):
+            stamp=int(now.timestamp())-(38+i*7)*86400
+            meta.execute("""INSERT INTO threads(id,creator_account_id,creator_user_id,archived,title,
+                created_at,updated_at,recency_at,is_pinned) VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("00000000-0000-4000-8000-000000ba001"+str(i),2 if i==4 else 1,1,0,title,stamp,stamp,stamp,int(i==3)))
+        with closing(sqlite3.connect(data/"handoff.sqlite3")) as notes, notes:
+            notes.execute("CREATE TABLE notes(session TEXT,stamp TEXT,body TEXT)")
+            notes.execute("INSERT INTO notes VALUES(?,?,?)",("00000000-0000-4000-8000-000000b42e10",
+                now.isoformat(timespec="seconds"),"목적 · 로그인 화면 개선\n완료 · 입력값 검증과 오류 문구 정리\n다음 작업 · 모바일 화면에서 동작 확인"))
         meta.commit()
         db.commit()
     os.environ["CODEX_HOME"] = str(home)

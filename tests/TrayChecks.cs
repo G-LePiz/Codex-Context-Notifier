@@ -321,6 +321,27 @@ namespace ContextNotifier {
             Console.WriteLine("Selected "+t.current.sid+" "+t.current.used);
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
+                t.Press("ChatsTab"); t.Pump();
+                if(t.chatList==null || t.chatList.planned.Length!=3 || t.chatList.blocked.Length!=0)
+                    throw new Exception("Preview failed: "+t.Get<TextBlock>("ListInfo").Text);
+                t.Capture(export,"archive");
+                var firstRow=(DockPanel)t.Get<StackPanel>("ChatRows").Children[0];
+                ((Button)firstRow.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
+                if(t.chatList.planned.Length!=2 || t.chatList.blocked.Length!=1)throw new Exception("Exclude");
+                t.Press("Blocked"); t.Pump();
+                t.Press("Protect"); t.Pump();
+                if(t.chatList.blocked.Length!=2 || !t.chatList.selectedChat.excluded)throw new Exception("Protect");
+                t.Capture(export,"excluded");
+                t.Press("Protect");t.Pump();
+                var blockedRow=(DockPanel)t.Get<StackPanel>("ChatRows").Children[0];
+                ((Button)blockedRow.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
+                if(t.chatList.blocked.Length!=0 || t.chatList.planned.Length!=3)throw new Exception("Restore candidate");
+                t.Press("Notes"); t.Pump();
+                if(t.chatList.notes.Length!=1 || !t.chatList.notes[0].body.Contains("모바일"))throw new Exception("Notes");
+                t.Capture(export,"handoff");
+                Console.WriteLine("Preview, exclusions, restore and handoff passed");
+            }
             t.Press("PolicyTab"); t.Capture(export,"policies");
             if(t.setting.profiles!=null) {
                 if(t.setting.profiles.Length!=3 || t.On("Smart") || t.On("Multi"))throw new Exception("Default rules");
@@ -339,7 +360,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.11.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.11.1"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

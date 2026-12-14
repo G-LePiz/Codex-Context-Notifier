@@ -143,11 +143,36 @@ def save(data, values, previous, modern, update=None):
             raise
 
 
+def chats(core,home,data,dashboard,payload):
+    policy=core.get("archive",{})
+    if "preview" not in policy:
+        return {"error":"채팅 관리는 본체 0.10.1 이상에서 사용할 수 있습니다."}
+    sid=payload.get("sid")
+    if not sid or (core["request"](home,"snapshot",[sid]).get("current") or {}).get("sid")!=sid:
+        return {"error":"확인할 채팅을 다시 선택하세요."}
+    if payload.get("notes"):
+        history=runpy.run_path(str(dashboard.parent/"hooks/handoff.py"))["history"]
+        return dict(notes=history(data,sid))
+    result=policy["preview"](data,home,sid)
+    target=payload.get("target")
+    if target:
+        enabled=payload["exclude"]
+        allowed=[result["selectedChat"]]+result["planned"]+result["blocked"]
+        if not any(v["id"]==target and v["excluded"] is not enabled for v in allowed):
+            return {"error":"목록이 바뀌었습니다. 새로고침 후 다시 확인하세요."}
+        data.mkdir(parents=True,exist_ok=True)
+        policy["exclude"](data,target,enabled)
+        result=policy["preview"](data,home,sid)
+    return result
+
+
 def manage(home, dashboard, action, payload):
     data = home / "plugins/data/context-notifier-context-notifier-local"
     if action == "boot":
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
+    if action=="chats":
+        return chats(core,home,data,dashboard,payload)
     modern = "preferences" in core.get("archive", {})
     if action == "settings":
         values = load(data)

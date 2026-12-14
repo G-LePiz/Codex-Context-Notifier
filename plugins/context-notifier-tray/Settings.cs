@@ -93,13 +93,14 @@ namespace ContextNotifier {
     }
     void Page(string name) {
         Notice("");
-        foreach(var page in new[]{"General","Policy","Update"}) {
+        foreach(var page in new[]{"General","Policy","Chats","Update"}) {
             Get<StackPanel>(page+"Page").Visibility=name==page?Visibility.Visible:Visibility.Collapsed;
             Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,name==page?"Accent":"Muted");
         }
         ShowVersions();
     }
     void SetupSettings() {
+        InitChats();
         InitRules();
         Click("GeneralTab",()=>Page("General"));
         Click("PolicyTab",()=>Page("Policy"));

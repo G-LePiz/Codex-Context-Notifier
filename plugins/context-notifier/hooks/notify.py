@@ -480,7 +480,24 @@ if __name__ == "__main__":
         elif wants_status(event):
             output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}
-    if event.get("hook_event_name") == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
+    command = command.replace("\r\n","\n")
+    handoff_command = (command in ("작업 인수인계","인수인계 내역","인수인계 저장") or
+                       command.startswith(("인수인계 내역 ","인수인계 저장\n")))
+    if handoff_command or (name=="Stop" and (data/"handoff.sqlite3").is_file()):
+        try:
+            notes = runpy.run_path(str(Path(__file__).with_name("handoff.py")))
+            if name=="Stop":
+                message = notes["finish"](event,data)
+                if message:
+                    output["systemMessage"] = (output.get("systemMessage","")+"\n"+message).strip()
+            elif command=="인수인계 저장" or (command.startswith("인수인계 내역 ") and
+                                          command not in [f"인수인계 내역 {i}" for i in range(1,6)]):
+                output.update(notes["reply"]("인수인계 저장은 다음 줄에 요약을, 내역은 1~5번을 입력하세요."))
+            else:
+                output.update(notes["submit"](event,data,command))
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,AttributeError,ImportError,SyntaxError):
+            output["systemMessage"] = (output.get("systemMessage","")+"\n인수인계 저장소를 확인할 수 없습니다.").strip()
+    elif name == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
         try:
             archive = (delivery.get("policy") or runpy.run_path(str(Path(__file__).with_name("archive_policy.py"))))["archive_hook"]
             extra = archive(event, data,
