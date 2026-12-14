@@ -40,7 +40,8 @@ namespace ContextNotifier {
     readonly string dir, python, themeFile, dashboard;
     readonly bool modern;
     string selected, theme = "system";
-    bool light, modal, updating, disposed;
+    bool light, modal, updating;
+    volatile bool disposed;
     int generation;
     Forms.Screen anchor;
 
@@ -380,10 +381,46 @@ namespace ContextNotifier {
         n.Visibility=string.IsNullOrEmpty(message)?Visibility.Collapsed:Visibility.Visible;
     }
 
+    // Keep a single read-only child for periodic snapshots, never a DB connection.
+    readonly object pipeLock=new object();
+    Process reader;
+    void CloseReader() {
+        if(reader==null)return;
+        try {
+            reader.StandardInput.Close();
+            if(!reader.WaitForExit(400))reader.Kill();
+        } catch(InvalidOperationException) {}
+          catch(System.ComponentModel.Win32Exception) {}
+        finally { reader.Dispose(); reader=null; }
+    }
+    Reply Snapshot(string sid) {
+        lock(pipeLock) {
+            if(disposed)throw new ObjectDisposedException("Tray");
+            try {
+                if(reader==null || reader.HasExited) {
+                    CloseReader();
+                    string script=Path.Combine(dir,"snapshot.py");
+                    reader=Process.Start(new ProcessStartInfo(python,"-I -B \""+script+"\" \""+dashboard+"\"") {
+                        UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
+                        RedirectStandardOutput=true, WorkingDirectory=Path.GetTempPath()
+                    });
+                }
+                reader.StandardInput.WriteLine(sid);
+                reader.StandardInput.Flush();
+                var line=reader.StandardOutput.ReadLineAsync();
+                if(!line.Wait(8000))throw new TimeoutException();
+                if(line.Result==null)throw new EndOfStreamException();
+                return new JavaScriptSerializer().Deserialize<Reply>(line.Result);
+            } catch { CloseReader(); throw; }
+            finally { if(disposed)CloseReader(); }
+        }
+    }
     Reply Ask(string args,bool history=false) {
+        if(!history && args.StartsWith("snapshot ",StringComparison.Ordinal))
+            return Snapshot(args.Substring(9));
         string script=history?"\""+Path.Combine(dir,"history.py")+"\" ":"";
         var start=new ProcessStartInfo(python,"-I -B "+script+"\""+dashboard+"\" "+args) {
-            UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=dir
+            UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=Path.GetTempPath()
         };
         using(var p=Process.Start(start)) {
             var output=p.StandardOutput.ReadToEndAsync();
@@ -527,6 +564,9 @@ namespace ContextNotifier {
     }
     public void Dispose() {
         disposed=true;
+        if(Monitor.TryEnter(pipeLock)) {
+            try { CloseReader(); } finally { Monitor.Exit(pipeLock); }
+        }
         timer.Stop();
         hover.Stop();
         background.Stop();

@@ -47,12 +47,18 @@ def run(checks=None, export=None):
         folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ContextNotifier-", dir=folder) as temp:
         target = Path(temp) / "ContextNotifier.exe"
+        info = Path(temp) / "Version.cs"
+        version = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8-sig"))["version"]
+        numbers = [int(part) for part in version.split(".")]
+        info.write_text('[assembly: System.Reflection.AssemblyFileVersion("' +
+                        ".".join(map(str, numbers)) + '.0")]', encoding="utf-8")
         args = [str(framework / "csc.exe"), "/nologo", "/codepage:65001", "/optimize+",
                 "/win32manifest:" + str(ROOT / "Tray.manifest"),
                 "/target:exe" if checks else "/target:winexe", "/out:" + str(target),
                 "/reference:System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll"]
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationClient", "UIAutomationTypes"):
             args.append("/reference:" + str(framework / "WPF" / (name + ".dll")))
+        args.append(str(info))
         args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs")])
         if checks:
             args.extend(["/main:ContextNotifier.Tests", str(checks)])
@@ -80,7 +86,7 @@ def run(checks=None, export=None):
         command = [str(target), str(ROOT), str(runtime), str(dashboard)]
         if checks:
             command.append(str(export or ""))
-        subprocess.run(command, cwd=ROOT, check=True)
+        subprocess.run(command, cwd=folder or temp, check=True)
 
 
 if __name__ == "__main__":

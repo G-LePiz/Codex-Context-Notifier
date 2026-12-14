@@ -15,6 +15,14 @@ async function archiveIdleChats(tools, check) {
       ["idle", "notLoaded"].includes(status) && !t.activeFlags?.length && !t.status?.activeFlags?.length &&
       Number.isSafeInteger(t.updatedAt) && t.updatedAt > 0 && t.updatedAt <= cutoff;
   }
+  async function allIdle(group) {
+    for (const member of group) {
+      if (!safeId.test(member)) throw Error("Invalid chat id");
+      const {thread} = await call("read_thread", {threadId:member, hostId:"local", includeTurns:false});
+      if (thread?.id !== member || !idle(thread)) return false;
+    }
+    return true;
+  }
   async function members(id) {
     const result = await tools.exec_command({cmd: check + " " + id, max_output_tokens: 4096});
     if (result.exit_code !== 0) throw Error("Local eligibility check failed");
@@ -50,17 +58,13 @@ async function archiveIdleChats(tools, check) {
     for (const id of candidates) {
       const group = await members(id);
       if (!group?.includes(id)) continue;
-      let eligible = true;
-      for (const member of group) {
-        if (!safeId.test(member)) throw Error("Invalid chat id");
-        const {thread} = await call("read_thread", {threadId:member, hostId:"local", includeTurns:false});
-        if (thread?.id !== member || !idle(thread)) { eligible = false; break; }
-      }
-      if (!eligible) continue;
+      if (!await allIdle(group)) continue;
       const recent = await call("list_threads", {mode:"recent", limit:1});
       if (!Array.isArray(recent.pinnedThreads) || recent.unavailableHosts?.length ||
           recent.unavailableSources?.length) throw Error("Incomplete desktop status");
       if (recent.pinnedThreads.some(t => group.includes(t.id))) continue;
+      // Recheck for work started while resolving desktop pins.
+      if (!await allIdle(group)) continue;
       const fresh = await members(id);
       if (JSON.stringify(group) !== JSON.stringify(fresh)) continue;
       const result = await tools.mcp__codex_app__set_thread_archived({source:"codex",

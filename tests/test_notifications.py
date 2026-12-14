@@ -1,7 +1,9 @@
 import concurrent.futures
 import json
 import os
+import sqlite3
 import subprocess
+from unittest.mock import patch
 import sys
 import tempfile
 import unittest
@@ -15,6 +17,9 @@ PLUGIN = ROOT / "plugins" / "context-notifier"
 
 class HookTests(unittest.TestCase):
     def setUp(self):
+        diagnostics = patch.dict(os.environ, CONTEXT_NOTIFIER_DIAGNOSTICS="0")
+        diagnostics.start()
+        self.addCleanup(diagnostics.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -187,6 +192,29 @@ class HookTests(unittest.TestCase):
         self.sample(495000)
         self.assertIsNone(self.fire("Stop"))
         self.assertIsNone(self.fire("PreCompact"))
+
+    def test_writer_contention_and_private_diagnostics(self):
+        self.sample(100)
+        self.fire("Stop")
+        stats = self.root / "data/timings.sqlite3"
+        self.assertFalse(stats.exists())
+        db = sqlite3.connect(self.root / "data/notifications.sqlite3")
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            with patch.dict(os.environ, CONTEXT_NOTIFIER_DIAGNOSTICS="1"):
+                # No state transition means no writer lock is required.
+                self.assertIsNone(self.fire("PreToolUse"))
+                self.assertIn("저장하지 못했습니다", self.fire("PostCompact"))
+        finally:
+            db.close()
+        diag = sqlite3.connect(stats)
+        try:
+            rows = dict(diag.execute("SELECT hook, result FROM stats"))
+            self.assertEqual(rows, {"PreToolUse": "ok", "PostCompact": "SQLITE_BUSY"})
+            self.assertNotIn("main", " ".join(diag.iterdump()))
+        finally:
+            diag.close()
+        self.assertNotIn("저장하지 못했습니다", self.fire("PostCompact"))
 
     def test_hook_registration(self):
         market = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))

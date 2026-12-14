@@ -74,10 +74,14 @@ namespace ContextNotifier {
         placement.Start();
         LocateWidget();
     }
+    string widgetKey;
     void PaintWidget() {
         if(widget==null)return;
         widgetDay=Convert.ToInt32(Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme",0))!=0;
+        string key=widgetDay+"/"+IconTitle()+"/"+Level(reading)+"/"+Rate(reading);
+        if(widgetKey==key)return;
+        widgetKey=key;
         var r=widget.Resources;
         r["TextColor"]=ColorOf(widgetDay?"#101521":"#FFFFFF");
         r["Rail"]=ColorOf(widgetDay?"#39000000":"#49FFFFFF");
@@ -122,7 +126,7 @@ namespace ContextNotifier {
         }
         if(checkingSpace || icon.ContextMenuStrip.Visible)return;
         if(candidate==slot && taskbar==bar && placementTicks-- > 0)return;
-        slot=candidate; taskbar=bar; placementTicks=5;
+        slot=candidate; taskbar=bar; placementTicks=9;
         checkingSpace=true;
         Task.Run(()=>SpaceAvailable(bar,candidate)).ContinueWith(t=>{
             bool free=t.Status==TaskStatus.RanToCompletion && t.Result;

@@ -5,6 +5,7 @@ import os
 import runpy
 import sqlite3
 import sys
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -210,31 +211,17 @@ def handle(event, data_dir, home):
     db = sqlite3.connect(data_dir / "notifications.sqlite3", timeout=2)
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cycles (session TEXT PRIMARY KEY, warned INTEGER, offset INTEGER)")
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT warned, offset FROM cycles WHERE session = ?", (session,)).fetchone()
-            state, offset = row or (None, 0)
-            if os.name == "nt" and name in {"UserPromptSubmit", "Stop", "PostCompact"}:
-                # Only remember IDs seen by trusted hooks. No chat text or paths.
-                db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
-                db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
-                db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
-                           "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
-            detailed = name == "UserPromptSubmit" and str(event.get("prompt")).strip() == "컨텍스트 상세"
-            if detailed or name == "PostCompact":
-                db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
-            if name == "PostCompact":
-                try:
-                    offset = os.path.getsize(path)
-                except (OSError, TypeError):
-                    offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
-                db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WAIT_FOR_LOW, offset))
-                db.execute("INSERT OR REPLACE INTO last_compact VALUES (?, ?)",
-                           (session, datetime.now(timezone.utc).isoformat()))
-                return {"systemMessage": COMPLETED}
+        detailed = name == "UserPromptSubmit" and str(event.get("prompt")).strip() == "컨텍스트 상세"
+        remember = os.name == "nt" and name in {"UserPromptSubmit", "Stop", "PostCompact"}
+        if remember:
+            db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
+        if detailed or name == "PostCompact":
+            db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
+
+        def evaluate(state, offset):
             query = wants_status(event)
             if state == WARNED and not query:
-                return
+                return {}, None
             output = {}
             message = STARTING
             # Before the first compaction, its start event can substitute for a missing sample.
@@ -247,7 +234,7 @@ def handle(event, data_dir, home):
                         raise
                     sample = None
                 if not sample and not query:
-                    return
+                    return {}, None
                 used, usable = sample[:2] if sample else (None, None)
                 try:
                     limit = estimate_limit(home, Path(event["cwd"]), event.get("model"), usable)
@@ -260,35 +247,94 @@ def handle(event, data_dir, home):
                 elif query:
                     output = status_reply(used, threshold, limit)
                 if state == WARNED or used is None or threshold is None:
-                    return output
+                    return output, None
                 if used < threshold:
                     if state == WAIT_FOR_LOW:
-                        db.execute("UPDATE cycles SET warned = ? WHERE session = ?", (ARMED_AFTER_LOW, session))
-                    return output
+                        return output, ARMED_AFTER_LOW
+                    return output, None
                 # A low and the following high may both have arrived between two hooks.
                 if state == WAIT_FOR_LOW and not any(
                     window == usable and count < threshold for count, window, _, _ in samples
                 ):
-                    return output
+                    return output, None
                 message = f"대화가 압축 기준에 가까워졌습니다. 최근 사용량 약 {used:,}토큰 · 예상 기준 {limit:,}토큰."
-            db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, WARNED, offset))
             output["systemMessage"] = message
-            return output
+            return output, WARNED
+
+        def cycle():
+            return db.execute("SELECT warned, offset FROM cycles WHERE session=?", (session,)).fetchone()
+
+        # Never hold a writer lock while reading a transcript or parsing model metadata.
+        for attempt in range(3):
+            before = cycle()
+            state, offset = before or (None, 0)
+            if name == "PostCompact":
+                try:
+                    offset = os.path.getsize(path)
+                except (OSError, TypeError):
+                    offset = -int(datetime.now(timezone.utc).timestamp() * 1000000)
+                output, change = {"systemMessage": COMPLETED}, WAIT_FOR_LOW
+            else:
+                output, change = evaluate(state, offset)
+            if not remember and change is None:
+                if before == cycle():
+                    return output
+                continue
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if name != "PostCompact" and cycle() != before:
+                    continue
+                if remember:
+                    db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
+                    db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
+                               "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
+                if change is not None:
+                    db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, change, offset))
+                if name == "PostCompact":
+                    db.execute("INSERT OR REPLACE INTO last_compact VALUES (?, ?)",
+                               (session, datetime.now(timezone.utc).isoformat()))
+                return output
+        raise sqlite3.OperationalError("concurrent cycle changes")
     finally:
         db.close()
 
 
+def diagnostic(event, started, error):
+    # Opt-in. One bounded aggregate per event/error/day, no identifiers or message text.
+    name = event.get("hook_event_name")
+    if name not in ("UserPromptSubmit", "PreToolUse", "Stop", "PreCompact", "PostCompact"):
+        return
+    try:
+        elapsed = round((time.monotonic() - started) * 1000)
+        db = sqlite3.connect(Path(os.environ["PLUGIN_DATA"]) / "timings.sqlite3", timeout=0)
+        try:
+            with db:
+                db.execute("CREATE TABLE IF NOT EXISTS stats(day, hook, result, calls, total_ms, max_ms, "
+                           "PRIMARY KEY(day, hook, result))")
+                db.execute("DELETE FROM stats WHERE day < date('now','-6 days')")
+                db.execute("INSERT INTO stats VALUES(date('now'),?,?,1,?,?) "
+                           "ON CONFLICT(day,hook,result) DO UPDATE SET calls=calls+1, "
+                           "total_ms=total_ms+excluded.total_ms,max_ms=max(max_ms,excluded.max_ms)",
+                           (name, error, elapsed, elapsed))
+        finally:
+            db.close()
+    except (OSError, KeyError, sqlite3.Error):
+        pass
+
+
 if __name__ == "__main__":
+    started, error = time.monotonic(), "ok"
     event = json.load(sys.stdin.buffer)
     try:
         output = handle(event, Path(os.environ["PLUGIN_DATA"]),
                          Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
-    except (OSError, ValueError, KeyError, sqlite3.Error):
+    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+        error = getattr(exc, "sqlite_errorname", type(exc).__name__)
         # The completion event itself is sufficient evidence, even if storage is unavailable.
         output = None
         if event.get("agent_id") in (None, event.get("session_id")):
             if event.get("hook_event_name") == "PostCompact":
-                output = {"systemMessage": COMPLETED}
+                output = {"systemMessage": COMPLETED + " 알림 상태를 저장하지 못했습니다."}
             elif wants_status(event):
                 output = detail_reply() if event["prompt"].strip() == "컨텍스트 상세" else status_reply()
     output = output or {}
@@ -297,7 +343,8 @@ if __name__ == "__main__":
             archive = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))["archive_hook"]
             extra = archive(event, Path(os.environ["PLUGIN_DATA"]),
                             Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
-        except (OSError, ValueError, KeyError, sqlite3.Error):
+        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+            error = getattr(exc, "sqlite_errorname", type(exc).__name__)
             extra = {"systemMessage": "자동 보관 설정이나 보호 상태를 확인할 수 없어 보관을 건너뛰었습니다."}
         for field, value in extra.items():
             if field not in output:
@@ -306,5 +353,7 @@ if __name__ == "__main__":
                 output[field] += "\n" + value
             else:
                 output[field]["additionalContext"] += "\n" + value["additionalContext"]
+    if os.environ.get("CONTEXT_NOTIFIER_DIAGNOSTICS") == "1":
+        diagnostic(event, started, error)
     if output:
         print(json.dumps(output))

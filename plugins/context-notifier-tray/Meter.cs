@@ -99,6 +99,15 @@ namespace ContextNotifier {
         return cls=="Shell_TrayWnd" || cls=="Shell_SecondaryTrayWnd" ||
                cls=="TopLevelWindowForOverflowXamlIsland" || cls=="NotifyIconOverflowWindow";
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint size, tick; }
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInput info);
+    static bool IdleDesktop() {
+        var info=new LastInput { size=(uint)Marshal.SizeOf(typeof(LastInput)) };
+        return GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount-info.tick)>=120000;
+    }
+    int idleTicks;
     void StartMeter(string label) {
         version=label;
         mini=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Mini.xaml")));
@@ -112,6 +121,8 @@ namespace ContextNotifier {
             hover.Start();
         };
         icon.MouseDown+=delegate { EndHover(); };
+        var idleHover=TimeSpan.FromMilliseconds(240);
+        var activeHover=TimeSpan.FromMilliseconds(80);
         hover.Tick+=delegate {
             var p=Forms.Cursor.Position;
             // Showing the preview can dismiss the Windows overflow island.
@@ -119,13 +130,19 @@ namespace ContextNotifier {
             bool near=widget!=null && widget.IsVisible ? OverWidget(p) : mini.IsVisible ?
                 Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18 : OverIcon(p);
             if(win.IsVisible || icon.ContextMenuStrip.Visible || (!near && !mini.IsMouseOver)) {
-                if(hoverTicks!=0 || mini.IsVisible)EndHover(); return;
+                if(hoverTicks!=0 || mini.IsVisible)EndHover();
+                if(hover.Interval!=idleHover)hover.Interval=idleHover;
+                return;
             }
+            if(hover.Interval!=activeHover)hover.Interval=activeHover;
             if(hoverTicks==0)hoverPoint=p;
             if(hoverTicks<3 && ++hoverTicks==3)ShowMini();
         };
         background.Tick+=delegate {
             if(win.IsVisible || updating || disposed)return;
+            // Keep the 5 s wake check. Skip two snapshots only on an idle desktop.
+            if(!mini.IsVisible && IdleDesktop() && ++idleTicks<3)return;
+            idleTicks=0;
             Request("snapshot "+(selected??""),r=>{
                 if(!win.IsVisible)UpdateMeter(r.current);
             });

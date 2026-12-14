@@ -6,7 +6,7 @@
           {
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
-          "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& (Join-Path ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) 'hooks/run.cmd')\"",
+            "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
         ]
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
-          "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& (Join-Path ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) 'hooks/run.cmd')\"",
+            "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
         ]
@@ -30,7 +30,7 @@
           {
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
-          "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& (Join-Path ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) 'hooks/run.cmd')\"",
+            "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
         ]
@@ -43,7 +43,7 @@
           {
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
-          "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& (Join-Path ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) 'hooks/run.cmd')\"",
+            "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
         ]
@@ -55,7 +55,7 @@
           {
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
-          "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& (Join-Path ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT')) 'hooks/run.cmd')\"",
+            "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
         ]

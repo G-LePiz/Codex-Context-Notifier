@@ -220,6 +220,14 @@ namespace ContextNotifier {
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
+            int first=t.reader.Id;
+            t.Press("Reload"); t.Pump();
+            if(t.reader.Id!=first || t.current==null)throw new Exception("Worker reuse");
+            t.reader.StandardInput.Close();
+            if(!t.reader.WaitForExit(3000))throw new Exception("Worker EOF");
+            t.Press("Reload"); t.Pump();
+            if(t.reader.Id==first || t.current==null)throw new Exception("Worker restart");
+            Console.WriteLine("Snapshot reuse / EOF / restart passed");
             t.CheckWidget(); t.CheckMeter();
             t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");

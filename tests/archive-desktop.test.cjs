@@ -16,6 +16,7 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
   const archived = [];
   let checked = 0;
   let unavailable = false;
+  let simulateStart = false, turnStarted = false;
   const response = obj => ({content:[{type:"text", text:JSON.stringify(obj)}]});
   const tools = {
     async exec_command({cmd}) {
@@ -27,6 +28,7 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
       return {exit_code:0, output:JSON.stringify(value)};
     },
     async mcp__codex_app__list_threads(params) {
+      if (params.mode === "recent" && simulateStart) turnStarted = true;
       if (params.mode === "history") return response(params.cursor ?
         {threads:rows.slice(3),nextCursor:null} : {threads:rows.slice(0,3),nextCursor:"next"});
       return response({pinnedThreads:[{id:pinned},{id:newlyPinned}],
@@ -35,6 +37,7 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
     async mcp__codex_app__read_thread({threadId}) {
       const thread = {...rows.find(r => r.id === threadId)};
       thread.status = {type:[currentWork,busyChild].includes(threadId) ? "active" : "notLoaded"};
+      if (threadId === ok && turnStarted) thread.status = "active";
       if (threadId === recent) thread.updatedAt = Math.floor(Date.now()/1000);
       return response({thread});
     },
@@ -46,6 +49,9 @@ test("desktop pins, live child work, fresh pins, disabled policy, unavailable st
     }
   };
   assert.equal((await sweep(tools,"guard")).archived,1);
+  assert.deepEqual(archived,[ok]);
+  simulateStart = true;
+  assert.equal((await sweep(tools,"guard")).archived,0);
   assert.deepEqual(archived,[ok]);
   unavailable = true;
   assert.equal((await sweep(tools,"guard")).incomplete,true);
