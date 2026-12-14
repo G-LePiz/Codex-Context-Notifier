@@ -167,7 +167,7 @@ namespace ContextNotifier {
         r["Back"]=light?Gradient(glass?"#E1F2F8FF":"#F2F8FF",glass?"#EAF6F8FC":"#F6F8FC"):
                         Gradient(glass?"#E018273B":"#18273B",glass?"#EB101927":"#101927");
         r["Ink"]=ColorOf(light?"#11223C":"#F2F7FF");
-        r["Muted"]=ColorOf(light?"#465D76":"#B0C2D9");
+        r["Muted"]=ColorOf(light?"#394F68":"#C3D3E8");
         r["Accent"]=ColorOf(light?"#095BBB":"#8DC4FF");
         r["Line"]=ColorOf(light?"#211C477F":"#30DAEEFF");
         r["Edge"]=ColorOf(light?"#B0FFFFFF":"#32DEF0FF");

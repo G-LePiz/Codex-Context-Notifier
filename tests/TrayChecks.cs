@@ -29,6 +29,24 @@ namespace ContextNotifier {
     }
     void Capture(string dir, string key) {
         Pump();
+        var body = Get<TextBlock>("TitleText");
+        Console.WriteLine("{0}: {1} {2} {3} {4} {5}",key,body.FontSize,body.FontWeight,
+            TextOptions.GetTextFormattingMode(body), TextOptions.GetTextRenderingMode(body), TextOptions.GetTextHintingMode(body));
+        if(body.FontSize!=14 || body.FontWeight!=FontWeights.Medium ||
+           TextOptions.GetTextFormattingMode(body)!=TextFormattingMode.Ideal ||
+           TextOptions.GetTextRenderingMode(body)!=TextRenderingMode.Grayscale ||
+           TextOptions.GetTextHintingMode(body)!=TextHintingMode.Fixed)
+            throw new Exception("Unexpected popup typography");
+        foreach(var name in new[]{"Updated","Compacted","Health","Range"})
+            if(Get<TextBlock>(name).FontSize!=13)throw new Exception("Small text: "+name);
+        if(key!="settings") {
+            foreach(var value in metrics) {
+                if(!value.IsVisible)continue;
+                var row=(Grid)value.Parent;
+                if(row.Children[0].DesiredSize.Width+value.DesiredSize.Width>row.ActualWidth)
+                    throw new Exception("Overlapping metric");
+            }
+        }
         if (String.IsNullOrEmpty(dir)) return;
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth,(int)win.ActualHeight,96,96,PixelFormats.Pbgra32);
         image.Render((Visual)win.Content);
