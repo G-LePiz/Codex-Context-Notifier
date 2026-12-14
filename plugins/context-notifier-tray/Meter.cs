@@ -1,0 +1,264 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.Threading.Tasks;
+using System.Globalization;
+using Draw=System.Drawing;
+using Forms=System.Windows.Forms;
+using Shapes=System.Windows.Shapes;
+
+namespace ContextNotifier {
+ public partial class Tray {
+    readonly DispatcherTimer hover=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
+    readonly DispatcherTimer background=new DispatcherTimer { Interval=TimeSpan.FromSeconds(5) };
+    Window mini;
+    string version, iconKey, graphSid;
+    Draw.Point hoverPoint;
+    int hoverTicks, graphRequest;
+    bool graphBusy;
+    double[][] points;
+    DateTime graphAt;
+    string graphError;
+    static bool Known(Sample d) { return d!=null && d.used>=0 && d.window>0; }
+    static double Rate(Sample d) { return Known(d)?100.0*d.used.Value/d.window.Value:0; }
+    static int Level(Sample d) {
+        if(!Known(d))return -1;
+        return (d.warning.HasValue?d.used>=d.warning:Rate(d)>=85)?2:Rate(d)>=70?1:0;
+    }
+    static string Tint(int level,bool day) {
+        if(level<0)return day?"#465A74":"#BDCBDB";
+        if(level==2)return day?"#BC2440":"#FF8799";
+        if(level==1)return day?"#9D5000":"#FFB951";
+        return day?"#0865C5":"#76C5FF";
+    }
+    static Draw.Icon NumberIcon(string number,int level) {
+        using(var bmp=new Draw.Bitmap(32,32))
+        using(var g=Draw.Graphics.FromImage(bmp))
+        using(var brush=new Draw.SolidBrush(Draw.ColorTranslator.FromHtml(Tint(level,false))))
+        using(var font=new Draw.Font("Segoe UI",number.Length>2?18:24,Draw.FontStyle.Bold,Draw.GraphicsUnit.Pixel))
+        using(var format=new Draw.StringFormat(Draw.StringFormat.GenericTypographic)) {
+            g.SmoothingMode=Draw.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint=Draw.Text.TextRenderingHint.AntiAliasGridFit;
+            using(var shape=new Draw.Drawing2D.GraphicsPath()) {
+                for(int i=0;i<4;i++)shape.AddArc(i==0||i==3?0:23,i<2?0:23,8,8,180+90*i,90);
+                shape.CloseFigure();
+                g.FillPath(brush,shape);
+            }
+            format.Alignment=Draw.StringAlignment.Center;
+            format.LineAlignment=Draw.StringAlignment.Center;
+            g.DrawString(number,font,Draw.Brushes.Black,16,15,format);
+            IntPtr handle=bmp.GetHicon();
+            try { using(var source=Draw.Icon.FromHandle(handle))return (Draw.Icon)source.Clone(); }
+            finally { DestroyIcon(handle); }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct IconId { public int size; public IntPtr hwnd; public int id; public Guid guid; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bounds { public int left,top,right,bottom; }
+    [DllImport("shell32.dll")]
+    static extern int Shell_NotifyIconGetRect(ref IconId key,out Bounds rect);
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(Draw.Point pt);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr hwnd,int flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder name,int count);
+
+    // The .NET Framework NotifyIcon does not expose its native identifier.
+    // Keep MouseMove as a fallback if the runtime changes its implementation.
+    IconId nativeIcon;
+    void WatchIcon() {
+        const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var type=typeof(Forms.NotifyIcon);
+        var window=type.GetField("window",flags);
+        var id=type.GetField("id",flags);
+        if(window==null || id==null)return;
+        var host=window.GetValue(icon) as Forms.NativeWindow;
+        if(host==null || id.FieldType!=typeof(int))return;
+        nativeIcon=new IconId { size=Marshal.SizeOf(typeof(IconId)),hwnd=host.Handle,id=(int)id.GetValue(icon) };
+        hover.Start();
+    }
+    bool OverIcon(Draw.Point p) {
+        if(nativeIcon.hwnd==IntPtr.Zero)
+            return Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18;
+        Bounds rect;
+        if(Shell_NotifyIconGetRect(ref nativeIcon,out rect)!=0)
+            return hoverTicks>0 && Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18;
+        if(
+           p.X<rect.left || p.X>=rect.right || p.Y<rect.top || p.Y>=rect.bottom)return false;
+        var name=new System.Text.StringBuilder(128);
+        GetClassName(GetAncestor(WindowFromPoint(p),2),name,name.Capacity);
+        string cls=name.ToString();
+        return cls=="Shell_TrayWnd" || cls=="Shell_SecondaryTrayWnd" ||
+               cls=="TopLevelWindowForOverflowXamlIsland" || cls=="NotifyIconOverflowWindow";
+    }
+    DateTime lastProbe, lastWrite;
+    bool NeedSnapshot() {
+        string home=Environment.GetEnvironmentVariable("CODEX_HOME");
+        if(String.IsNullOrEmpty(home))home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+        string db=Path.Combine(home,"plugins","data","context-notifier-context-notifier-local","notifications.sqlite3");
+        var stamp=File.GetLastWriteTimeUtc(db);
+        var wal=File.GetLastWriteTimeUtc(db+"-wal");
+        if(wal>stamp)stamp=wal;
+        var now=DateTime.UtcNow;
+        if(!mini.IsVisible && stamp==lastWrite && (now-lastProbe).TotalSeconds<60)return false;
+        lastProbe=now;
+        lastWrite=stamp;
+        return true;
+    }
+    void StartMeter(string label) {
+        version=label;
+        mini=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Mini.xaml")));
+        mini.MouseLeftButtonUp+=delegate { EndHover(); Show(); };
+        icon.MouseMove+=delegate {
+            if(win.IsVisible || icon.ContextMenuStrip.Visible || hoverTicks>0)return;
+            hoverPoint=Forms.Cursor.Position;
+            hoverTicks=1;
+            hover.Start();
+        };
+        icon.MouseDown+=delegate { EndHover(); };
+        hover.Tick+=delegate {
+            var p=Forms.Cursor.Position;
+            // Showing the preview can dismiss the Windows overflow island.
+            // Keep it alive at the original pointer until the user moves away.
+            bool near=mini.IsVisible ?
+                Math.Abs(p.X-hoverPoint.X)<=18 && Math.Abs(p.Y-hoverPoint.Y)<=18 : OverIcon(p);
+            if(win.IsVisible || icon.ContextMenuStrip.Visible || (!near && !mini.IsMouseOver)) {
+                if(hoverTicks!=0 || mini.IsVisible)EndHover(); return;
+            }
+            if(hoverTicks==0)hoverPoint=p;
+            if(hoverTicks<3 && ++hoverTicks==3)ShowMini();
+        };
+        background.Tick+=delegate {
+            if(win.IsVisible || updating || disposed || !NeedSnapshot())return;
+            Request("snapshot "+(selected??""),r=>{
+                if(!win.IsVisible)UpdateMeter(r.current);
+            });
+        };
+        background.Start();
+        UpdateMeter(null);
+    }
+    void EndHover() {
+        if(nativeIcon.hwnd==IntPtr.Zero)hover.Stop();
+        hoverTicks=0;
+        if(mini.IsVisible)mini.Hide();
+        icon.Text=IconTitle();
+    }
+    Sample reading;
+    string IconTitle() {
+        return "컨텍스트 알림 "+version+(Known(reading)?" · "+Rate(reading).ToString("0.0")+"%":"");
+    }
+    void UpdateMeter(Sample sample) {
+        reading=sample;
+        int level=Level(sample);
+        string number=Known(sample)?Math.Min(100,Math.Floor(Rate(sample))).ToString("0"):"—";
+        string key=level+"/"+number;
+        if(key!=iconKey) {
+            var prior=icon.Icon;
+            icon.Icon=NumberIcon(number,level);
+            if(prior!=null)prior.Dispose();
+            iconKey=key;
+        }
+        if(!mini.IsVisible) { if(icon.Text!=IconTitle())icon.Text=IconTitle(); }
+        else PaintMini();
+    }
+    TextBlock Label(string name) { return (TextBlock)mini.FindName(name); }
+    void ShowMini() {
+        icon.Text="";
+        PaintMini();
+        mini.Opacity=0;
+        mini.Show();
+        mini.UpdateLayout();
+        var screen=Forms.Screen.FromPoint(hoverPoint).WorkingArea;
+        var scale=PresentationSource.FromVisual(mini).CompositionTarget.TransformFromDevice;
+        var start=scale.Transform(new Point(screen.Left,screen.Top));
+        var end=scale.Transform(new Point(screen.Right,screen.Bottom));
+        var mouse=scale.Transform(new Point(hoverPoint.X,hoverPoint.Y));
+        mini.Left=Math.Max(start.X,Math.Min(mouse.X-mini.ActualWidth/2,end.X-mini.ActualWidth));
+        double top=mouse.Y-mini.ActualHeight-6;
+        if(top<start.Y)top=mouse.Y+6;
+        mini.Top=Math.Max(start.Y,Math.Min(top,end.Y-mini.ActualHeight));
+        mini.Opacity=1;
+    }
+    void PaintMini() {
+        var d=reading;
+        bool day=IsLight();
+        int level=Level(d);
+        var r=mini.Resources;
+        r["Panel"]=day?Gradient("#F7FBFF","#E9F1FB"):Gradient("#1E2B3F","#121C2B");
+        r["Ink"]=ColorOf(day?"#11223C":"#F2F7FF");
+        r["Muted"]=ColorOf(day?"#415673":"#B7C9DE");
+        r["Line"]=ColorOf(day?"#26172E4A":"#35C6DFFF");
+        r["Tint"]=ColorOf(Tint(level,day));
+        Label("Chat").Text=d==null?"컨텍스트 알림":d.title;
+        Label("Badge").Text=level<0?"측정 대기":level==2?"압축 임박":level==1?"주의":"여유";
+        Label("Rate").Text=Known(d)?Rate(d).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
+        Label("Tokens").Text=Known(d)?Num(d.used)+" / "+Num(d.window):"";
+        ((Border)mini.FindName("Meter")).Width=294*Math.Min(1,Rate(d)/100);
+        Label("Remaining").Text=d==null?"채팅에서 한 번 대화해 주세요":d.limit.HasValue && Known(d)?
+            "예상 압축까지 "+Delta(d.limit,d.used)+" 토큰":"컨텍스트 여유  "+Delta(d.window,d.used)+" 토큰";
+        string sid=d==null?null:d.sid;
+        if(sid!=graphSid) {
+            graphSid=sid; points=null; graphAt=DateTime.MinValue; graphError=null;
+            graphRequest++; graphBusy=false;
+        }
+        if(sid!=null && !graphBusy && (DateTime.UtcNow-graphAt).TotalSeconds>=15) {
+            int request=++graphRequest;
+            graphBusy=true;
+            Task.Run(()=>Ask(sid,true)).ContinueWith(t=>{
+                var result=t.IsFaulted?null:t.Result;
+                if(disposed)return;
+                win.Dispatcher.BeginInvoke(new Action(()=>{
+                    if(disposed || request!=graphRequest)return;
+                    graphBusy=false;
+                    graphAt=DateTime.UtcNow;
+                    points=result==null?null:result.points;
+                    graphError=points==null?"기록을 읽지 못했습니다":null;
+                    if(mini.IsVisible)DrawGraph();
+                }));
+            });
+        }
+        DrawGraph();
+    }
+    void DrawGraph() {
+        var chart=(Canvas)mini.FindName("Chart");
+        chart.Children.Clear();
+        var accent=(Brush)mini.Resources["Tint"];
+        foreach(double y in new[]{3.5,39.5,74.5})
+            chart.Children.Add(new Shapes.Line { X1=0,X2=294,Y1=y,Y2=y,Stroke=(Brush)mini.Resources["Line"],StrokeThickness=1 });
+        double now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        double lastTime=0,peak=-1;
+        Point last=new Point();
+        int count=0;
+        if(points!=null)foreach(var point in points) {
+            if(point[0]<now-86400 || point[0]>now)continue;
+            var pos=new Point(4+286*(1-(now-point[0])/86400),74-70*point[1]/100);
+            peak=Math.Max(peak,point[1]);
+            if(point[0]-lastTime<=3600) {
+                var poly=new Shapes.Polygon { Fill=accent,Opacity=.12 };
+                poly.Points.Add(new Point(last.X,75));poly.Points.Add(last);
+                poly.Points.Add(pos);poly.Points.Add(new Point(pos.X,75));
+                chart.Children.Add(poly);
+                chart.Children.Add(new Shapes.Line { X1=last.X,Y1=last.Y,X2=pos.X,Y2=pos.Y,Stroke=accent,StrokeThickness=2 });
+            }
+            Dot(chart,pos,accent,3);
+            last=pos;lastTime=point[0];count++;
+        }
+        if(count>0)Dot(chart,last,accent,7);
+        Label("Peak").Text=count>0?"최고 "+peak.ToString("0.0")+"%":"";
+        Label("Hint").Text=count>0?"":graphBusy?"기록을 읽는 중…":graphError??"최근 24시간 측정 기록이 없습니다";
+    }
+    static void Dot(Canvas chart,Point p,Brush color,double size) {
+        var dot=new Shapes.Ellipse { Width=size,Height=size,Fill=color };
+        Canvas.SetLeft(dot,p.X-size/2); Canvas.SetTop(dot,p.Y-size/2);
+        chart.Children.Add(dot);
+    }
+ }
+}

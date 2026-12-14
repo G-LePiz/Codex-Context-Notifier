@@ -97,6 +97,20 @@ namespace ContextNotifier {
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
     }
+    void CheckMeter() {
+        if(iconKey!="0/58" || !background.IsEnabled)throw new Exception("Live icon");
+        var history=Ask(current.sid,true);
+        if(history.points==null || history.points.Length!=97)throw new Exception("24 hour history");
+        Console.WriteLine("Meter {0}, samples {1}",iconKey,history.points.Length);
+        hover.Stop();
+        hoverPoint=System.Windows.Forms.Cursor.Position;
+        ShowMini(); Pump();
+        for(int i=0;graphBusy && i<24;i++)Pump();
+        if(!mini.IsVisible || Label("Rate").Text!="58.5%" || Label("Peak").Text=="")
+            throw new Exception("Hover chart");
+        EndHover();
+        if(mini.IsVisible || !win.IsVisible)throw new Exception("Mini dismissal");
+    }
     void CheckMotion() {
         var saved=current;
         var fill=Get<Border>("Fill");
@@ -183,6 +197,7 @@ namespace ContextNotifier {
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
+            t.CheckMeter();
             t.CheckMotion();
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");

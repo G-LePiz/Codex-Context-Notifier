@@ -33,6 +33,14 @@ def render(home):
                         reasoning_output_tokens=126))
             path.write_text(json.dumps(dict(type="event_msg", timestamp=(now-timedelta(minutes=2)).isoformat(),
                                             payload=dict(type="token_count",info=info)))+"\n")
+            if idx == 1:
+                with path.open("w", encoding="utf8") as stream:
+                    for n in range(97):
+                        amount = used if n==96 else 27000 + (n*1970 if n<80 else 3200*(n-80)+72000)
+                        info["last_token_usage"]["total_tokens"]=amount
+                        json.dump(dict(type="event_msg",timestamp=(now-timedelta(minutes=2+14*(96-n))).isoformat(),
+                                       payload=dict(type="token_count",info=info)),stream)
+                        stream.write("\n")
             meta.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?)",
                          (sid, 1, 1, 0, title, title, str(path), str(home), "test"))
             db.execute("INSERT INTO tray_recent VALUES (?)", (sid,))

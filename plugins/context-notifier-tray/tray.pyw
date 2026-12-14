@@ -40,7 +40,12 @@ def run(checks=None, export=None):
     runtime = Path(sys.executable).with_name("python.exe")
     if not runtime.exists():
         raise RuntimeError("Python 3.11 이상을 설치해 주세요.")
-    with tempfile.TemporaryDirectory(prefix="ContextNotifier-") as temp:
+    # Keep the executable path stable so Windows can remember tray placement.
+    folder = None
+    if not checks:
+        folder = Path(os.environ["LOCALAPPDATA"]) / "ContextNotifier" / "Runtime"
+        folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ContextNotifier-", dir=folder) as temp:
         target = Path(temp) / "ContextNotifier.exe"
         args = [str(framework / "csc.exe"), "/nologo", "/codepage:65001", "/optimize+",
                 "/win32manifest:" + str(ROOT / "Tray.manifest"),
@@ -48,7 +53,7 @@ def run(checks=None, export=None):
                 "/reference:System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll"]
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase"):
             args.append("/reference:" + str(framework / "WPF" / (name + ".dll")))
-        args.append(str(ROOT / "Tray.cs"))
+        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs")])
         if checks:
             args.extend(["/main:ContextNotifier.Tests", str(checks)])
         build = subprocess.run(args, cwd=ROOT, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -60,6 +65,18 @@ def run(checks=None, export=None):
             '<configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/>'
             '</startup><runtime><AppContextSwitchOverrides value="Switch.System.Windows.DoNotScaleForDpiChanges=false"/>'
             '</runtime></configuration>', encoding="utf-8")
+        if folder:
+            installed = folder / target.name
+            target.with_suffix(".exe.config").replace(installed.with_suffix(".exe.config"))
+            try:
+                target.replace(installed)
+            except PermissionError:
+                # A running instance locks its executable. The fresh build will
+                # signal it via the existing named event and immediately exit.
+                if not installed.exists():
+                    raise
+            else:
+                target = installed
         command = [str(target), str(ROOT), str(runtime), str(dashboard)]
         if checks:
             command.append(str(export or ""))

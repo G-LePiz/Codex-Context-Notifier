@@ -15,7 +15,6 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
-using Draw = System.Drawing;
 
 namespace ContextNotifier {
  public sealed class Usage {
@@ -27,6 +26,7 @@ namespace ContextNotifier {
     public Usage usage;
  }
  public sealed class Reply {
+    public double[][] points;
     public string[][] choices;
     public string revision, error;
     public long? value;
@@ -74,21 +74,6 @@ namespace ContextNotifier {
         if (diff.TotalDays < 1) return (int)diff.TotalHours + "시간 전";
         return t.LocalDateTime.ToString("yyyy.MM.dd HH:mm");
     }
-    static Draw.Icon MakeIcon() {
-        using (var image = new Draw.Bitmap(48,48))
-        using (var g = Draw.Graphics.FromImage(image))
-        using (var pen = new Draw.Pen(Draw.Color.FromArgb(92,235,207),5)) {
-            g.SmoothingMode = Draw.Drawing2D.SmoothingMode.AntiAlias;
-            g.FillEllipse(Draw.Brushes.MidnightBlue,0,0,47,47);
-            pen.StartCap = pen.EndCap = Draw.Drawing2D.LineCap.Round;
-            g.DrawArc(pen,9,9,29,29,43,274);
-            g.FillEllipse(Draw.Brushes.Orange,27,19,9,9);
-            IntPtr handle=image.GetHicon();
-            try { using (var original=Draw.Icon.FromHandle(handle)) return (Draw.Icon)original.Clone(); }
-            finally { DestroyIcon(handle); }
-        }
-    }
-
     public Tray(string directory, string runtime, string dashboardPath) {
         dir=directory; python=runtime; dashboard=dashboardPath;
         themeFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ContextNotifier","appearance.txt");
@@ -142,10 +127,8 @@ namespace ContextNotifier {
         Click("Cancel",Cancel);
         Click("Save",Save);
         ApplyTheme();
-        icon.Icon=MakeIcon();
         var metadata=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(
             File.ReadAllText(Path.Combine(dir,"plugin.json")));
-        icon.Text="컨텍스트 알림 트레이 "+metadata["version"];
         icon.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) Show();};
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("컨텍스트 상세",null,delegate {Show();});
@@ -155,7 +138,9 @@ namespace ContextNotifier {
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("트레이 종료",null,delegate {if(!modal)win.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);});
         icon.ContextMenuStrip=menu;
+        StartMeter(metadata["version"].ToString());
         icon.Visible=true;
+        WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
             if (!win.IsVisible || closing || Editing || pickerOpen || updating) return;
@@ -244,6 +229,7 @@ namespace ContextNotifier {
         bool switched=current!=null && next!=null && current.sid!=next.sid;
         bool changed=current==null || next==null || current.used!=next.used || current.window!=next.window;
         current=next;
+        UpdateMeter(next);
         if(switched && Motion)
             Get<StackPanel>("Overview").BeginAnimation(UIElement.OpacityProperty,Tween(.2,1,200));
         Paint(current,!switched && changed,switched || changed);
@@ -312,6 +298,7 @@ namespace ContextNotifier {
         win.Top=Math.Max(top.Y,end.Y-win.ActualHeight-12);
     }
     void Show() {
+        EndHover();
         if(modal)return;
         bool entering=!win.IsVisible || closing;
         closing=false;
@@ -392,8 +379,9 @@ namespace ContextNotifier {
         n.Visibility=string.IsNullOrEmpty(message)?Visibility.Collapsed:Visibility.Visible;
     }
 
-    Reply Ask(string args) {
-        var start=new ProcessStartInfo(python,"-I -B \""+dashboard+"\" "+args) {
+    Reply Ask(string args,bool history=false) {
+        string script=history?"\""+Path.Combine(dir,"history.py")+"\" ":"";
+        var start=new ProcessStartInfo(python,"-I -B "+script+"\""+dashboard+"\" "+args) {
             UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=dir
         };
         using(var p=Process.Start(start)) {
@@ -539,6 +527,9 @@ namespace ContextNotifier {
     public void Dispose() {
         disposed=true;
         timer.Stop();
+        hover.Stop();
+        background.Stop();
+        mini.Close();
         icon.Visible=false;
         icon.ContextMenuStrip.Dispose();
         icon.Icon.Dispose();
