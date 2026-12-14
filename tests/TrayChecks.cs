@@ -27,7 +27,31 @@ namespace ContextNotifier {
         if (updating) throw new Exception("Timeout");
         win.UpdateLayout();
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+    void CheckDpi() {
+        var hwnd=new System.Windows.Interop.WindowInteropHelper(win).Handle;
+        if(!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(hwnd), new IntPtr(-4)))
+            throw new Exception("Expected PerMonitorV2");
+        var actual=VisualTreeHelper.GetDpi(win);
+        foreach(var scale in new[]{1.0,1.25,1.5,1.0}) {
+            SetTextDpi(new DpiScale(scale,scale));
+            foreach(var text in new[]{Get<TextBlock>("TitleText"),Get<TextBlock>("Updated"),metrics[0]})
+                CheckCache(text,scale);
+        }
+        SetTextDpi(actual);
+        Console.WriteLine("PerMonitorV2, DPI {0}, text policy 100/125/150/100 passed",actual.PixelsPerInchX);
+    }
     static void CheckCache(TextBlock text) {
+        CheckCache(text,VisualTreeHelper.GetDpi(text).DpiScaleX);
+    }
+    static void CheckCache(TextBlock text,double scale) {
+        if(scale%1!=0) {
+            if(text.CacheMode!=null) throw new Exception("Resampled fractional text: "+text.Name);
+            return;
+        }
         var cache=text.CacheMode as BitmapCache;
         if(cache==null || cache.RenderAtScale!=2 || cache.EnableClearType || !cache.SnapsToDevicePixels ||
             RenderOptions.GetBitmapScalingMode(text)!=BitmapScalingMode.HighQuality)
@@ -58,7 +82,10 @@ namespace ContextNotifier {
             }
         }
         if (String.IsNullOrEmpty(dir)) return;
-        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth,(int)win.ActualHeight,96,96,PixelFormats.Pbgra32);
+        var dpi=VisualTreeHelper.GetDpi(win);
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Math.Ceiling(win.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(win.ActualHeight*dpi.DpiScaleY),
+            dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
         image.Render((Visual)win.Content);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
@@ -67,7 +94,7 @@ namespace ContextNotifier {
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     public static void Check(string path,string runtime,string export) {
         using(var t=new Tray(path,runtime)) {
-            t.Show(); t.Pump();
+            t.Show(); t.Pump(); t.CheckDpi();
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);

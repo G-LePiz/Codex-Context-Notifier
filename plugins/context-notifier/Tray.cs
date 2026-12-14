@@ -42,6 +42,15 @@ namespace ContextNotifier {
     string selected, theme = "system";
     bool light, modal, updating, disposed;
     int generation;
+    Forms.Screen anchor;
+
+    // Fractional DPI needs native glyphs instead of resampling a bitmap.
+    void SetTextDpi(DpiScale dpi) {
+        if (dpi.DpiScaleX % 1 != 0 || dpi.DpiScaleY % 1 != 0)
+            win.Resources.Remove("TextCache");
+        else
+            win.Resources["TextCache"]=new BitmapCache(2) { EnableClearType=false, SnapsToDevicePixels=true };
+    }
     Sample current;
     Reply setting;
     readonly TextBlock[] metrics = new TextBlock[7];
@@ -89,7 +98,14 @@ namespace ContextNotifier {
         int build;
         modern=int.TryParse(Convert.ToString(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion","CurrentBuildNumber","0")),out build) && build>=22621;
         win.AllowsTransparency=!modern;
-        win.SourceInitialized+=delegate { ApplyTheme(); };
+        win.SourceInitialized+=delegate { SetTextDpi(VisualTreeHelper.GetDpi(win)); ApplyTheme(); };
+        win.DpiChanged+=(s,e)=>{
+            SetTextDpi(e.NewDpi);
+            // Let WPF apply the suggested window bounds before anchoring again.
+            win.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate {
+                if(win.IsVisible) Position();
+            }));
+        };
         win.Deactivated+=delegate { if (!modal && !Editing) Hide(); };
         win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
             if(Editing) Cancel(); else if(Picking) TogglePicker(); else Hide();
@@ -184,7 +200,7 @@ namespace ContextNotifier {
     bool Editing { get {return Get<StackPanel>("Editor").Visibility==Visibility.Visible;} }
     bool Picking { get {return Get<Border>("Picker").Visibility==Visibility.Visible;} }
     void Position() {
-        var screen=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
+        var screen=anchor.WorkingArea;
         var source=PresentationSource.FromVisual(win);
         if(source==null)return;
         var transform=source.CompositionTarget.TransformFromDevice;
@@ -196,6 +212,7 @@ namespace ContextNotifier {
     }
     void Show() {
         if(modal)return;
+        anchor=Forms.Screen.FromPoint(Forms.Cursor.Position);
         win.Show(); win.Activate(); win.UpdateLayout(); Position();
         if(!Editing) Refresh();
     }

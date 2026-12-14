@@ -21,6 +21,7 @@ def run(checks=None, export=None):
     with tempfile.TemporaryDirectory(prefix="ContextNotifier-") as temp:
         target = Path(temp) / "ContextNotifier.exe"
         args = [str(framework / "csc.exe"), "/nologo", "/codepage:65001", "/optimize+",
+                "/win32manifest:" + str(ROOT / "Tray.manifest"),
                 "/target:exe" if checks else "/target:winexe", "/out:" + str(target),
                 "/reference:System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll"]
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase"):
@@ -32,6 +33,11 @@ def run(checks=None, export=None):
                                timeout=45)
         if build.returncode:
             raise RuntimeError((build.stdout + build.stderr).decode("mbcs", "replace")[:1500])
+        # The framework compiler defaults to legacy WPF DPI behavior without a target.
+        target.with_suffix(".exe.config").write_text(
+            '<configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/>'
+            '</startup><runtime><AppContextSwitchOverrides value="Switch.System.Windows.DoNotScaleForDpiChanges=false"/>'
+            '</runtime></configuration>', encoding="utf-8")
         command = [str(target), str(ROOT), str(runtime)]
         if checks:
             command.append(str(export or ""))

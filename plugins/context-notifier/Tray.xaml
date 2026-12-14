@@ -6,13 +6,8 @@
  <Window.Resources>
   <Style TargetType="TextBlock">
    <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
-   <!-- Render glyphs at 2x without changing the font size or layout. -->
    <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
-   <Setter Property="CacheMode">
-    <Setter.Value>
-     <BitmapCache RenderAtScale="2" EnableClearType="False" SnapsToDevicePixels="True"/>
-    </Setter.Value>
-   </Setter>
+   <Setter Property="CacheMode" Value="{DynamicResource TextCache}"/>
   </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
