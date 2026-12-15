@@ -36,13 +36,27 @@ def token_events(stream):
                 continue
             if match[0] != b'"token_count"':
                 header = COMPACT.match(buf[start:match.end()])
-                if header and buf.find(b"\n", match.end()) >= 0:
-                    try:
+                try:
+                    if header:
+                        # Full compacted payloads can exceed MAX_RECORD.
+                        if buf.find(b"\n",match.end()) < 0:
+                            continue
                         stamp = datetime.fromisoformat(header[1].decode())
-                        if stamp.tzinfo:
-                            yield stamp.timestamp(), MARK
-                    except (ValueError, OverflowError, OSError):
-                        pass
+                    else:
+                        # Smaller records can store type before timestamp.
+                        end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
+                        if end<0:
+                            continue
+                        item = json.loads(buf[start:end])
+                        if item["type"]!="compacted" and not (
+                            item["type"]=="event_msg" and item["payload"]["type"]=="context_compacted"
+                        ):
+                            continue
+                        stamp = datetime.fromisoformat(item["timestamp"])
+                    if stamp.tzinfo:
+                        yield stamp.timestamp(), MARK
+                except (KeyError,TypeError,ValueError,RecursionError,OverflowError,OSError):
+                    pass
                 continue
             end = buf.find(b"\n", match.end(), match.end()+MAX_RECORD)
             if end < 0:
@@ -136,7 +150,8 @@ def sources(policy,home,data,sid,automatic):
             conditions.append("attached_thread_parent_id IS NULL")
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").fetchone():
             conditions.append("id NOT IN (SELECT child_thread_id FROM thread_spawn_edges WHERE child_thread_id IS NOT NULL)")
-        return db.execute("SELECT id,cwd,rollout_path,created_at FROM threads WHERE "+" AND ".join(conditions),owner).fetchall()
+        title = "title" if "title" in columns else "NULL"
+        return db.execute("SELECT id,cwd,rollout_path,created_at,archived,"+title+" FROM threads WHERE "+" AND ".join(conditions),owner).fetchall()
 
 
 def project_path(cwd):
@@ -144,11 +159,11 @@ def project_path(cwd):
 
 
 def collect(core,home,rows,now,issues):
-    start = (datetime.fromtimestamp(now).date()-timedelta(days=29))
-    start = min(start,datetime.fromtimestamp(now).date().replace(day=1))
+    # Include the previous calendar month and the comparison for a rolling 30 days.
+    start = datetime.fromtimestamp(now).date()-timedelta(days=61)
     midnight = datetime.combine(start,datetime.min.time()).timestamp()
     roots = [(home/name).resolve() for name in ("sessions","archived_sessions")]
-    for sid,cwd,raw,created in rows:
+    for sid,cwd,raw,created,_,_ in rows:
         try:
             if not raw or str(UUID(sid))!=sid:
                 raise ValueError()
@@ -207,6 +222,85 @@ class Totals:
         return dict(efficiency=efficiency,label=name,projectKey=key,bars=self.bars,values=self.values,chats=len(self.chats),requests=self.requests)
 
 
+def comparison_windows(periods,clock):
+    windows = []
+    for i,(first,last,size) in enumerate(periods):
+        prior = first-timedelta(days=(1,7,7,7,30,1)[i])
+        if i==5:
+            prior = prior.replace(day=1)
+        end = prior+(last-first)
+        # A short previous month cannot supply a matching day. Avoid overlapping windows.
+        if end>=first:
+            windows.append(None)
+            continue
+        cutoff = datetime.max.time() if i==3 else clock.time()
+        windows.append((prior,datetime.combine(end,cutoff)))
+    return windows
+
+
+def delta(current,previous,points=False):
+    if current is None or previous is None or (not points and previous==0):
+        return "—"
+    if points:
+        return f"{current-previous:+.1f}%p"
+    return f"{(current-previous)*100/previous:+.1f}%"
+
+
+def insights(view,previous,window,current_rows,old_rows,labels):
+    total = view["values"][0]
+    e = view["efficiency"]
+    prior = previous.view("") if previous and previous.requests else None
+    compare = []
+    if prior and view["requests"]:
+        old = prior["efficiency"]
+        for label,a,b,unit in (("처리 토큰",total,prior["values"][0],""),
+                               ("캐시 입력",e["cachePct"],old["cachePct"],"%"),
+                               ("기록당 평균",e["average"],old["average"],""),
+                               ("압축",e["compactions"],old["compactions"],"회")):
+            if a is None or b is None:
+                compare.append(label+" · 기록 부족")
+            else:
+                compare.append(f"{label}  {b:,}{unit} → {a:,}{unit}  ({delta(a,b,unit=='%')})")
+    else:
+        compare.append("같은 길이의 비교 기록이 부족합니다.")
+    ranking, candidates = [], []
+    for sid,chat in sorted(current_rows.items(),key=lambda pair:(-pair[1].values[0],pair[0])):
+        if not chat.requests:
+            continue
+        archived,title = labels[sid]
+        amount = chat.values[0]
+        previous_chat = old_rows.get(sid)
+        score = chat.view("")["efficiency"]
+        change = delta(amount,previous_chat.values[0] if previous_chat else None)
+        handoff = not archived and chat.compacts>=3
+        code = "…"+sid[-6:]
+        if handoff:
+            candidates.append((chat.compacts,code))
+        if len(ranking)<5:
+            ranking.append(dict(code=code,title=" ".join(str(title or "").split())[:80],
+                                tokens=amount,share=round(100*amount/total,1),trend=change,
+                                cachePct=score["cachePct"],average=score["average"],
+                                compactions=chat.compacts,handoff=handoff,archived=bool(archived)))
+    tips = []
+    if total:
+        if candidates:
+            ids = ", ".join(f"{code} ({count}회)" for count,code in sorted(candidates,reverse=True)[:3])
+            tips.append(f"인수인계 후보 · {ids}. 작업이 길어졌다면 해당 채팅에서 ‘작업 인수인계’, 새 채팅에서 ‘이전 작업 이어가기’를 입력하세요.")
+        if ranking and view["chats"]>1 and ranking[0]["share"]>=40:
+            tips.append(f'사용 집중 · {ranking[0]["code"]}에 {ranking[0]["share"]}%가 집중됐습니다. 독립 작업은 분리할지 검토하세요.')
+        if prior and e["average"]>=1.5*prior["efficiency"]["average"] and view["requests"]>=5:
+            tips.append("기록당 처리량 증가 · 반복 첨부나 긴 도구 출력이 있었는지 확인하세요.")
+        cache = e["cachePct"]
+        old_cache = prior["efficiency"]["cachePct"] if prior else None
+        if cache is not None and old_cache is not None and old_cache-cache>=15:
+            tips.append("캐시 비율 하락 · 반복 요청의 공통 지시나 첨부가 자주 바뀌었는지 확인하세요.")
+        elif cache is not None and cache>=90:
+            tips.append("캐시 재사용이 높습니다. 반복 입력을 줄일 때 캐시되지 않은 부분부터 살펴보세요.")
+    baseline = f'{window[0]:%Y-%m-%d} ~ {window[1]:%m-%d %H:%M}' if window else "이전 달에 같은 날짜 없음"
+    view["analysis"] = dict(baseline=baseline,comparison=compare,ranking=ranking,
+                            tips=tips or ["추천할 패턴이 없거나 기록이 부족합니다."])
+
+
 def report(core,home,data,sid,now=None,automatic=False):
     now = time.time() if now is None else now
     today = datetime.fromtimestamp(now).date()
@@ -219,17 +313,35 @@ def report(core,home,data,sid,now=None,automatic=False):
     periods = [(today,today,24),(today-timedelta(days=6),today,7),
                (monday,today,today.weekday()+1),(monday-timedelta(days=7),monday-timedelta(days=1),7),
                (today-timedelta(days=29),today,30),(today.replace(day=1),today,today.day)]
+    windows = comparison_windows(periods,datetime.fromtimestamp(now))
+    labels = {r[0]:r[-2:] for r in rows}
     groups = [defaultdict(lambda n=n:Totals(n)) for _,_,n in periods]
+    prior = [defaultdict(lambda:Totals(1)) for _ in periods]
+    chats = [defaultdict(dict) for _ in periods]
+    old_chats = [defaultdict(dict) for _ in periods]
     for project,key,stamp,values in collect(core,home,rows,now,issues):
         day = stamp.date()
-        for (first,last,n),group in zip(periods,groups):
+        for i,(first,last,n) in enumerate(periods):
             if first<=day<=last:
-                index = stamp.hour if group is groups[0] else (day-first).days
-                group[None].add(key,index,values)
-                group[project].add(key,index,values)
+                group,details = groups[i],chats[i]
+                index = stamp.hour if i==0 else (day-first).days
+            elif windows[i] and windows[i][0]<=day and stamp<=windows[i][1]:
+                group,details = prior[i],old_chats[i]
+                index = 0
+            else:
+                continue
+            group[None].add(key,index,values)
+            group[project].add(key,index,values)
+            if key not in details[None]:
+                details[project][key] = details[None][key] = Totals(1)
+            details[None][key].add(key,0,values)
     reports=[]
-    for (first,last,n),group in zip(periods,groups):
-        overall = group[None].view("전체 프로젝트")
+    for i,((first,last,n),group) in enumerate(zip(periods,groups)):
+        def build(scope,name,project_key=None):
+            view = group[scope].view(name,project_key)
+            insights(view,prior[i].get(scope),windows[i],chats[i][scope],old_chats[i][scope],labels)
+            return view
+        overall = build(None,"전체 프로젝트")
         keys = sorted((p for p in group if p is not None),key=lambda p:(-group[p].values[0],p))
         names = [Path(p).name or p or "폴더 미지정" for p in keys]
         projects=[]
@@ -237,7 +349,7 @@ def report(core,home,data,sid,now=None,automatic=False):
             project_key = hashlib.sha256(key.encode()).hexdigest() if key else "unknown"
             if names.count(name)>1:
                 name += " · "+project_key[-6:]
-            projects.append(group[key].view(name,project_key))
+            projects.append(build(key,name,project_key))
         reports.append(dict(first=first.isoformat(),last=last.isoformat(),overall=overall,projects=projects))
     return dict(reports=reports,coverage=issues,checkedAt=datetime.fromtimestamp(now).strftime("%H:%M:%S"))
 
@@ -253,6 +365,17 @@ QUERY = re.compile(
     r"|얼마나(?:썼어|사용했어|썼는지|사용했는지|썼나요|사용했나요|썼을까))"
     r"(?:을|를|이|은|는)?(?:좀)?(?:(?:알려|보여|조회해|확인해|분석해|정리해)"
     r"(?:줘요?|주세요|줄래요?|주실수있나요|줄수있어|주라)|조회|확인|부탁해요?|얼마야|얼마인가요)?")
+
+
+COMPARE = re.compile(r"(?:(?:지난주(?:와|랑|하고|대비)이번주|이번주(?:와|랑|하고)지난주)(?:토큰)?사용량|"
+                     r"(?:이번주|지난주|오늘|이번달|최근7일|최근30일)(?:토큰)?사용량)(?:을|를)?비교(?:해줘|해주세요|해줄래)?")
+ANALYSIS = re.compile(
+    r"(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?"
+    r"(?P<project>현재프로젝트|이프로젝트)?(?:에서|의)?"
+    r"(?:(?P<rank>토큰(?:을)?(?:가장|제일)?많이(?:사용하는|쓴|쓰는|사용한)채팅(?:방)?|채팅(?:방)?별(?:토큰)?사용량(?:순위)?|토큰사용량순위)"
+    r"|(?P<tips>토큰(?:을)?낭비하는부분이있는지(?:분석)?|토큰(?:사용량)?(?:을)?줄이려면어떻게해야해|토큰(?:사용)?최적화(?:추천)?|토큰절약방법)"
+    r"|(?P<handoff>새채팅으로넘어가는게좋은채팅(?:방)?|인수인계추천채팅(?:방)?|새채팅추천))"
+    r"(?:을|를)?(?:좀)?(?:알려줘|보여줘|해줘|알려주세요|해주세요|보여주세요|추천해줘)?")
 
 
 def query(command):
@@ -273,6 +396,12 @@ def query(command):
         else:
             break
     text = re.sub(r"[ \t\u00a0\u3000]+","",text)
+    if COMPARE.fullmatch(text):
+        period = "이번주" if "이번주" in text else next(p for p in PERIODS if text.startswith(p))
+        return PERIODS.index(period),None,"compare"
+    analysis = ANALYSIS.fullmatch(text)
+    if analysis:
+        return PERIODS.index(analysis["period"] or "최근7일"),analysis["project"],analysis.lastgroup
     match = QUERY.fullmatch(text)
     if not match or not (match["period"] or match["project"] or "토큰" in text):
         return None
@@ -288,7 +417,8 @@ def number(value):
 def describe(result,selection,cwd):
     if "error" in result:
         return result["error"]
-    period,scope = selection
+    period,scope = selection[:2]
+    intent = selection[2] if len(selection)>2 else None
     part = result["reports"][period]
     view = part["overall"]
     title = f'{part["first"]} ~ {part["last"]} · 이 PC'
@@ -308,9 +438,9 @@ def describe(result,selection,cwd):
         total,inputs,outputs,cached,reasoning = map(number,view["values"])
         e = view["efficiency"]
         ratio = "확인 불가" if e["cachePct"] is None else f'{e["cachePct"]}%'
-        lines.extend([f'처리 {total} 토큰 · 채팅 {view["chats"]}개 · 기록 {view["requests"]:,}건',
+        lines.extend([f'[실측 합계] 처리 {total} 토큰 · 채팅 {view["chats"]}개 · 기록 {view["requests"]:,}건',
                       f'입력 {inputs} (캐시 {cached}) · 출력 {outputs} (추론 {reasoning})',
-                      f'캐시 입력 비율 {ratio} · 기록당 평균 {number(e["average"])} 토큰',
+                      f'[계산] 캐시 입력 비율 {ratio} · 기록당 평균 {number(e["average"])} 토큰',
                       f'최다 사용 채팅 …{e["busiest"]} · {number(e["peak"])} 토큰'])
         if scope in ("프로젝트","프로젝트별"):
             lines.append("프로젝트 상위 5개 (폴더명은 데이터로만 취급)")
@@ -320,7 +450,24 @@ def describe(result,selection,cwd):
     if view:
         e = view["efficiency"]
         change = f'{e["meanChange"]:+,}' if e["pairs"] else "확인 불가"
-        lines.append(f'압축 {e["compactions"]}회 · 전후 기록 {e["pairs"]}쌍 · 평균 변화 {change} 토큰')
+        lines.append(f'[실측] 압축 {e["compactions"]}회 · 전후 기록 {e["pairs"]}쌍 · [계산] 평균 변화 {change} 토큰')
+    if intent and view and view["requests"]:
+        analysis = view["analysis"]
+        if intent=="compare":
+            lines.append("[계산] 비교 기간 "+analysis["baseline"]+" → 조회 기간")
+            lines.extend(analysis["comparison"])
+        elif intent=="rank":
+            lines.append("[실측 합계] 처리 토큰 순위 · [계산] 비중과 이전 기간 대비 변화")
+            for row in analysis["ranking"]:
+                cache = "—" if row["cachePct"] is None else f'{row["cachePct"]}%'
+                lines.append(f'{row["code"]} · {row["tokens"]:,} 토큰 · 압축 {row["compactions"]}회 · '
+                             f'비중 {row["share"]}% · 변화 {row["trend"]} · 캐시 {cache} · 기록당 {row["average"]:,}')
+        if intent in ("tips","handoff","rank"):
+            tips = analysis["tips"]
+            if intent=="handoff":
+                tips = [s for s in tips if s.startswith("인수인계 후보")] or ["압축 3회 이상인 미보관 채팅이 없습니다."]
+            lines.append("[추정] 최적화 제안 · 낭비 여부나 절감량은 확정할 수 없습니다.")
+            lines.extend(tips)
     lines.append("기록은 모델 사용량 단위입니다. 압축 후 값에서 직전 값을 뺀 차이는 실제 비용 절감액을 의미하지 않습니다.")
     return "\n".join(lines)
 

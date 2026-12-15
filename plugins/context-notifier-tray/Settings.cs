@@ -9,13 +9,14 @@ using System.Windows.Threading;
 
 namespace ContextNotifier {
  public sealed class Preferences {
-    public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup;
+    public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup, anomaly;
     public int percent=90, days=30;
  }
  public sealed partial class Reply {
     public NotificationRule[] profiles;
     public string sid, ruleRevision, project;
     public Preferences options;
+    public bool supportsWatch;
     public string optionsRevision, core, latestCore, latestTray, sha;
     public bool supportsOptions, coreNew, trayNew;
  }
@@ -114,7 +115,7 @@ namespace ContextNotifier {
         Click("InstallCore",()=>Install("core"));
         Click("InstallTray",()=>Install("tray"));
         Click("InstallAll",()=>Install("both"));
-        foreach(var name in new[]{"MotionOn","WidgetOn","Automatic","Login","Warn","Done","Archive"})
+        foreach(var name in new[]{"WatchOn","MotionOn","WidgetOn","Automatic","Login","Warn","Done","Archive"})
             Click(name,()=>Toggle(name,!On(name)));
     }
     void Appearance() {Get<Button>("Appearance").Content=theme=="light"?"라이트":theme=="dark"?"다크":"Windows";}
@@ -126,6 +127,8 @@ namespace ContextNotifier {
     bool On(string name) {return (string)Get<Button>(name).Content=="켜짐";}
     void LoadOptions(Reply r) {
         var o=r.options;
+        Toggle("WatchOn",o.anomaly);
+        Get<StackPanel>("WatchArea").Visibility=r.supportsWatch?Visibility.Visible:Visibility.Collapsed;
         Toggle("MotionOn",o.motion); Toggle("WidgetOn",o.widget); Toggle("Automatic",o.automatic);
         Toggle("Login",o.startup); Toggle("Warn",o.warning); Toggle("Done",o.completion); Toggle("Archive",o.archive);
         Get<TextBox>("WarnAt").Text=o.percent.ToString();
@@ -147,6 +150,7 @@ namespace ContextNotifier {
            !int.TryParse(Get<TextBox>("Days").Text,out o.days) || o.days<1 || o.days>365) {
             Page("Policy"); Notice("알림 비율은 50~99, 보관 기간은 1~365 사이의 정수로 입력하세요.");return false;
         }
+        o.anomaly=On("WatchOn");
         o.motion=On("MotionOn"); o.widget=On("WidgetOn"); o.automatic=On("Automatic");
         o.startup=On("Login"); o.archive=On("Archive");
         return true;

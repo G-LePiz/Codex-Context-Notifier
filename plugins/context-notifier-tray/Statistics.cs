@@ -11,7 +11,21 @@ namespace ContextNotifier {
     public string busiest;
     public int compactions,pairs;
  }
+ public sealed class ChatShare {
+    public string code,title,trend;
+    public long tokens,average;
+    public int compactions;
+    public bool handoff,archived;
+    public double share;
+    public double? cachePct;
+ }
+ public sealed class UsageAnalysis {
+    public string baseline;
+    public string[] comparison,tips;
+    public ChatShare[] ranking;
+ }
  public sealed class TokenTotals {
+    public UsageAnalysis analysis;
     public EfficiencyData efficiency;
     public string label,projectKey;
     public long[] bars;
@@ -33,7 +47,8 @@ namespace ContextNotifier {
  public partial class Tray {
     const int StatRows=4;
     Reply statistics;
-    int statsPeriod=1,statsPage;
+    int statsPeriod=1,statsPage,insightTab;
+    readonly string[] insightTabs={"UsageView","CompareView","AdviceView"};
     TokenTotals statsFocus;
     bool StatsOpen {get {return Get<StackPanel>("Statistics").Visibility==Visibility.Visible;}}
     void InitStats() {
@@ -50,6 +65,10 @@ namespace ContextNotifier {
             int index=i;
             Click("Stats"+i,()=>{statsPeriod=index;statsPage=0;DrawStats();});
         }
+        for(int i=0;i<insightTabs.Length;i++) {
+            int tab=i;
+            Click(insightTabs[i],()=>{insightTab=tab;DrawStats();});
+        }
         Click("StatsReset",()=>{statsFocus=null;DrawStats();});
         Click("StatsPrev",()=>{statsPage--;DrawStats();});
         Click("StatsNext",()=>{statsPage++;DrawStats();});
@@ -57,7 +76,8 @@ namespace ContextNotifier {
     void CloseStats() {
         ++generation;
         updating=false;
-        statistics=null;statsFocus=null;
+        statistics=null;statsFocus=null;insightTab=0;
+        Get<StackPanel>("InsightRows").Children.Clear();
         Get<StackPanel>("StatsList").Children.Clear();
         Get<UniformGrid>("StatsBars").Children.Clear();
         Get<TextBlock>("StatsScope").Text="";
@@ -116,18 +136,22 @@ namespace ContextNotifier {
         scope.Text=slice.label;scope.ToolTip=slice.label;
         Get<TextBlock>("StatsTotal").Text=Num(slice.values[0]);
         Get<TextBlock>("StatsDates").Text=periodData.first==periodData.last?periodData.first:periodData.first.Substring(5)+" – "+periodData.last.Substring(5);
-        Get<TextBlock>("StatsActivity").Text="활성 채팅 "+Num(slice.chats)+"개   ·   사용량 기록 "+Num(slice.requests)+"건";
+        var coverage=statistics.coverage;
+        bool partialData=coverage.unavailable+coverage.skipped+coverage.discontinuities>0;
+        Get<TextBlock>("StatsActivity").Text="활성 채팅 "+Num(slice.chats)+"개   ·   사용량 기록 "+Num(slice.requests)+"건"+
+            (partialData?"   ·   부분 집계":"");
         StatMetric("StatsInputs","입력",slice.values[1],"캐시",slice.values[3]);
         StatMetric("StatsOutputs","출력",slice.values[2],"추론",slice.values[4]);
         DrawBars(slice,DateTime.ParseExact(periodData.first,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
         var e=slice.efficiency;
-        Get<StackPanel>("Efficiency").Visibility=modern?Visibility.Visible:Visibility.Collapsed;
+        DrawInsights(slice.analysis,periodData.overall.analysis!=null);
+        Get<StackPanel>("Efficiency").Visibility=modern && insightTab==0?Visibility.Visible:Visibility.Collapsed;
         Get<TextBlock>("CacheRate").Text="캐시 입력  "+(e!=null && e.cachePct.HasValue?e.cachePct.Value.ToString("0.0")+"%":"—");
         var info=Get<TextBlock>("EfficiencyInfo");
         info.Text=e==null?"이 기간에 확인된 기록이 없습니다.":
             "기록당 평균  "+Num(e.average)+" 토큰"+
             (e.busiest==null?"":"\n최다 사용  …"+e.busiest+"  ·  "+Num(e.peak)+" 토큰")+
-            "\n압축 "+e.compactions+"회  ·  전후 "+e.pairs+"쌍  ·  평균 변화 "+
+            "\n실측 압축 "+e.compactions+"회  ·  전후 "+e.pairs+"쌍  ·  평균 변화 "+
             (e.meanChange>0?"+":"")+Num(e.meanChange);
         info.ToolTip="캐시 입력 비율은 전체 입력 중 캐시된 비중입니다.\n기록당 평균은 사용량 기록 기준입니다.\n압축 직후와 직전 처리 토큰 차이에는 새 작업도 포함됩니다.";
         var projects=periodData.projects;
@@ -146,13 +170,75 @@ namespace ContextNotifier {
         var c=statistics.coverage;
         var footer=Get<TextBlock>("StatsCoverage");
         footer.Text=(selected==null?"이 PC · 최근 활동 계정":"이 PC · 고정 채팅 계정")+"  ·  "+statistics.checkedAt+" 집계";
-        if(c.unavailable+c.skipped+c.discontinuities>0) {
+        if(partialData) {
             footer.Text+="\n부분 집계";
             if(c.unavailable>0)footer.Text+="  ·  파일 미확인 "+c.unavailable+"개";
             if(c.discontinuities>0)footer.Text+="  ·  누적 불연속 "+c.discontinuities+"건";
             if(c.skipped>0)footer.Text+="  ·  제외 "+c.skipped+"건";
         }
         footer.ToolTip="로컬 기록 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
+    }
+    TextBlock InsightLine(string text,bool accent=false) {
+        var line=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,LineHeight=20,Margin=new Thickness(0,2,0,3)};
+        if(accent) {
+            line.SetResourceReference(TextBlock.ForegroundProperty,"Accent");
+            line.FontWeight=FontWeights.SemiBold;
+        } else line.Style=(Style)win.Resources["Quiet"];
+        return line;
+    }
+    void DrawInsights(UsageAnalysis analysis,bool supported) {
+        var rows=Get<StackPanel>("InsightRows").Children;
+        rows.Clear();
+        if(!supported)insightTab=0;
+        Get<UniformGrid>("InsightTabs").Visibility=supported?Visibility.Visible:Visibility.Collapsed;
+        for(int i=0;i<insightTabs.Length;i++) {
+            var button=Get<Button>(insightTabs[i]);
+            button.SetResourceReference(Control.ForegroundProperty,i==insightTab?"Accent":"Muted");
+            if(i==insightTab)button.SetResourceReference(Control.BackgroundProperty,"Card");
+            else button.Background=Brushes.Transparent;
+        }
+        Get<StackPanel>("ChartArea").Visibility=Get<Border>("UsagePanel").Visibility=
+            insightTab==0?Visibility.Visible:Visibility.Collapsed;
+        if(insightTab==0)return;
+        if(analysis==null)rows.Add(InsightLine("이 기간에 확인된 기록이 없습니다."));
+        else if(insightTab==1) {
+            rows.Add(InsightLine("기간 비교  ·  계산",true));
+            rows.Add(InsightLine("이전  "+analysis.baseline+"  →  선택 기간"));
+            foreach(string value in analysis.comparison)rows.Add(InsightLine(value));
+            rows.Add(InsightLine("처리량 상위 채팅  ·  실측 합계",true));
+            rows.Add(InsightLine("채팅을 누르면 비중과 변화율을 확인할 수 있습니다."));
+            foreach(var chat in analysis.ranking)AddRank(rows,chat);
+        } else {
+            rows.Add(InsightLine("최적화 제안  ·  추정",true));
+            foreach(string tip in analysis.tips) {
+                var box=new Border {CornerRadius=new CornerRadius(10),Padding=new Thickness(10,6,10,6),
+                    Margin=new Thickness(0,4,0,4),Child=InsightLine(tip)};
+                box.SetResourceReference(Border.BackgroundProperty,"Card");
+                rows.Add(box);
+            }
+            rows.Add(InsightLine("작업 종류에 따라 달라집니다. 절감량은 확인할 수 없습니다."));
+        }
+        var divider=new Border {Height=1,Margin=new Thickness(0,9,0,8)};
+        divider.SetResourceReference(Border.BackgroundProperty,"Line");
+        rows.Add(divider);
+    }
+    void AddRank(UIElementCollection rows,ChatShare chat) {
+        var line=new DockPanel();
+        var value=new TextBlock {Text=Num(chat.tokens),FontSize=13,Margin=new Thickness(6,0,0,0)};
+        DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
+        string label=String.IsNullOrWhiteSpace(chat.title)?"채팅":chat.title;
+        line.Children.Add(new TextBlock {Text=chat.code+"  "+label,TextTrimming=TextTrimming.CharacterEllipsis});
+        var toggle=new Button {Content=line,ToolTip=label,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            Padding=new Thickness(4,7,4,7)};
+        WireHover(toggle);
+        var detail=InsightLine("실측  압축 "+chat.compactions+"회"+(chat.archived?"  ·  보관됨":"")+
+            "\n계산  비중 "+chat.share.ToString("0.0")+"%  ·  이전 대비 "+chat.trend+
+            "\n캐시 "+(chat.cachePct.HasValue?chat.cachePct.Value.ToString("0.0")+"%":"—")+
+            "  ·  기록당 "+Num(chat.average)+" 토큰"+
+            (chat.handoff?"\n추정  작업 인수인계 검토":"\n추정  인수인계 추천 없음"));
+        detail.Visibility=Visibility.Collapsed;
+        toggle.Click+=delegate {detail.Visibility=detail.IsVisible?Visibility.Collapsed:Visibility.Visible;};
+        rows.Add(toggle);rows.Add(detail);
     }
     void DrawBars(TokenTotals slice,DateTime first) {
         var bars=Get<UniformGrid>("StatsBars");

@@ -219,3 +219,75 @@ class StatisticsTests(unittest.TestCase):
             self.assertIn(f'처리 {sum(week["bars"]):,} 토큰',reply)
             self.assertIn(f'캐시 입력 비율 {week["efficiency"]["cachePct"]}%',reply)
             self.assertIn(f'기록당 평균 {week["efficiency"]["average"]:,}',reply)
+
+    def test_equal_week_cutoff_ranking_and_handoff(self):
+        # Tuesday at noon. Tuesday afternoon of the preceding week must not leak in.
+        self.append(self.path,self.now-timedelta(days=7),10,10)
+        self.append(self.path,self.now-timedelta(days=7)+timedelta(seconds=1),90,80)
+        self.append(self.path,self.now-timedelta(hours=1),110,20)
+        for i in range(3):
+            stamp=self.now-timedelta(minutes=30-i)
+            with self.path.open("a") as f:
+                f.write(json.dumps(dict(type="compacted",timestamp=stamp.astimezone().isoformat()))+"\n")
+            self.append(self.path,stamp,120+10*i,10)
+        other,path=self.chat("other")
+        self.append(path,self.now,20,20)
+        result=self.report()
+        section=result["reports"][2]
+        analysis=section["overall"]["analysis"]
+        self.assertIn("10 → 70",analysis["comparison"][0])
+        self.assertIn("+600.0%",analysis["comparison"][0])
+        self.assertIn("10 → 50",section["projects"][0]["analysis"]["comparison"][0])
+        self.assertEqual(analysis["ranking"][0]["share"],71.4)
+        self.assertTrue(analysis["ranking"][0]["handoff"])
+        self.assertEqual(analysis["ranking"][0]["trend"],"+400.0%")
+        self.assertEqual(analysis["ranking"][1]["trend"],"—")
+        self.assertIn("인수인계 후보",analysis["tips"][0])
+        self.assertEqual(result["reports"][3]["overall"]["values"][0],90)
+        for q,kind in (("지난주랑 이번 주 사용량 비교해줘","compare"),
+                       ("토큰을 가장 많이 사용하는 채팅방 알려줘","rank"),
+                       ("토큰 낭비하는 부분이 있는지 분석해줘","tips"),
+                       ("토큰 사용량을 줄이려면 어떻게 해야해?","tips"),
+                       ("새 채팅으로 넘어가는 게 좋은 채팅방 알려줘","handoff")):
+            selection=STATS["query"](q)
+            self.assertEqual(selection[2],kind)
+            message=STATS["describe"](result,selection,None)
+            self.assertIn("[실측",message)
+            self.assertIn("[계산]",message)
+            self.assertIn("[추정]" if kind!="compare" else "비교 기간",message)
+            self.assertNotIn(self.sid,message)
+        self.meta.execute("UPDATE threads SET archived=1 WHERE id=?",(self.sid,))
+        self.meta.commit()
+        archived=REPORT(CORE,self.home,self.data,other,self.now.timestamp(),automatic=True)
+        self.assertFalse(archived["reports"][2]["overall"]["analysis"]["ranking"][0]["handoff"])
+
+    def test_short_month_and_empty_comparison(self):
+        self.now = datetime(2027,3,31,14)
+        self.append(self.path,self.now,12,12)
+        r=self.report()
+        monthly=r["reports"][5]["overall"]["analysis"]
+        self.assertIn("같은 날짜 없음",monthly["baseline"])
+        self.assertIn("부족",monthly["comparison"][0])
+        self.assertEqual(STATS["delta"](10,0),"—")
+        self.assertEqual(STATS["delta"](55,60,True),"-5.0%p")
+        self.assertIsNone(STATS["query"]("토큰 사용량을 줄이려면 어떻게 해야해? 파일 변경해줘"))
+
+    def test_watch_windows_and_cooldown(self):
+        watch=runpy.run_path(str(P/"context-notifier/hooks/usage_watch.py"))
+        alerts=runpy.run_path(str(P/"context-notifier/hooks/alerts.py"))
+        now=datetime.now().timestamp()
+        rows=[(now-3600*i-5,i,10000,500,300) for i in (3,2,1)]
+        self.assertFalse(watch["signals"](rows,now))
+        rows.append((now,4,100000,500,300))
+        self.assertIn("1시간",watch["signals"](rows,now)[0])
+        markers=[(now-i,-i,0,None,None) for i in (330,310,300)]
+        self.assertIn("압축",watch["signals"](markers,now)[0])
+        with closing(sqlite3.connect(":memory:")) as db:
+            def check(sid,allow=True):
+                return watch["observe"](db,sid,now-86400,now,markers,alerts,allow)
+            self.assertIsNone(check("a",False))
+            self.assertIn("압축",check("a"))
+            self.assertIsNone(check("a"))
+            alerts["record"](db,"b","warning",alerts["now"]())
+            self.assertIsNone(check("b"))
+            self.assertEqual(db.execute("SELECT count(*) FROM usage_samples").fetchone()[0],6)

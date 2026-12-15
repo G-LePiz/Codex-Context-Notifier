@@ -74,6 +74,10 @@ def render(home):
             with path.open("w",encoding="utf8") as stream:
                 for day in range(15,-1,-1):
                     amount=[94230,138900,57220,103040,182411,88650,52718][day%7]*(5-i)
+                    if day>=7:
+                        amount=amount*4//5
+                    elif i==0:
+                        amount=amount*2
                     total+=amount
                     last=dict(total_tokens=amount,input_tokens=amount-1500,output_tokens=1500,
                               cached_input_tokens=amount-28000,reasoning_output_tokens=400)
@@ -83,12 +87,13 @@ def render(home):
             meta.execute("""INSERT INTO threads(id,creator_account_id,creator_user_id,archived,rollout_path,cwd,
                 created_at,updated_at,recency_at,is_pinned) VALUES(?,1,1,1,?,?,?,?,?,0)""",
                 (key,str(path),str(home/label),int(now.timestamp())-16*86400,int(now.timestamp()),int(now.timestamp())))
+            meta.execute("UPDATE threads SET title=? WHERE id=?",(label+" 개선",key))
         meta.commit()
         db.commit()
     os.environ["CODEX_HOME"] = str(home)
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
     if os.environ.get("REPORT_CAPTURES"):
-        for name in ("statistics.png","statistics-project.png","updates.png","dark.png","light.png"):
+        for name in ("statistics.png","statistics-project.png","updates.png","comparison.png","advice.png","settings.png"):
             (Path(os.environ["REPORT_CAPTURES"])/name).write_bytes((home/name).read_bytes())
     if os.environ.get("CHAT_CAPTURES"):
         for name in ("archive.png","excluded.png","handoff.png","project.png","project-detail.png","settings.png","policies.png","rules.png","updates.png","dark.png","light.png"):

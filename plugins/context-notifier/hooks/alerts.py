@@ -142,12 +142,13 @@ def report(db, data, sid, command, local_time, measured):
         rows = db.execute("SELECT kind,stamp FROM alerts WHERE session=? ORDER BY stamp DESC LIMIT ?",
                           (sid, KEEP)).fetchall()
     if command == "알림 내역":
-        names = {"smart":"스마트 알림", "urgent":"압축 임박", "warning": "사전 알림", "auto": "자동 압축 완료",
+        names = {"anomaly":"사용량 이상 징후", "smart":"스마트 알림", "urgent":"압축 임박", "warning": "사전 알림", "auto": "자동 압축 완료",
                  "manual": "수동 압축 완료", "complete": "압축 완료"}
         lines = [local_time(stamp) + " · " + names[kind] for kind, stamp in rows]
         warnings = sum(kind in ("warning","urgent","smart") for kind, _ in rows)
         return reply("\n".join(["이 채팅의 알림 내역 · 최근 32건까지",
-                                 f"표시 범위 합계 · 사전 {warnings}건 · 완료 {len(rows)-warnings}건",
+                                 f"표시 범위 합계 · 사전 {warnings}건 · 완료 {sum(k in ('manual','auto','complete') for k,_ in rows)}건"
+                                 + f" · 이상 징후 {sum(k=='anomaly' for k,_ in rows)}건",
                                 *(lines or ["기록 없음"]), "훅의 알림 생성 기록이며 화면 표시 여부는 확인할 수 없습니다."]))
     core = version(Path(__file__).resolve().parents[1] / "plugin.json")
     tray = "확인 불가"

@@ -307,6 +307,18 @@ namespace ContextNotifier {
             if(!t.Get<StackPanel>("Efficiency").IsVisible || !t.Get<TextBlock>("EfficiencyInfo").Text.Contains("기록당 평균"))
                 throw new Exception("Efficiency");
             t.Capture(export,"statistics");
+            t.Press("CompareView");t.Pump();
+            var insight=t.Get<StackPanel>("InsightRows").Children;
+            int firstChat=0;
+            while(firstChat<insight.Count && !(insight[firstChat] is Button))firstChat++;
+            if(firstChat==insight.Count)throw new Exception("Missing ranking");
+            ((Button)insight[firstChat]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
+            if(!insight[firstChat+1].IsVisible)throw new Exception("Chat detail");
+            t.Capture(export,"comparison");
+            t.Press("AdviceView");t.Pump();
+            if(!((TextBlock)insight[0]).Text.Contains("추정"))throw new Exception("Advice");
+            t.Capture(export,"advice");
+            t.Press("UsageView");t.Pump();
             t.Press("StatsNext");t.Pump();
             if(t.Get<StackPanel>("StatsList").Children.Count!=1)throw new Exception("Stats pagination");
             t.Press("StatsPrev");
@@ -458,16 +470,18 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.16.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
             t.release=null;
-            t.Press("Automatic"); t.Press("GeneralTab"); t.Press("MotionOn"); t.Press("Save"); t.Pump();
+            t.Press("Automatic"); t.Press("GeneralTab"); t.Press("MotionOn");
+            if(t.On("WatchOn") || !t.Get<Button>("WatchOn").IsVisible)throw new Exception("Watch default");
+            t.Press("WatchOn"); t.Press("Save"); t.Pump();
             if(t.Editing || t.options.automatic || t.options.motion)throw new Exception("Save failed "+t.Get<TextBlock>("Notice").Text);
             t.Press("Settings"); t.Pump();
-            if(t.On("Automatic") || t.On("MotionOn") || (t.setting.supportsOptions &&
+            if(!t.On("WatchOn") || t.On("Automatic") || t.On("MotionOn") || (t.setting.supportsOptions &&
                (t.On("Warn") || t.Get<TextBox>("Days").Text!="45")))throw new Exception("Persistence");
             if(t.setting.profiles!=null) {
                 t.Press("PolicyTab"); t.Press("ChatRule");

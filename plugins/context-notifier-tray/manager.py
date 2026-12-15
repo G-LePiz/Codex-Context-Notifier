@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
-                motion=True, automatic=True, archive=True, startup=False)
+                motion=True, automatic=True, anomaly=False, archive=True, startup=False)
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "CodexContextNotifier"
 
@@ -51,6 +51,8 @@ def read_options(db):
             if row:
                 for key, value in zip(("percent","warning","completion","days","widget","motion","automatic"), row):
                     values[key] = bool(value) if type(DEFAULTS[key]) is bool else value
+        if "usage_watch" in tables:
+            values["anomaly"] = bool(db.execute("SELECT 1 FROM usage_watch WHERE id=1").fetchone())
         if "policy" in tables:
             row = db.execute("SELECT enabled FROM policy WHERE id=1").fetchone()
             if row:
@@ -128,6 +130,12 @@ def save(data, values, previous, modern, update=None):
                     motion INTEGER,automatic INTEGER)""")
                 db.execute("""INSERT OR REPLACE INTO options VALUES
                     (1,:percent,:warning,:completion,:days,:widget,:motion,:automatic)""", values)
+                if old["anomaly"] != values["anomaly"]:
+                    db.execute("CREATE TABLE IF NOT EXISTS usage_watch(id INTEGER PRIMARY KEY, since INTEGER)")
+                    if values["anomaly"]:
+                        db.execute("INSERT OR REPLACE INTO usage_watch VALUES(1, strftime('%s','now'))")
+                    else:
+                        db.execute("DELETE FROM usage_watch WHERE id=1")
                 if old["archive"] != values["archive"] or old["days"] != values["days"]:
                     # Invalidate in-flight permits. Never archive on the day of a change.
                     db.execute("""CREATE TABLE IF NOT EXISTS policy(id INTEGER PRIMARY KEY CHECK(id=1),
@@ -193,7 +201,7 @@ def manage(home, dashboard, action, payload):
         if context:
             result.update(profiles=context["profiles"],ruleRevision=context["ruleRevision"],
                           project=context["project"],sid=payload.get("sid"))
-        return dict(result, options=values, optionsRevision=revision(values), supportsOptions=modern,
+        return dict(result, supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
                     core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
     if action != "save":
         raise ValueError("unknown operation")

@@ -386,7 +386,7 @@ def handle(event, data_dir, home, delivery=None):
                 output, change = evaluate(state, offset)
             if command in alerts["REPORTS"]:
                 output.update(alerts["report"](db, data_dir, session, command, local_time, measured))
-            if not remember and change is None:
+            if not remember and change is None and not (prefs.get("watchSince") and name in ("Stop","PostCompact")):
                 if before == cycle():
                     return output
                 continue
@@ -412,6 +412,21 @@ def handle(event, data_dir, home, delivery=None):
                         alerts["record"](db, session, notice_kind, alerts["now"]())
                 elif change in (WARNED,EARLY_SENT):
                     alerts["record"](db, session, notice_kind, alerts["now"]())
+            if prefs.get("watchSince") and name in ("Stop","PostCompact"):
+                try:
+                    watch = runpy.run_path(str(Path(__file__).with_name("usage_watch.py")))
+                    now = time.time()
+                    since = prefs["watchSince"]
+                    points = ([(now,-int(now*1000000),0,None,None)] if name=="PostCompact" else
+                              list(watch["tail"](path,LOOKBACK_BYTES,max(since,now-604800),now)))
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        notice = watch["observe"](db,session,since,now,points,alerts,
+                                                  name=="Stop" and not output.get("systemMessage"))
+                    if notice:
+                        output["systemMessage"] = notice
+                except (OSError,ValueError,TypeError,KeyError,OverflowError,ImportError,SyntaxError,sqlite3.Error) as exc:
+                    issue(delivery,"usage_watch",exc)
             if change == WARNED and name != "PreCompact" and command not in ("작업 인수인계",) and not command.startswith("인수인계 저장"):
                 try:
                     helper = runpy.run_path(str(Path(__file__).with_name("handoff.py")))
@@ -493,7 +508,7 @@ if __name__ == "__main__":
                        command.startswith(("인수인계 내역 ","인수인계 저장\n")))
     selection = None
     if (command and len(command)<=80 and event.get("agent_id") in (None,event.get("session_id"))
-            and any(k in command for k in ("토큰","사용","통계","효율","얼마나"))):
+            and any(k in command for k in ("토큰","사용","통계","효율","얼마나","새 채팅","새채팅","인수인계"))):
         try:
             stats = runpy.run_path(str(Path(__file__).with_name("usage_stats.py")))
             selection = stats["query"](command)

@@ -138,6 +138,33 @@ class HookTests(unittest.TestCase):
         self.assertIn("95%",self.fire("Stop",session_id="third"))
         self.assertIsNone(self.fire("Stop",session_id="third"))
 
+    def test_opt_in_watch_alert_and_history(self):
+        from datetime import timedelta
+        now=datetime.now(timezone.utc)
+        with self.log.open("w") as f:
+            for i in range(20):
+                amount=20000 if i>=15 else 2000
+                info=dict(total_token_usage=dict(total_tokens=(i+1)*20000),
+                          last_token_usage=dict(total_tokens=amount,input_tokens=1000,
+                                                cached_input_tokens=300 if i>=15 else 900))
+                f.write(json.dumps(dict(timestamp=(now-timedelta(seconds=21-i)).isoformat(),
+                            type="event_msg",payload=dict(type="token_count",info=info)))+"\n")
+        self.assertIsNone(self.fire("Stop"))
+        db=sqlite3.connect(self.root/"data/archive.sqlite3")
+        self.addCleanup(db.close)
+        with db:
+            db.execute("CREATE TABLE usage_watch(id INTEGER PRIMARY KEY,since INTEGER)")
+            db.execute("INSERT INTO usage_watch VALUES(1,?)",(int(now.timestamp())-100,))
+        msg=self.fire("Stop")
+        self.assertIn("캐시 입력",msg)
+        self.assertIn("기록당 평균",msg)
+        self.assertIsNone(self.fire("Stop"))
+        history=self.output("UserPromptSubmit",prompt="알림 내역")
+        self.assertIn("이상 징후 1건",history["hookSpecificOutput"]["additionalContext"])
+        with db:
+            db.execute("DELETE FROM usage_watch")
+        self.assertIsNone(self.fire("Stop"))
+
     def test_smart_burst_and_cooldown(self):
         self.profile(smart=True)
         from datetime import timedelta
@@ -380,7 +407,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.12.1", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.13.0", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

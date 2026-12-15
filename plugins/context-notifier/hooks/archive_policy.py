@@ -75,6 +75,10 @@ def preferences(data, cwd=None, sid=None):
                 row = db.execute("SELECT percent,warning,completion,days FROM options WHERE id=1").fetchone()
                 if row and all(type(x) is int for x in row) and 50 <= row[0] <= 99 and 1 <= row[3] <= 365:
                     defaults.update(percent=row[0], warning=bool(row[1]), completion=bool(row[2]), days=row[3])
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='usage_watch' AND type='table'").fetchone():
+                row = db.execute("SELECT since FROM usage_watch WHERE id=1").fetchone()
+                if row and type(row[0]) is int:
+                    defaults["watchSince"] = row[0]
             rules = profiles(db, scope_keys(cwd,sid), defaults)
             return dict(defaults, **next(r for r in reversed(rules) if r))
     except (sqlite3.Error, OSError, ValueError, TypeError):

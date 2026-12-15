@@ -76,6 +76,11 @@
      </UniformGrid>
      <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
      <StackPanel Name="StatsBody">
+      <UniformGrid Name="InsightTabs" Columns="3" Margin="0,0,0,9">
+       <Button Name="UsageView" Content="사용량" Padding="0,8"/>
+       <Button Name="CompareView" Content="기간 비교" Padding="0,8"/>
+       <Button Name="AdviceView" Content="최적화" Padding="0,8"/>
+      </UniformGrid>
       <Border Style="{StaticResource PanelStyle}" Background="{DynamicResource Hero}">
        <StackPanel>
         <DockPanel>
@@ -84,22 +89,24 @@
         </DockPanel>
         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
          <TextBlock Name="StatsTotal" FontSize="29" FontWeight="SemiBold"/>
-         <TextBlock Text="처리 토큰" Margin="8,0,0,5" Style="{StaticResource Quiet}" VerticalAlignment="Bottom"/>
+         <TextBlock Text="처리 토큰 · 실측 합계" Margin="8,0,0,5" Style="{StaticResource Quiet}" VerticalAlignment="Bottom"/>
         </StackPanel>
-        <TextBlock Name="StatsActivity" Style="{StaticResource Quiet}" Margin="0,4,0,10"/>
-        <Grid Height="102">
-         <UniformGrid Name="StatsBars" Rows="1" VerticalAlignment="Bottom"/>
-         <TextBlock Name="StatsEmpty" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="이 기간에 확인된 기록이 없습니다."/>
-        </Grid>
-        <Border Height="1" Background="{DynamicResource Line}"/>
-        <Grid Margin="0,6,0,0">
-         <TextBlock Name="StatsLeft" Style="{StaticResource Quiet}"/>
-         <TextBlock Name="StatsMid" Style="{StaticResource Quiet}" HorizontalAlignment="Center"/>
-         <TextBlock Name="StatsRight" Style="{StaticResource Quiet}" HorizontalAlignment="Right"/>
-        </Grid>
+        <TextBlock Name="StatsActivity" TextWrapping="Wrap" Style="{StaticResource Quiet}" Margin="0,4,0,10"/>
+        <StackPanel Name="ChartArea">
+         <Grid Height="102">
+          <UniformGrid Name="StatsBars" Rows="1" VerticalAlignment="Bottom"/>
+          <TextBlock Name="StatsEmpty" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="이 기간에 확인된 기록이 없습니다."/>
+         </Grid>
+         <Border Height="1" Background="{DynamicResource Line}"/>
+         <Grid Margin="0,6,0,0">
+          <TextBlock Name="StatsLeft" Style="{StaticResource Quiet}"/>
+          <TextBlock Name="StatsMid" Style="{StaticResource Quiet}" HorizontalAlignment="Center"/>
+          <TextBlock Name="StatsRight" Style="{StaticResource Quiet}" HorizontalAlignment="Right"/>
+         </Grid>
+        </StackPanel>
        </StackPanel>
       </Border>
-      <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
+      <Border Name="UsagePanel" Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
        <StackPanel>
         <Grid>
          <StackPanel Name="StatsInputs" HorizontalAlignment="Left"/>
@@ -111,10 +118,11 @@
       </Border>
       <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
        <StackPanel>
+        <StackPanel Name="InsightRows"/>
         <StackPanel Name="Efficiency">
          <DockPanel>
           <TextBlock Name="CacheRate" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
-          <TextBlock Text="토큰 효율 분석" FontWeight="SemiBold"/>
+          <TextBlock Text="토큰 효율 · 계산" FontWeight="SemiBold"/>
          </DockPanel>
          <TextBlock Name="EfficiencyInfo" Margin="0,7,0,0" TextWrapping="Wrap" Style="{StaticResource Quiet}" LineHeight="21"/>
          <Border Height="1" Background="{DynamicResource Line}" Margin="0,10,0,7"/>
@@ -262,6 +270,13 @@
          <TextBlock VerticalAlignment="Center" Text="애니메이션"/>
          <Button DockPanel.Dock="Right" Name="MotionOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
+        <StackPanel Name="WatchArea">
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="사용량 이상 징후 알림"/>
+          <Button DockPanel.Dock="Right" Name="WatchOn" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Text="응답이 끝날 때 최근 표본에서 급증·캐시 하락·반복 압축을 추정합니다. 채팅당 1시간에 한 번까지 표시합니다." Margin="0,3,0,7"/>
+        </StackPanel>
         <DockPanel LastChildFill="False">
          <TextBlock VerticalAlignment="Center" Text="Windows 로그인 시 실행"/>
          <Button DockPanel.Dock="Right" Name="Login" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
