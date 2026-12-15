@@ -7,7 +7,7 @@
             "type": "command",
             "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
-            "timeout": 5
+            "timeout": 20
           }
         ]
       }

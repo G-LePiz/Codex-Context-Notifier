@@ -66,12 +66,13 @@
      </StackPanel>
     </Grid>
     <StackPanel Name="Statistics" Visibility="Collapsed">
-     <UniformGrid Columns="5" Margin="0,0,0,9">
+     <UniformGrid Name="StatsTabs" Columns="3" Margin="0,0,0,9">
       <Button Name="Stats0" Content="오늘" Padding="0,8"/>
       <Button Name="Stats1" Content="최근 7일" Padding="0,8"/>
       <Button Name="Stats2" Content="이번 주" Padding="0,8"/>
       <Button Name="Stats3" Content="지난주" Padding="0,8"/>
       <Button Name="Stats4" Content="최근 30일" Padding="0,8"/>
+      <Button Name="Stats5" Content="이번 달" Padding="0,8"/>
      </UniformGrid>
      <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
      <StackPanel Name="StatsBody">
@@ -110,6 +111,14 @@
       </Border>
       <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
        <StackPanel>
+        <StackPanel Name="Efficiency">
+         <DockPanel>
+          <TextBlock Name="CacheRate" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+          <TextBlock Text="토큰 효율 분석" FontWeight="SemiBold"/>
+         </DockPanel>
+         <TextBlock Name="EfficiencyInfo" Margin="0,7,0,0" TextWrapping="Wrap" Style="{StaticResource Quiet}" LineHeight="21"/>
+         <Border Height="1" Background="{DynamicResource Line}" Margin="0,10,0,7"/>
+        </StackPanel>
         <DockPanel>
          <Button Name="StatsReset" Content="전체 보기" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right" Padding="6,4"/>
          <TextBlock Name="StatsProjects" FontWeight="SemiBold" VerticalAlignment="Center"/>

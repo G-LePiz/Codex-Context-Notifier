@@ -279,7 +279,7 @@ def handle(event, data_dir, home, delivery=None):
             ):
                 raise
         detailed = command == "컨텍스트 상세"
-        remember = os.name == "nt" and name in {"UserPromptSubmit", "Stop", "PostCompact"}
+        remember = name == "UserPromptSubmit" or (os.name == "nt" and name in {"Stop", "PostCompact"})
         if remember:
             db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
         if detailed:
@@ -491,6 +491,21 @@ if __name__ == "__main__":
     resume_command = command == "이전 작업 이어가기" or command.startswith("이전 작업 이어가기 ")
     handoff_command = (resume_command or command in ("작업 인수인계","인수인계 내역","인수인계 저장") or
                        command.startswith(("인수인계 내역 ","인수인계 저장\n")))
+    selection = None
+    if (command and len(command)<=80 and event.get("agent_id") in (None,event.get("session_id"))
+            and any(k in command for k in ("토큰","사용","통계","효율","얼마나"))):
+        try:
+            stats = runpy.run_path(str(Path(__file__).with_name("usage_stats.py")))
+            selection = stats["query"](command)
+            if selection:
+                home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")
+                message = stats["respond"](home,data,event,selection)
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,AttributeError,ImportError,SyntaxError,OverflowError) as exc:
+            issue(delivery,"statistics",exc)
+            message = "사용량 기록을 확인할 수 없습니다. 잠시 후 다시 조회해 주세요."
+        if selection:
+            output["hookSpecificOutput"] = {"hookEventName":"UserPromptSubmit",
+                "additionalContext":"아래 로컬 통계와 부분 집계 여부를 사용자에게 전달하세요.\n"+message}
     if handoff_command or (name=="Stop" and (data/"handoff.sqlite3").is_file()):
         try:
             notes = runpy.run_path(str(Path(__file__).with_name("handoff.py")))
@@ -508,7 +523,7 @@ if __name__ == "__main__":
                 output.update(notes["submit"](event,data,command))
         except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,AttributeError,ImportError,SyntaxError):
             output["systemMessage"] = (output.get("systemMessage","")+"\n인수인계 저장소를 확인할 수 없습니다.").strip()
-    elif name == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
+    elif not selection and name == "UserPromptSubmit" and isinstance(event.get("prompt"), str):
         try:
             archive = (delivery.get("policy") or runpy.run_path(str(Path(__file__).with_name("archive_policy.py"))))["archive_hook"]
             extra = archive(event, data,

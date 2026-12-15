@@ -3,6 +3,9 @@ from contextlib import closing
 from datetime import datetime,timedelta
 from pathlib import Path
 import json
+import os
+import sys
+import subprocess
 import runpy
 import sqlite3
 import tempfile
@@ -11,7 +14,8 @@ from uuid import uuid4
 
 P = Path(__file__).resolve().parents[1]/"plugins"
 CORE = runpy.run_path(str(P/"context-notifier/dashboard.py"))
-REPORT = runpy.run_path(str(P/"context-notifier-tray/statistics.py"))["report"]
+STATS = runpy.run_path(str(P/"context-notifier/hooks/usage_stats.py"))
+REPORT = STATS["report"]
 
 
 class StatisticsTests(unittest.TestCase):
@@ -62,7 +66,7 @@ class StatisticsTests(unittest.TestCase):
             self.append(self.path,self.now-timedelta(days=day,hours=12),total,10)
         self.append(self.path,self.now+timedelta(seconds=1),total+5,5)
         periods=self.report()["reports"]
-        self.assertEqual([p["overall"]["values"][0] for p in periods],[10,40,20,40,80])
+        self.assertEqual([p["overall"]["values"][0] for p in periods],[10,40,20,40,80,70])
         self.assertEqual(periods[0]["overall"]["bars"][0],10)
         self.assertEqual(periods[3]["first"],"2026-12-07")
         self.assertEqual(periods[3]["last"],"2026-12-13")
@@ -136,3 +140,55 @@ class StatisticsTests(unittest.TestCase):
         self.meta.execute("UPDATE threads SET created_at=?",((self.now-timedelta(days=2)).timestamp(),))
         self.meta.commit()
         self.assertEqual(self.report()["reports"][4]["overall"]["values"][0],8)
+
+    def test_queries_and_efficiency(self):
+        query = STATS["query"]
+        for index,text in enumerate(("오늘 사용량","토큰 사용 리포트","이번 주 토큰 사용량 알려줘?",
+                                     "지난주 토큰 효율 분석","최근 30일 통계","이번 달 사용량 보여주세요")):
+            self.assertEqual(query(text),(index,None))
+        for text in ("오늘 사용량 기능 구현해줘","토큰 현황","사용량","토큰 사용량\n삭제","통계"):
+            self.assertIsNone(query(text))
+        self.append(self.path,self.now,30,30)
+        def marker(kind):
+            with self.path.open("a") as f:
+                item = dict(timestamp=self.now.astimezone().isoformat(),ordinal=5,type=kind,
+                            payload=dict(type="context_compacted"))
+                f.write(json.dumps(item)+"\n")
+        marker("compacted")
+        marker("event_msg")
+        self.append(self.path,self.now,30,30)
+        self.append(self.path,self.now,40,10)
+        marker("compacted")
+        result=self.report()
+        e=result["reports"][0]["overall"]["efficiency"]
+        self.assertEqual(e,dict(cachePct=10.5,average=20,peak=40,busiest=self.sid[-6:],
+                                compactions=2,pairs=1,meanChange=-20))
+        scope=query("현재 프로젝트 토큰 효율 분석")
+        self.assertIn("10.5%",STATS["describe"](result,scope,str(self.home/"team/project")))
+        self.assertIn("없습니다",STATS["describe"](result,scope,str(self.home/"other")))
+        self.assertIn("project",STATS["describe"](result,query("프로젝트별 사용량"),None))
+
+    def test_month_day_24_and_31(self):
+        for day in (24,31):
+            self.now = self.now.replace(day=day)
+            self.append(self.path,self.now.replace(day=1),day,day)
+            month=self.report()["reports"][5]["overall"]
+            self.assertEqual(len(month["bars"]),day)
+            self.assertEqual(month["bars"][0],month["values"][0])
+
+    def test_no_readings(self):
+        e = self.report()["reports"][0]["overall"]["efficiency"]
+        for field in ("average","cachePct","peak","meanChange"):
+            self.assertIsNone(e[field])
+
+    def test_hook_query(self):
+        self.append(self.path,datetime.now(),120,120)
+        event=dict(session_id=self.sid,hook_event_name="UserPromptSubmit",
+                   prompt="오늘 토큰을 얼마나 썼는지 알려줘?",cwd=str(self.home/"team/project"))
+        out=subprocess.check_output([sys.executable,"-I","-B",str(P/"context-notifier/hooks/notify.py")],
+                                    env=dict(os.environ,CODEX_HOME=str(self.home),PLUGIN_DATA=str(self.data)),
+                                    input=json.dumps(event).encode(),timeout=20)
+        message=json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("처리 120 토큰",message)
+        self.assertNotIn(self.sid,message)
+        self.assertNotIn(str(self.home),message)

@@ -178,7 +178,9 @@ def manage(home, dashboard, action, payload):
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
     if action=="statistics":
-        return runpy.run_path(str(ROOT/"statistics.py"))["report"](core,home,data,payload.get("sid"),automatic=payload.get("automatic") is True)
+        engine = dashboard.parent/"hooks/usage_stats.py"
+        # Keep the original five periods available with older core installations.
+        return runpy.run_path(str(engine if engine.is_file() else ROOT/"statistics.py"))["report"](core,home,data,payload.get("sid"),automatic=payload.get("automatic") is True)
     if action=="project":
         return runpy.run_path(str(ROOT/"project.py"))["overview"](core,home,data,payload)
     if action=="chats":

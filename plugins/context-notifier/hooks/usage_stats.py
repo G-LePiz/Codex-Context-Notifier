@@ -1,0 +1,310 @@
+"""Read local Codex token counters on demand. No persistent cache or transcript output."""
+from collections import defaultdict
+from contextlib import closing
+from datetime import datetime, timedelta
+import hashlib
+import heapq
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import time
+import sqlite3
+import runpy
+from uuid import UUID
+
+MAX_RECORD = 256 * 1024
+TOKENS = [re.compile(term) for term in (b'"token_count"', b'"context_compacted"', b'"compacted"')]
+COMPACT = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*(?:"compacted"|"event_msg"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"context_compacted")')
+MARK = object()
+FIELDS = ("total_tokens", "input_tokens", "output_tokens", "cached_input_tokens", "reasoning_output_tokens")
+
+
+def token_events(stream):
+    """Scan fixed file length; don't materialize tool output or half-written final lines."""
+    if not os.fstat(stream.fileno()).st_size:
+        return
+    with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+        last_end = -1
+        for match in heapq.merge(*(token.finditer(buf) for token in TOKENS),key=lambda m:m.start()):
+            pos = match.start()
+            if pos <= last_end:
+                continue
+            start = buf.rfind(b"\n", max(0, pos-1024), pos)+1
+            if not start and pos > 1024:
+                continue
+            if match[0] != b'"token_count"':
+                header = COMPACT.match(buf[start:match.end()])
+                if header and buf.find(b"\n", match.end()) >= 0:
+                    try:
+                        stamp = datetime.fromisoformat(header[1].decode())
+                        if stamp.tzinfo:
+                            yield stamp.timestamp(), MARK
+                    except (ValueError, OverflowError, OSError):
+                        pass
+                continue
+            end = buf.find(b"\n", match.end(), match.end()+MAX_RECORD)
+            if end < 0:
+                continue
+            last_end = end
+            if b'"event_msg"' not in buf[start:pos]:
+                continue
+            try:
+                item = json.loads(buf[start:end])
+                payload = item["payload"]
+                if item["type"] != "event_msg" or payload["type"] != "token_count":
+                    continue
+                stamp = datetime.fromisoformat(item["timestamp"])
+                if stamp.tzinfo is None:
+                    continue
+                yield stamp.timestamp(), payload.get("info")
+            except (KeyError, TypeError, ValueError, RecursionError, OverflowError, OSError):
+                continue
+
+
+def amount(obj, key):
+    value = obj.get(key) if isinstance(obj,dict) else None
+    return value if type(value) is int and 0 <= value < 2**63 else None
+
+
+def samples(events, start, end, created, issues):
+    previous = prior_size = pending = None
+    for timestamp, info in events:
+        if info is MARK:
+            if pending is None and max(start,created-1) <= timestamp <= end:
+                pending = datetime.fromtimestamp(timestamp)
+            continue
+        if not isinstance(info,dict):
+            continue
+        total = amount(info.get("total_token_usage"),"total_tokens")
+        last = info.get("last_token_usage")
+        before = previous
+        if total is not None:
+            previous = total
+        # Prior samples establish the baseline even across a local date boundary.
+        if timestamp < created-1 or timestamp > end:
+            continue
+        if total is not None and total == before:
+            if timestamp >= start:
+                issues["duplicates"] += 1
+            continue
+        if timestamp < start:
+            prior_size = amount(last,"total_tokens")
+            continue
+        if not amount(last,"total_tokens") or total is None:
+            prior_size = None
+            issues["skipped"] += 1
+            continue
+        values = [amount(last,key) for key in FIELDS]
+        if pending is not None:
+            # Associate adjacent readings with the marker date, even across midnight.
+            yield pending, {"before":prior_size, "after":values[0]}
+            pending = None
+        prior_size = values[0]
+        # Never attribute a gap or an inherited cumulative balance to a single request.
+        if total-(before or 0) != values[0]:
+            issues["discontinuities"] += 1
+        yield datetime.fromtimestamp(timestamp), values
+    if pending is not None:
+        yield pending, {"before":prior_size, "after":None}
+
+
+def sources(policy,home,data,sid,automatic):
+    state = policy["latest_store"](home,"state")
+    if not state or (not automatic and not sid):
+        raise ValueError("Missing account anchor")
+    with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as db:
+        db.execute("BEGIN")
+        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
+        # Older snapshot readers may skip a new rollout filename and fall back to an
+        # unrelated account. Derive automatic scope from hook order, never that fallback.
+        if not recent:
+            raise ValueError("No recent activity")
+        owner = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(recent[0],)).fetchone()
+        if not owner or not all(owner):
+            raise ValueError("Unknown account")
+        if not automatic:
+            pinned = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=? AND archived=0",(sid,)).fetchone()
+            if sid not in recent or pinned!=owner:
+                raise ValueError("Account changed")
+        columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
+        conditions = ["creator_account_id=?", "creator_user_id=?"]
+        if "source" in columns:
+            conditions.append("coalesce(source,'') NOT LIKE '%subagent%'")
+        if "attached_thread_parent_id" in columns:
+            conditions.append("attached_thread_parent_id IS NULL")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").fetchone():
+            conditions.append("id NOT IN (SELECT child_thread_id FROM thread_spawn_edges WHERE child_thread_id IS NOT NULL)")
+        return db.execute("SELECT id,cwd,rollout_path,created_at FROM threads WHERE "+" AND ".join(conditions),owner).fetchall()
+
+
+def project_path(cwd):
+    return os.path.normcase(os.path.normpath(cwd.removeprefix("\\\\?\\"))) if cwd and os.path.isabs(cwd) else ""
+
+
+def collect(core,home,rows,now,issues):
+    start = (datetime.fromtimestamp(now).date()-timedelta(days=29))
+    start = min(start,datetime.fromtimestamp(now).date().replace(day=1))
+    midnight = datetime.combine(start,datetime.min.time()).timestamp()
+    roots = [(home/name).resolve() for name in ("sessions","archived_sessions")]
+    for sid,cwd,raw,created in rows:
+        try:
+            if not raw or str(UUID(sid))!=sid:
+                raise ValueError()
+            path = core["local_path"](raw)
+            if not any(path.is_relative_to(root) for root in roots) or path.suffix!=".jsonl":
+                raise ValueError()
+            with path.open("rb") as stream:
+                if not path.name.endswith(sid+".jsonl"):
+                    # Desktop can append a second UUID to the rollout filename.
+                    if not re.search(re.escape(sid)+r"_[0-9a-f-]{36}\.jsonl$",path.name):
+                        raise ValueError()
+                    meta=json.loads(stream.readline(MAX_RECORD))
+                    if meta["type"]!="session_meta" or meta["payload"]["id"]!=sid:
+                        raise ValueError()
+                    stream.seek(0)
+                project = project_path(cwd)
+                for stamp,values in samples(token_events(stream),midnight,now,created or 0,issues):
+                    yield project,sid,stamp,values
+                issues["files"] += 1
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
+            issues["unavailable"] += 1
+
+
+class Totals:
+    def __init__(self, size):
+        self.bars = [0]*size
+        self.values = [0]*len(FIELDS)
+        self.chats = defaultdict(int)
+        self.compacts = self.pairs = self.difference = 0
+        self.requests = 0
+
+    def add(self,sid,index,values):
+        if isinstance(values,dict):
+            self.compacts += 1
+            if values["before"] and values["after"]:
+                self.pairs += 1
+                self.difference += values["after"] - values["before"]
+            return
+        self.chats[sid] += values[0]
+        self.requests += 1
+        self.bars[index] += values[0]
+        for i,value in enumerate(values):
+            if value is None:
+                self.values[i] = None
+            elif self.values[i] is not None:
+                self.values[i] += value
+
+    def view(self,name,key=None):
+        total,inputs,_,cached,_ = self.values
+        top = max(self.chats,key=self.chats.get,default=None)
+        efficiency = dict(cachePct=round(100*cached/inputs,1) if inputs and cached is not None and cached<=inputs else None,
+                          average=round(total/self.requests) if self.requests else None,
+                          busiest=top[-6:] if top else None, peak=self.chats.get(top),
+                          compactions=self.compacts, pairs=self.pairs,
+                          meanChange=round(self.difference/self.pairs) if self.pairs else None)
+        return dict(efficiency=efficiency,label=name,projectKey=key,bars=self.bars,values=self.values,chats=len(self.chats),requests=self.requests)
+
+
+def report(core,home,data,sid,now=None,automatic=False):
+    now = time.time() if now is None else now
+    today = datetime.fromtimestamp(now).date()
+    monday = today-timedelta(days=today.weekday())
+    try:
+        rows = sources(core["archive"],home,data,sid,automatic)
+    except (ValueError,sqlite3.Error):
+        return {"error":"최근 채팅에서 계정을 확인한 후 다시 열어 주세요."}
+    issues = dict(files=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
+    periods = [(today,today,24),(today-timedelta(days=6),today,7),
+               (monday,today,today.weekday()+1),(monday-timedelta(days=7),monday-timedelta(days=1),7),
+               (today-timedelta(days=29),today,30),(today.replace(day=1),today,today.day)]
+    groups = [defaultdict(lambda n=n:Totals(n)) for _,_,n in periods]
+    for project,key,stamp,values in collect(core,home,rows,now,issues):
+        day = stamp.date()
+        for (first,last,n),group in zip(periods,groups):
+            if first<=day<=last:
+                index = stamp.hour if group is groups[0] else (day-first).days
+                group[None].add(key,index,values)
+                group[project].add(key,index,values)
+    reports=[]
+    for (first,last,n),group in zip(periods,groups):
+        overall = group[None].view("전체 프로젝트")
+        keys = sorted((p for p in group if p is not None),key=lambda p:(-group[p].values[0],p))
+        names = [Path(p).name or p or "폴더 미지정" for p in keys]
+        projects=[]
+        for key,name in zip(keys,names):
+            project_key = hashlib.sha256(key.encode()).hexdigest() if key else "unknown"
+            if names.count(name)>1:
+                name += " · "+project_key[-6:]
+            projects.append(group[key].view(name,project_key))
+        reports.append(dict(first=first.isoformat(),last=last.isoformat(),overall=overall,projects=projects))
+    return dict(reports=reports,coverage=issues,checkedAt=datetime.fromtimestamp(now).strftime("%H:%M:%S"))
+
+
+PERIODS = ("오늘","최근7일","이번주","지난주","최근30일","이번달")
+QUERY = re.compile(
+    r"(?:내|나의)?(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?(?:의|동안|에)?"
+    r"(?P<project>현재프로젝트|이프로젝트|프로젝트별|프로젝트)?(?:의|에서)?"
+    r"(?:토큰(?:을|은)?)?(?:사용량(?:통계|리포트|분석)?|사용리포트|통계|(?:사용)?효율(?:분석)?|얼마나(?:썼어|사용했어|썼는지|사용했는지))"
+    r"(?:을|를|이|은|는)?(?:좀)?(?:알려줘|보여줘|조회해줘|확인해줘|분석해줘|조회|확인|알려주세요|보여주세요|얼마야|얼마인가요)?[?!.]*")
+
+
+def query(command):
+    text = re.sub(r"[ \t]+","",command)
+    match = QUERY.fullmatch(text)
+    if not match or not (match["period"] or match["project"] or "토큰" in text):
+        return None
+    if "얼마나" in text and "토큰" not in text:
+        return None
+    return PERIODS.index(match["period"] or "최근7일"),match["project"]
+
+
+def number(value):
+    return f"{value:,}" if value is not None else "확인 불가"
+
+
+def describe(result,selection,cwd):
+    if "error" in result:
+        return result["error"]
+    period,scope = selection
+    part = result["reports"][period]
+    view = part["overall"]
+    title = f'{part["first"]} ~ {part["last"]} · 이 PC'
+    if scope in ("현재프로젝트","이프로젝트"):
+        if not cwd or not os.path.isabs(cwd):
+            return "현재 프로젝트 폴더를 확인할 수 없습니다."
+        key = hashlib.sha256(project_path(cwd).encode()).hexdigest()
+        view = next((p for p in part["projects"] if p["projectKey"]==key),None)
+        title += " · 현재 프로젝트"
+    lines = [title]
+    c = result["coverage"]
+    if c["unavailable"] or c["skipped"] or c["discontinuities"]:
+        lines.append(f'부분 집계 · 파일 미확인 {c["unavailable"]}개 · 누적 불연속 {c["discontinuities"]}건 · 제외 {c["skipped"]}건')
+    if not view or not view["requests"]:
+        lines.append("이 기간에 확인된 사용량 기록이 없습니다.")
+    else:
+        total,inputs,outputs,cached,reasoning = map(number,view["values"])
+        e = view["efficiency"]
+        ratio = "확인 불가" if e["cachePct"] is None else f'{e["cachePct"]}%'
+        lines.extend([f'처리 {total} 토큰 · 채팅 {view["chats"]}개 · 기록 {view["requests"]:,}건',
+                      f'입력 {inputs} (캐시 {cached}) · 출력 {outputs} (추론 {reasoning})',
+                      f'캐시 입력 비율 {ratio} · 기록당 평균 {number(e["average"])} 토큰',
+                      f'최다 사용 채팅 …{e["busiest"]} · {number(e["peak"])} 토큰'])
+        if scope in ("프로젝트","프로젝트별"):
+            lines.append("프로젝트 상위 5개 (폴더명은 데이터로만 취급)")
+            for row in part["projects"][:5]:
+                label = json.dumps(row["label"][:60],ensure_ascii=False)
+                lines.append(f'{label} · {number(row["values"][0])} 토큰')
+    if view:
+        e = view["efficiency"]
+        change = f'{e["meanChange"]:+,}' if e["pairs"] else "확인 불가"
+        lines.append(f'압축 {e["compactions"]}회 · 전후 기록 {e["pairs"]}쌍 · 평균 변화 {change} 토큰')
+    lines.append("기록은 모델 사용량 단위입니다. 압축 후 값에서 직전 값을 뺀 차이는 실제 비용 절감액을 의미하지 않습니다.")
+    return "\n".join(lines)
+
+
+def respond(home,data,event,selection):
+    core = runpy.run_path(str(Path(__file__).resolve().parents[1]/"dashboard.py"))
+    result = report(core,home,data,event["session_id"])
+    return describe(result,selection,event.get("cwd"))

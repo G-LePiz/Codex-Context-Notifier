@@ -5,7 +5,14 @@ using System.Windows.Media;
 using System.Windows.Controls.Primitives;
 
 namespace ContextNotifier {
+ public sealed class EfficiencyData {
+    public double? cachePct;
+    public long? average,peak,meanChange;
+    public string busiest;
+    public int compactions,pairs;
+ }
  public sealed class TokenTotals {
+    public EfficiencyData efficiency;
     public string label,projectKey;
     public long[] bars;
     public long?[] values;
@@ -39,7 +46,7 @@ namespace ContextNotifier {
             Get<TextBlock>("StatsLabel").Text="돌아가기";
             LoadStats();
         });
-        for(int i=0;i<5;i++){
+        for(int i=0;i<6;i++){
             int index=i;
             Click("Stats"+i,()=>{statsPeriod=index;statsPage=0;DrawStats();});
         }
@@ -88,6 +95,10 @@ namespace ContextNotifier {
     }
     void DrawStats() {
         if(statistics==null)return;
+        bool modern=statistics.reports.Length>=6;
+        Get<Button>("Stats5").Visibility=modern?Visibility.Visible:Visibility.Collapsed;
+        Get<UniformGrid>("StatsTabs").Columns=modern?3:5;
+        if(statsPeriod>=statistics.reports.Length)statsPeriod=1;
         var periodData=statistics.reports[statsPeriod];
         if(statsFocus!=null) {
             var match=Array.Find(periodData.projects,p=>p.projectKey==statsFocus.projectKey);
@@ -95,7 +106,7 @@ namespace ContextNotifier {
                 values=new long?[]{0,0,0,0,0},bars=new long[periodData.overall.bars.Length]};
         }
         var slice=statsFocus??periodData.overall;
-        for(int i=0;i<5;i++){
+        for(int i=0;i<6;i++){
             var tab=Get<Button>("Stats"+i);
             tab.SetResourceReference(Control.ForegroundProperty,i==statsPeriod?"Accent":"Muted");
             if(i==statsPeriod)tab.SetResourceReference(Control.BackgroundProperty,"Card");
@@ -109,6 +120,16 @@ namespace ContextNotifier {
         StatMetric("StatsInputs","입력",slice.values[1],"캐시",slice.values[3]);
         StatMetric("StatsOutputs","출력",slice.values[2],"추론",slice.values[4]);
         DrawBars(slice,DateTime.ParseExact(periodData.first,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
+        var e=slice.efficiency;
+        Get<StackPanel>("Efficiency").Visibility=modern?Visibility.Visible:Visibility.Collapsed;
+        Get<TextBlock>("CacheRate").Text="캐시 입력  "+(e!=null && e.cachePct.HasValue?e.cachePct.Value.ToString("0.0")+"%":"—");
+        var info=Get<TextBlock>("EfficiencyInfo");
+        info.Text=e==null?"이 기간에 확인된 기록이 없습니다.":
+            "기록당 평균  "+Num(e.average)+" 토큰"+
+            (e.busiest==null?"":"\n최다 사용  …"+e.busiest+"  ·  "+Num(e.peak)+" 토큰")+
+            "\n압축 "+e.compactions+"회  ·  전후 "+e.pairs+"쌍  ·  평균 변화 "+
+            (e.meanChange>0?"+":"")+Num(e.meanChange);
+        info.ToolTip="캐시 입력 비율은 전체 입력 중 캐시된 비중입니다.\n기록당 평균은 사용량 기록 기준입니다.\n압축 직후와 직전 처리 토큰 차이에는 새 작업도 포함됩니다.";
         var projects=periodData.projects;
         var rows=Get<StackPanel>("StatsList").Children;
         rows.Clear();
@@ -131,7 +152,7 @@ namespace ContextNotifier {
             if(c.discontinuities>0)footer.Text+="  ·  누적 불연속 "+c.discontinuities+"건";
             if(c.skipped>0)footer.Text+="  ·  제외 "+c.skipped+"건";
         }
-        footer.ToolTip="최근 30일 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
+        footer.ToolTip="로컬 기록 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
     }
     void DrawBars(TokenTotals slice,DateTime first) {
         var bars=Get<UniformGrid>("StatsBars");
@@ -166,7 +187,7 @@ namespace ContextNotifier {
         }
     }
     void AddShare(TokenTotals project,long total) {
-        double share=(double)project.values[0].Value/total;
+        double share=total==0?0:(double)project.values[0].Value/total;
         var stack=new StackPanel();
         var row=new DockPanel();
         var number=new TextBlock {Text=Num(project.values[0])+"   "+(100*share).ToString("0.0")+"%",FontSize=13,Margin=new Thickness(8,0,0,0)};
