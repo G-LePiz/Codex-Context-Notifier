@@ -66,10 +66,30 @@ def render(home):
             notes.execute("CREATE TABLE notes(session TEXT,stamp TEXT,body TEXT)")
             notes.execute("INSERT INTO notes VALUES(?,?,?)",("00000000-0000-4000-8000-000000b42e10",
                 now.isoformat(timespec="seconds"),"목적 · 로그인 화면 개선\n완료 · 입력값 검증과 오류 문구 정리\n다음 작업 · 모바일 화면에서 동작 확인"))
+        # Archived fixture threads exercise statistics without changing recent project lists.
+        for i,label in enumerate(["라임 스튜디오","예약 서비스","고객 포털","리포트 자동화","사내 도구"]):
+            key="00000000-0000-4000-8000-000000ba005"+str(i)
+            path=sessions/(key+".jsonl")
+            total=0
+            with path.open("w",encoding="utf8") as stream:
+                for day in range(15,-1,-1):
+                    amount=[94230,138900,57220,103040,182411,88650,52718][day%7]*(5-i)
+                    total+=amount
+                    last=dict(total_tokens=amount,input_tokens=amount-1500,output_tokens=1500,
+                              cached_input_tokens=amount-28000,reasoning_output_tokens=400)
+                    info=dict(total_token_usage=dict(total_tokens=total),last_token_usage=last)
+                    stream.write(json.dumps(dict(type="event_msg",timestamp=(now-timedelta(days=day)).isoformat(),
+                                            payload=dict(type="token_count",info=info)))+"\n")
+            meta.execute("""INSERT INTO threads(id,creator_account_id,creator_user_id,archived,rollout_path,cwd,
+                created_at,updated_at,recency_at,is_pinned) VALUES(?,1,1,1,?,?,?,?,?,0)""",
+                (key,str(path),str(home/label),int(now.timestamp())-16*86400,int(now.timestamp()),int(now.timestamp())))
         meta.commit()
         db.commit()
     os.environ["CODEX_HOME"] = str(home)
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
+    if os.environ.get("REPORT_CAPTURES"):
+        for name in ("statistics.png","statistics-project.png","updates.png","dark.png","light.png"):
+            (Path(os.environ["REPORT_CAPTURES"])/name).write_bytes((home/name).read_bytes())
     if os.environ.get("CHAT_CAPTURES"):
         for name in ("archive.png","excluded.png","handoff.png","project.png","project-detail.png","settings.png","policies.png","rules.png","updates.png","dark.png","light.png"):
             (Path(os.environ["CHAT_CAPTURES"])/name).write_bytes((home/name).read_bytes())

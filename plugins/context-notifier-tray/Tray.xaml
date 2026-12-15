@@ -57,11 +57,74 @@
       <TextBlock Text="컨텍스트" FontWeight="Bold" FontSize="19" VerticalAlignment="Center"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="OpenStats" Padding="10,5" Margin="0,0,8,0" Background="{DynamicResource Card}" Foreground="{DynamicResource Accent}" ToolTip="일간·주간 처리 토큰과 프로젝트별 통계">
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE9D2;" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Name="StatsLabel" Text="통계"/></StackPanel>
+      </Button>
       <Button Name="Theme" Style="{StaticResource Glyph}" AutomationProperties.Name="테마"/>
       <Button Name="Reload" Style="{StaticResource Glyph}" Content="&#xE72C;" ToolTip="새로고침" AutomationProperties.Name="새로고침"/>
       <Button Name="Dismiss" Style="{StaticResource Glyph}" Content="&#xE711;" ToolTip="닫기 (Esc)" AutomationProperties.Name="닫기"/>
      </StackPanel>
     </Grid>
+    <StackPanel Name="Statistics" Visibility="Collapsed">
+     <UniformGrid Columns="5" Margin="0,0,0,9">
+      <Button Name="Stats0" Content="오늘" Padding="0,8"/>
+      <Button Name="Stats1" Content="최근 7일" Padding="0,8"/>
+      <Button Name="Stats2" Content="이번 주" Padding="0,8"/>
+      <Button Name="Stats3" Content="지난주" Padding="0,8"/>
+      <Button Name="Stats4" Content="최근 30일" Padding="0,8"/>
+     </UniformGrid>
+     <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
+     <StackPanel Name="StatsBody">
+      <Border Style="{StaticResource PanelStyle}" Background="{DynamicResource Hero}">
+       <StackPanel>
+        <DockPanel>
+         <TextBlock Name="StatsDates" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
+         <TextBlock Name="StatsScope" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+        </DockPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+         <TextBlock Name="StatsTotal" FontSize="29" FontWeight="SemiBold"/>
+         <TextBlock Text="처리 토큰" Margin="8,0,0,5" Style="{StaticResource Quiet}" VerticalAlignment="Bottom"/>
+        </StackPanel>
+        <TextBlock Name="StatsActivity" Style="{StaticResource Quiet}" Margin="0,4,0,10"/>
+        <Grid Height="102">
+         <UniformGrid Name="StatsBars" Rows="1" VerticalAlignment="Bottom"/>
+         <TextBlock Name="StatsEmpty" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="이 기간에 확인된 기록이 없습니다."/>
+        </Grid>
+        <Border Height="1" Background="{DynamicResource Line}"/>
+        <Grid Margin="0,6,0,0">
+         <TextBlock Name="StatsLeft" Style="{StaticResource Quiet}"/>
+         <TextBlock Name="StatsMid" Style="{StaticResource Quiet}" HorizontalAlignment="Center"/>
+         <TextBlock Name="StatsRight" Style="{StaticResource Quiet}" HorizontalAlignment="Right"/>
+        </Grid>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
+       <StackPanel>
+        <Grid>
+         <StackPanel Name="StatsInputs" HorizontalAlignment="Left"/>
+         <Border Width="1" Background="{DynamicResource Line}" HorizontalAlignment="Center"/>
+         <StackPanel Name="StatsOutputs" HorizontalAlignment="Right"/>
+        </Grid>
+        <TextBlock Text="캐시 입력은 입력에, 추론 출력은 출력에 포함됩니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,9,0,0">
+       <StackPanel>
+        <DockPanel>
+         <Button Name="StatsReset" Content="전체 보기" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right" Padding="6,4"/>
+         <TextBlock Name="StatsProjects" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <StackPanel Name="StatsList" Margin="0,5,0,0"/>
+        <Grid Name="StatsPages" Margin="0,6,0,0">
+         <Button Name="StatsPrev" Content="이전" HorizontalAlignment="Left"/>
+         <TextBlock Name="StatsIndex" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <Button Name="StatsNext" Content="다음" HorizontalAlignment="Right"/>
+        </Grid>
+       </StackPanel>
+      </Border>
+      <TextBlock Name="StatsCoverage" Style="{StaticResource Quiet}" Margin="4,9,4,0" TextWrapping="Wrap"/>
+     </StackPanel>
+    </StackPanel>
     <StackPanel Name="Overview">
      <Button Name="SelectChat" HorizontalContentAlignment="Stretch" Padding="12,10" Background="{DynamicResource Card}">
       <DockPanel>

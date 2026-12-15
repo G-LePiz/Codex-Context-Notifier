@@ -147,7 +147,8 @@ namespace ContextNotifier {
         };
         win.Deactivated+=OnDeactivated;
         win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
-            if(Editing && Get<StackPanel>("ProjectPage").IsVisible && projectDetail!=null)BackToProject();
+            if(StatsOpen) CloseStats();
+            else if(Editing && Get<StackPanel>("ProjectPage").IsVisible && projectDetail!=null)BackToProject();
             else if(Editing) Cancel(); else if(pickerOpen) TogglePicker(); else Hide();
             e.Handled=true;
         }};
@@ -166,7 +167,8 @@ namespace ContextNotifier {
         var note=new TextBlock {Text="캐시·추론은 합계에 다시 더하지 않습니다.",Style=(Style)win.Resources["Quiet"],Margin=new Thickness(0,4,0,2)};
         Get<StackPanel>("Details").Children.Add(note);
         Click("Dismiss",Hide);
-        Click("Reload",Refresh);
+        Click("Reload",()=>{if(StatsOpen)LoadStats();else Refresh();});
+        InitStats();
         Click("Theme",()=>SetTheme(theme=="system"?"light":theme=="light"?"dark":"system"));
         Click("SelectChat",TogglePicker);
         Click("Expand",Expand);
@@ -192,7 +194,7 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            if (!win.IsVisible || closing || pickerOpen || updating || modal) return;
+            if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
             if(Editing) { ProjectTick(); return; }
             if(theme=="system" && light!=IsLight()) ApplyTheme();
             Refresh();
@@ -366,7 +368,7 @@ namespace ContextNotifier {
         }
         if(!Editing) Refresh();
     }
-    void OnDeactivated(object sender,EventArgs args) { if(!modal && !Editing) Hide(); }
+    void OnDeactivated(object sender,EventArgs args) { if(!modal && !Editing && !StatsOpen) Hide(); }
     void Hide() {
         if(modal || closing || !win.IsVisible)return;
         if(!Motion) { FinishHide(); return; }
@@ -379,9 +381,11 @@ namespace ContextNotifier {
     void FinishHide() {
         closing=false;
         win.Hide();
+        if(StatsOpen)CloseStats();
         Get<TextBlock>("Percent").BeginAnimation(PercentValue,null);
         Get<Border>("Fill").BeginAnimation(FrameworkElement.WidthProperty,null);
         SetPicker(false,false);
+        Get<Button>("OpenStats").Visibility=Visibility.Visible;
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
         setting=null;
@@ -510,7 +514,7 @@ namespace ContextNotifier {
         });
     }
     void Refresh() {
-        if(Editing || modal)return;
+        if(Editing || modal || StatsOpen)return;
         Get<Button>("Reload").IsEnabled=false;
         Request("snapshot "+(selected??""),r=>{
             Get<Button>("Reload").IsEnabled=true;
@@ -578,6 +582,7 @@ namespace ContextNotifier {
     }
     void Edit() {
         if(updating){++generation;updating=false;}
+        Get<Button>("OpenStats").Visibility=Visibility.Collapsed;
         Page("General");
         long window=current==null || delayed?0:current.window??0;
         Get<Border>("Limits").IsEnabled=window>=10000;
@@ -612,6 +617,7 @@ namespace ContextNotifier {
     }
     void Cancel() {
         setting=null;
+        Get<Button>("OpenStats").Visibility=Visibility.Visible;
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
         Refresh();

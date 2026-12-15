@@ -1,0 +1,138 @@
+"""Synthetic daily/weekly counter checks. No live app or account required."""
+from contextlib import closing
+from datetime import datetime,timedelta
+from pathlib import Path
+import json
+import runpy
+import sqlite3
+import tempfile
+import unittest
+from uuid import uuid4
+
+P = Path(__file__).resolve().parents[1]/"plugins"
+CORE = runpy.run_path(str(P/"context-notifier/dashboard.py"))
+REPORT = runpy.run_path(str(P/"context-notifier-tray/statistics.py"))["report"]
+
+
+class StatisticsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.data = self.home/"data"
+        for d in ("data","sessions","archived_sessions"):
+            (self.home/d).mkdir()
+        self.now = datetime(2026,12,15,12)
+        self.meta = sqlite3.connect(self.home/"state_1.sqlite")
+        self.addCleanup(self.meta.close)
+        self.meta.execute("""CREATE TABLE threads(id,creator_account_id,creator_user_id,cwd,
+            archived,source,attached_thread_parent_id,rollout_path,created_at)""")
+        self.meta.execute("CREATE TABLE thread_spawn_edges(child_thread_id)")
+        self.sid,self.path = self.chat()
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("CREATE TABLE tray_recent(session)")
+            db.execute("INSERT INTO tray_recent VALUES(?)",(self.sid,))
+
+    def chat(self,folder="team/project",account=1,user=2,archive=0,source="vscode",parent=None,suffix=False):
+        key = str(uuid4())
+        name = key+("_"+str(uuid4()) if suffix else "")+".jsonl"
+        path = self.home/("archived_sessions" if archive else "sessions")/name
+        path.write_text(json.dumps(dict(type="session_meta",payload=dict(id=key)))+"\n")
+        self.meta.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?)",
+                          (key,account,user,str(self.home/folder),archive,source,parent,str(path),
+                           (self.now-timedelta(days=60)).timestamp()))
+        self.meta.commit()
+        return key,path
+
+    def append(self,path,when,cumulative,used):
+        info=dict(total_token_usage=dict(total_tokens=cumulative),
+                  last_token_usage=dict(total_tokens=used,input_tokens=used-1,output_tokens=1,
+                                        cached_input_tokens=2,reasoning_output_tokens=1))
+        with path.open("a") as f:
+            f.write(json.dumps(dict(timestamp=when.astimezone().isoformat(),type="event_msg",ordinal=2,
+                                   payload=dict(type="token_count",info=info)))+"\n")
+
+    def report(self):
+        return REPORT(CORE,self.home,self.data,self.sid,self.now.timestamp())
+
+    def test_dates_and_sums(self):
+        total=0
+        for day in (30,29,9,8,7,6,2,1,0):
+            total+=10
+            self.append(self.path,self.now-timedelta(days=day,hours=12),total,10)
+        self.append(self.path,self.now+timedelta(seconds=1),total+5,5)
+        periods=self.report()["reports"]
+        self.assertEqual([p["overall"]["values"][0] for p in periods],[10,40,20,40,80])
+        self.assertEqual(periods[0]["overall"]["bars"][0],10)
+        self.assertEqual(periods[3]["first"],"2026-12-07")
+        self.assertEqual(periods[3]["last"],"2026-12-13")
+        self.assertEqual(periods[3]["overall"]["bars"],[10,10,10,0,0,0,10])
+        for p in periods:
+            v=p["overall"]
+            self.assertEqual(v["values"][0],sum(v["bars"]))
+            self.assertEqual(v["values"][0],sum(g["values"][0] for g in p["projects"]))
+
+    def test_duplicate_reset_partial_and_long_values(self):
+        for total,last in [(3000000000,3000000000),(3000000000,3000000000),(9,9),(20,11),(900,13)]:
+            self.append(self.path,self.now,total,last)
+        with self.path.open("ab") as f:
+            f.write(b'{"type":"event_msg","payload":{"type":"token_count","info":{}}}')
+        r=self.report()
+        o=r["reports"][0]["overall"]
+        self.assertEqual(o["values"],[3000000033,3000000029,4,8,4])
+        self.assertEqual(o["requests"],4)
+        self.assertEqual(r["coverage"]["duplicates"],1)
+        self.assertEqual(r["coverage"]["discontinuities"],2)
+
+    def test_coverage_scope_and_paths(self):
+        self.append(self.path,self.now,15,15)
+        key,arch=self.chat("second/project",archive=1,suffix=True)
+        self.append(arch,self.now,12,12)
+        for kwargs in (dict(account=3),dict(user=4),dict(source='{"subagent":{}}'),dict(parent=self.sid)):
+            self.append(self.chat(**kwargs)[1],self.now,900,900)
+        child,path=self.chat()
+        self.append(path,self.now,555,555)
+        self.meta.execute("INSERT INTO thread_spawn_edges VALUES(?)",(child,))
+        self.chat()[1].unlink()
+        other,unused=self.chat()
+        self.meta.execute("UPDATE threads SET rollout_path=? WHERE id=?",(str(self.path),other))
+        self.meta.commit()
+        before={p:p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()}
+        r=self.report()
+        self.assertEqual(before,{p:p.stat().st_mtime_ns for p in self.home.rglob("*") if p.is_file()})
+        self.assertEqual(r["coverage"]["unavailable"],2)
+        self.assertNotIn(str(self.home),json.dumps(r))
+        self.assertNotIn(self.sid,json.dumps(r))
+        p=r["reports"][0]
+        self.assertEqual(p["overall"]["values"][0],27)
+        self.assertEqual(len({v["label"] for v in p["projects"]}),2)
+        self.assertEqual(p["overall"]["chats"],2)
+
+    def test_latest_hook_owner_not_legacy_snapshot_fallback(self):
+        self.append(self.path,self.now,15,15)
+        latest,path=self.chat(account=3,suffix=True)
+        self.append(path,self.now,27,27)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("INSERT INTO tray_recent VALUES(?)",(latest,))
+        self.assertIn("error",self.report())
+        for stale in (None,self.sid):
+            auto=REPORT(CORE,self.home,self.data,stale,self.now.timestamp(),automatic=True)
+            self.assertEqual(auto["reports"][0]["overall"]["values"][0],27)
+        self.meta.execute("UPDATE threads SET creator_account_id=NULL WHERE id=?",(latest,))
+        self.meta.commit()
+        self.assertIn("error",REPORT(CORE,self.home,self.data,None,self.now.timestamp(),automatic=True))
+
+    def test_unknown_owner_and_empty_period(self):
+        self.assertFalse(self.report()["reports"][0]["projects"])
+        self.meta.execute("UPDATE threads SET creator_user_id=NULL")
+        self.meta.commit()
+        self.assertIn("error",self.report())
+
+    def test_window_baseline_and_replayed_history(self):
+        self.append(self.path,self.now-timedelta(days=31),20,20)
+        self.append(self.path,self.now-timedelta(days=29),20,20)
+        self.append(self.path,self.now-timedelta(days=5),120,100)
+        self.append(self.path,self.now,128,8)
+        self.meta.execute("UPDATE threads SET created_at=?",((self.now-timedelta(days=2)).timestamp(),))
+        self.meta.commit()
+        self.assertEqual(self.report()["reports"][4]["overall"]["values"][0],8)

@@ -300,6 +300,29 @@ namespace ContextNotifier {
             Console.WriteLine("Snapshot reuse / EOF / restart / in-flight recovery passed");
             t.CheckWidget(); t.CheckRecovery(); t.CheckMeter();
             t.CheckMotion();
+            t.theme="dark";t.ApplyTheme();
+            t.Press("OpenStats");t.Pump();
+            if(!t.StatsOpen || t.statistics==null || t.statistics.reports[1].overall.chats!=5)
+                throw new Exception("Statistics "+t.Get<TextBlock>("StatsLoading").Text);
+            t.Capture(export,"statistics");
+            t.Press("StatsNext");t.Pump();
+            if(t.Get<StackPanel>("StatsList").Children.Count!=1)throw new Exception("Stats pagination");
+            t.Press("StatsPrev");
+            ((Button)t.Get<StackPanel>("StatsList").Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(t.statsFocus==null || t.statsFocus.chats!=1)throw new Exception("Statistics filter");
+            t.theme="light";t.ApplyTheme();t.Capture(export,"statistics-project");
+            string filter=t.statsFocus.projectKey;
+            t.Press("Stats2");t.Pump();
+            if(t.statsFocus==null || t.statsFocus.projectKey!=filter)throw new Exception("Project switch");
+            t.Press("StatsReset");
+            for(int i=0;i<5;i++){
+                t.Press("Stats"+i);t.Pump();
+                if(t.Get<System.Windows.Controls.Primitives.UniformGrid>("StatsBars").Children.Count!=t.statistics.reports[i].overall.bars.Length)
+                    throw new Exception("Statistics graph");
+            }
+            t.Press("Reload");t.Pump();t.Press("OpenStats");t.Pump();
+            if(t.StatsOpen || t.statistics!=null || !t.Get<StackPanel>("Overview").IsVisible)throw new Exception("Statistics return");
+            Console.WriteLine("5 periods, chart, project filter, pagination, reload, return passed");
             t.theme="light"; t.ApplyTheme(); t.Capture(export,"light");
             t.theme="dark"; t.ApplyTheme(); t.Press("Expand"); t.Capture(export,"dark");
             if(!t.Get<StackPanel>("Details").IsVisible)throw new Exception("Details");
@@ -433,7 +456,7 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.14.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.15.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

@@ -177,6 +177,8 @@ def manage(home, dashboard, action, payload):
     if action == "boot":
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
+    if action=="statistics":
+        return runpy.run_path(str(ROOT/"statistics.py"))["report"](core,home,data,payload.get("sid"),automatic=payload.get("automatic") is True)
     if action=="project":
         return runpy.run_path(str(ROOT/"project.py"))["overview"](core,home,data,payload)
     if action=="chats":

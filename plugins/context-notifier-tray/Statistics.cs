@@ -1,0 +1,190 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Controls.Primitives;
+
+namespace ContextNotifier {
+ public sealed class TokenTotals {
+    public string label,projectKey;
+    public long[] bars;
+    public long?[] values;
+    public int chats,requests;
+ }
+ public sealed class TokenPeriod {
+    public string first,last;
+    public TokenTotals overall;
+    public TokenTotals[] projects;
+ }
+ public sealed class Coverage {
+    public int files,unavailable,duplicates,discontinuities,skipped;
+ }
+ public sealed partial class Reply {
+    public TokenPeriod[] reports;
+    public Coverage coverage;
+ }
+ public partial class Tray {
+    const int StatRows=4;
+    Reply statistics;
+    int statsPeriod=1,statsPage;
+    TokenTotals statsFocus;
+    bool StatsOpen {get {return Get<StackPanel>("Statistics").Visibility==Visibility.Visible;}}
+    void InitStats() {
+        Click("OpenStats",()=>{
+            if(StatsOpen){CloseStats();return;}
+            if(Editing || modal)return;
+            SetPicker(false,false);
+            Get<StackPanel>("Overview").Visibility=Visibility.Collapsed;
+            Get<StackPanel>("Statistics").Visibility=Visibility.Visible;
+            Get<TextBlock>("StatsLabel").Text="돌아가기";
+            LoadStats();
+        });
+        for(int i=0;i<5;i++){
+            int index=i;
+            Click("Stats"+i,()=>{statsPeriod=index;statsPage=0;DrawStats();});
+        }
+        Click("StatsReset",()=>{statsFocus=null;DrawStats();});
+        Click("StatsPrev",()=>{statsPage--;DrawStats();});
+        Click("StatsNext",()=>{statsPage++;DrawStats();});
+    }
+    void CloseStats() {
+        ++generation;
+        updating=false;
+        statistics=null;statsFocus=null;
+        Get<StackPanel>("StatsList").Children.Clear();
+        Get<UniformGrid>("StatsBars").Children.Clear();
+        Get<TextBlock>("StatsScope").Text="";
+        Get<TextBlock>("StatsScope").ToolTip=null;
+        Get<Button>("Reload").IsEnabled=true;
+        Get<TextBlock>("StatsLabel").Text="통계";
+        Get<StackPanel>("Statistics").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Overview").Visibility=Visibility.Visible;
+        if(win.IsVisible)Refresh();
+    }
+    void LoadStats() {
+        Notice("");
+        statistics=null;statsFocus=null;statsPage=0;
+        Get<Button>("Reload").IsEnabled=false;
+        Get<StackPanel>("StatsBody").Visibility=Visibility.Collapsed;
+        var message=Get<TextBlock>("StatsLoading");
+        message.Text="이 PC의 사용량 기록을 집계하고 있습니다…";
+        message.Visibility=Visibility.Visible;
+        Request("statistics",r=>{
+            if(!StatsOpen)return;
+            Get<Button>("Reload").IsEnabled=true;
+            if(r.reports==null || r.coverage==null){message.Text=r.error??"기록을 확인할 수 없습니다.";return;}
+            statistics=r;
+            message.Visibility=Visibility.Collapsed;
+            Get<StackPanel>("StatsBody").Visibility=Visibility.Visible;
+            DrawStats();
+        },new {sid=selected,automatic=selected==null});
+    }
+    void StatMetric(string panel,string label,long? count,string part,long? subset) {
+        var column=Get<StackPanel>(panel);
+        column.Children.Clear();
+        column.Children.Add(new TextBlock {Text=label,Style=(Style)win.Resources["Quiet"]});
+        column.Children.Add(new TextBlock {Text=Num(count),FontSize=16,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,3,0,3)});
+        column.Children.Add(new TextBlock {Text=part+"  "+Num(subset),Style=(Style)win.Resources["Quiet"]});
+    }
+    void DrawStats() {
+        if(statistics==null)return;
+        var periodData=statistics.reports[statsPeriod];
+        if(statsFocus!=null) {
+            var match=Array.Find(periodData.projects,p=>p.projectKey==statsFocus.projectKey);
+            statsFocus=match??new TokenTotals {label=statsFocus.label,projectKey=statsFocus.projectKey,
+                values=new long?[]{0,0,0,0,0},bars=new long[periodData.overall.bars.Length]};
+        }
+        var slice=statsFocus??periodData.overall;
+        for(int i=0;i<5;i++){
+            var tab=Get<Button>("Stats"+i);
+            tab.SetResourceReference(Control.ForegroundProperty,i==statsPeriod?"Accent":"Muted");
+            if(i==statsPeriod)tab.SetResourceReference(Control.BackgroundProperty,"Card");
+            else tab.Background=Brushes.Transparent;
+        }
+        var scope=Get<TextBlock>("StatsScope");
+        scope.Text=slice.label;scope.ToolTip=slice.label;
+        Get<TextBlock>("StatsTotal").Text=Num(slice.values[0]);
+        Get<TextBlock>("StatsDates").Text=periodData.first==periodData.last?periodData.first:periodData.first.Substring(5)+" – "+periodData.last.Substring(5);
+        Get<TextBlock>("StatsActivity").Text="활성 채팅 "+Num(slice.chats)+"개   ·   사용량 기록 "+Num(slice.requests)+"건";
+        StatMetric("StatsInputs","입력",slice.values[1],"캐시",slice.values[3]);
+        StatMetric("StatsOutputs","출력",slice.values[2],"추론",slice.values[4]);
+        DrawBars(slice,DateTime.ParseExact(periodData.first,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
+        var projects=periodData.projects;
+        var rows=Get<StackPanel>("StatsList").Children;
+        rows.Clear();
+        Get<TextBlock>("StatsProjects").Text="프로젝트별 비중  ·  "+projects.Length+"개";
+        Get<Button>("StatsReset").IsEnabled=statsFocus!=null;
+        int pages=(projects.Length+StatRows-1)/StatRows;
+        statsPage=Math.Max(0,Math.Min(statsPage,pages-1));
+        for(int i=statsPage*StatRows;i<Math.Min((statsPage+1)*StatRows,projects.Length);i++)
+            AddShare(projects[i],periodData.overall.values[0].Value);
+        Get<Grid>("StatsPages").Visibility=pages>1?Visibility.Visible:Visibility.Collapsed;
+        Get<Button>("StatsPrev").IsEnabled=statsPage>0;
+        Get<Button>("StatsNext").IsEnabled=statsPage+1<pages;
+        Get<TextBlock>("StatsIndex").Text=(statsPage+1)+" / "+pages;
+        var c=statistics.coverage;
+        var footer=Get<TextBlock>("StatsCoverage");
+        footer.Text=(selected==null?"이 PC · 최근 활동 계정":"이 PC · 고정 채팅 계정")+"  ·  "+statistics.checkedAt+" 집계";
+        if(c.unavailable+c.skipped+c.discontinuities>0) {
+            footer.Text+="\n부분 집계";
+            if(c.unavailable>0)footer.Text+="  ·  파일 미확인 "+c.unavailable+"개";
+            if(c.discontinuities>0)footer.Text+="  ·  누적 불연속 "+c.discontinuities+"건";
+            if(c.skipped>0)footer.Text+="  ·  제외 "+c.skipped+"건";
+        }
+        footer.ToolTip="최근 30일 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
+    }
+    void DrawBars(TokenTotals slice,DateTime first) {
+        var bars=Get<UniformGrid>("StatsBars");
+        bars.Children.Clear();
+        var series=slice.bars;
+        bars.Columns=series.Length;
+        long peak=0;
+        foreach(long n in series)peak=Math.Max(peak,n);
+        bool hourly=statsPeriod==0;
+        Func<int,string> tick=i=>hourly?i.ToString("00")+"시":first.AddDays(i).ToString("MM-dd");
+        Get<TextBlock>("StatsLeft").Text=tick(0);
+        Get<TextBlock>("StatsMid").Text=series.Length<3?"":tick(series.Length/2);
+        Get<TextBlock>("StatsRight").Text=series.Length==1?"":tick(series.Length-1);
+        Get<TextBlock>("StatsEmpty").Visibility=peak==0?Visibility.Visible:Visibility.Collapsed;
+        for(int i=0;i<series.Length;i++){
+            long n=series[i];
+            bool future=hourly && i>Int32.Parse(statistics.checkedAt.Substring(0,2));
+            var column=new Grid {Height=100,Background=Brushes.Transparent,ToolTip=tick(i)+"  ·  "+(future?"집계 전":Num(n)+" 토큰")};
+            var bar=new Border {CornerRadius=new CornerRadius(4,4,0,0),MaxWidth=42,
+                Margin=new Thickness(series.Length>7?1:4,0,series.Length>7?1:4,0),VerticalAlignment=VerticalAlignment.Bottom,
+                Height=n==0?0:Math.Max(2,78.0*n/peak),Background=Gradient("#3989F3","#12BCA6"),Opacity=n==peak?1:.7};
+            column.Children.Add(bar);
+            if(n>0 && n==peak && series.Length<=7) {
+                string high=n>=100000000?(n/100000000.0).ToString("0.#")+"억":
+                    n>=10000?(n/10000.0).ToString(n>=1000000?"0":"0.#")+"만":Num(n);
+                var mark=new TextBlock {Text=high,FontSize=12,
+                    HorizontalAlignment=HorizontalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+                mark.SetResourceReference(TextBlock.ForegroundProperty,"Accent");
+                column.Children.Add(mark);
+            }
+            bars.Children.Add(column);
+        }
+    }
+    void AddShare(TokenTotals project,long total) {
+        double share=(double)project.values[0].Value/total;
+        var stack=new StackPanel();
+        var row=new DockPanel();
+        var number=new TextBlock {Text=Num(project.values[0])+"   "+(100*share).ToString("0.0")+"%",FontSize=13,Margin=new Thickness(8,0,0,0)};
+        DockPanel.SetDock(number,Dock.Right);
+        row.Children.Add(number);
+        row.Children.Add(new TextBlock {Text=project.label,TextTrimming=TextTrimming.CharacterEllipsis});
+        stack.Children.Add(row);
+        var track=new Border {Height=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,5,0,0)};
+        track.SetResourceReference(Border.BackgroundProperty,"Track");
+        var fill=new Border {CornerRadius=new CornerRadius(2),HorizontalAlignment=HorizontalAlignment.Left,Background=Gradient("#3989F3","#12BCA6")};
+        track.SizeChanged+=delegate {fill.Width=track.ActualWidth*share;};
+        track.Child=fill;
+        stack.Children.Add(track);
+        var button=new Button {Content=stack,ToolTip=project.label,Padding=new Thickness(5,6,5,6),HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        if(statsFocus==project)button.SetResourceReference(Control.BackgroundProperty,"Card");
+        WireHover(button);
+        button.Click+=delegate {statsFocus=project;DrawStats();};
+        Get<StackPanel>("StatsList").Children.Add(button);
+    }
+ }
+}

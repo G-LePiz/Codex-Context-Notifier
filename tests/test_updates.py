@@ -18,7 +18,7 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
-        self.release = dict(sha="a"*40, latestCore="0.11.1", latestTray="0.14.1")
+        self.release = dict(sha="a"*40, latestCore="0.11.1", latestTray="0.15.1")
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
 
     def test_cache_downgrade_offline_and_revision(self):
