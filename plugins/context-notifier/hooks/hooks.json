@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
+            "command": "python3 -I -S -B \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 20
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
+            "command": "python3 -I -S -B \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
+            "command": "python3 -I -S -B \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
+            "command": "python3 -I -S -B \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${PLUGIN_ROOT}/hooks/notify.py\"",
+            "command": "python3 -I -S -B \"${PLUGIN_ROOT}/hooks/notify.py\"",
             "commandWindows": "cmd.exe /d /v:off /c if defined PLUGIN_ROOT \"%PLUGIN_ROOT%\\hooks\\run hook.cmd\"",
             "timeout": 5
           }

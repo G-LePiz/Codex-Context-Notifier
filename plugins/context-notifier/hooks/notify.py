@@ -6,7 +6,6 @@ import runpy
 import sqlite3
 import sys
 import time
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -97,16 +96,16 @@ def detail_reply(sample=None, threshold=None, limit=None, compacted=None):
                                    "additionalContext": "\n".join(lines)}}
 
 
-def recent_samples(path, after):
+def recent_samples(path, after, limit_bytes=LOOKBACK_BYTES):
     """Read only complete records in a bounded tail of this chat's rollout."""
     if not path:
         return None
     with open(path, "rb") as stream:
         end = stream.seek(0, os.SEEK_END)
-        start = max(after if after <= end else 0, end - LOOKBACK_BYTES, 0)
+        start = max(after if after <= end else 0, end - limit_bytes, 0)
         # Include the delimiter before the range so whole lines at 'after' survive.
         stream.seek(max(0, start - 1))
-        data = stream.read(LOOKBACK_BYTES + 1)
+        data = stream.read(limit_bytes + 1)
     if start:
         _, _, data = data.partition(b"\n")
     for line in reversed(data.split(b"\n")[:-1]):
@@ -156,6 +155,7 @@ def local_settings(home, cwd):
     for path in dict.fromkeys(files):
         if path.is_file():
             with path.open("rb") as stream:
+                import tomllib
                 settings.update(tomllib.load(stream))
     return settings
 
@@ -266,11 +266,11 @@ def handle(event, data_dir, home, delivery=None):
             fresh = alerts["enqueue"](queue, session, path, event.get("trigger"), prefs["completion"])
         if delivery is not None:
             delivery["fresh"] = fresh
-    db = sqlite3.connect(main, timeout=1)
+    db = sqlite3.connect(main, timeout=.08 if name=="PreToolUse" else 1)
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cycles (session TEXT PRIMARY KEY, warned INTEGER, offset INTEGER)")
         try:
-            alerts["recover"](db, queue, session, WAIT_FOR_LOW)
+            alerts["recover"](db, queue, session, WAIT_FOR_LOW, .04 if name=="PreToolUse" else .5)
         except (sqlite3.DatabaseError, OSError) as exc:
             issue(delivery, "store" if getattr(exc, "sqlite_errorname", "") == "SQLITE_BUSY" else "recovery", exc)
             # A damaged auxiliary journal must not disable every future hook.
@@ -297,9 +297,15 @@ def handle(event, data_dir, home, delivery=None):
             message = STARTING
             # Before the first compaction, its start event can substitute for a missing sample.
             if name != "PreCompact" or state is not None or prefs["multi"]:
-                samples = recent_samples(path, offset)
+                # Most tool events only need the latest counter. Never shorten the
+                # scan for rearming or smart warnings, which use earlier samples.
+                short = name=="PreToolUse" and state!=WAIT_FOR_LOW and not prefs["smart"]
+                samples = recent_samples(path, offset, 32768 if short else LOOKBACK_BYTES)
                 try:
                     sample = next(samples, None)
+                    if short and sample is None:
+                        samples = recent_samples(path,offset)
+                        sample = next(samples,None)
                 except (OSError, TypeError, ValueError) as exc:
                     issue(delivery, "transcript", exc)
                     if not query and command not in alerts["REPORTS"]:

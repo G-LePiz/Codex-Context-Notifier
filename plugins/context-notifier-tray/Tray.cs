@@ -45,6 +45,12 @@ namespace ContextNotifier {
     bool delayed;
     DateTime lastSuccess, lastFailure;
     int failures, readerRestarts;
+    bool DeferSnapshot() {
+        if(failures<2)return false;
+        double seconds=Math.Min(60,10*(1<<Math.Min(3,failures-2)));
+        var elapsed=(DateTime.UtcNow-lastFailure).TotalSeconds;
+        return elapsed>=0 && elapsed<seconds;
+    }
     bool readerStarted;
     string failureReason;
     static string FailureReason(string category) {
@@ -196,6 +202,7 @@ namespace ContextNotifier {
         timer.Tick+=delegate {
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
             if(Editing) { ProjectTick(); return; }
+            if(DeferSnapshot())return;
             if(theme=="system" && light!=IsLight()) ApplyTheme();
             Refresh();
         };

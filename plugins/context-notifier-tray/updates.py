@@ -54,6 +54,8 @@ def latest():
 
 
 def check(auto, core=INSTALLED, tray=ROOT):
+    if (tray/"PINNED.json").is_file():
+        return {"error":"고정 설치 · 다음 버전은 검토 후 수동으로 교체하세요."}
     path = APP/"versions.json"
     now = time.time()
     try:
@@ -114,6 +116,8 @@ def clean_marketplace(root):
 
 
 def install(scope, sha):
+    if (ROOT/"PINNED.json").is_file():
+        raise ValueError("Pinned installation")
     if scope not in ("core","tray","both"):
         raise ValueError("scope")
     release = latest()

@@ -15,10 +15,22 @@ LABELS = {
 def record(data, name, problem):
     if not data or name not in HOOKS or os.environ.get("CONTEXT_NOTIFIER_HEALTH") == "0":
         return False
-    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    instant = datetime.now(timezone.utc)
+    now = instant.isoformat(timespec="milliseconds")
     stage, reason = problem or (None, None)
     try:
-        with closing(sqlite3.connect(data / "health.sqlite3", timeout=.04)) as db, db:
+        with closing(sqlite3.connect(data / "health.sqlite3", timeout=.01 if name=="PreToolUse" else .04)) as db, db:
+            if name=="PreToolUse" and not problem:
+                # Never request a writer lock for a repeated success within a minute.
+                try:
+                    row = db.execute("SELECT last_ok,last_issue FROM outcomes WHERE hook=?", (name,)).fetchone()
+                except sqlite3.OperationalError as exc:
+                    if getattr(exc,"sqlite_errorcode",None)!=sqlite3.SQLITE_ERROR:
+                        raise
+                    row = None
+                if row and row[0] and (not row[1] or row[1]<row[0]):
+                    if 0 <= (instant-datetime.fromisoformat(row[0])).total_seconds() < 60:
+                        return True
             db.execute("""CREATE TABLE IF NOT EXISTS outcomes(
                 hook TEXT PRIMARY KEY, last_ok TEXT, last_issue TEXT, stage TEXT, reason TEXT)""")
             if problem:
@@ -32,7 +44,7 @@ def record(data, name, problem):
                     ON CONFLICT(hook) DO UPDATE SET last_ok=excluded.last_ok
                     WHERE last_ok IS NULL OR last_ok<excluded.last_ok""", (name, now))
         return True
-    except (OSError, sqlite3.Error):
+    except (OSError, sqlite3.Error, ValueError, TypeError):
         return False
 
 

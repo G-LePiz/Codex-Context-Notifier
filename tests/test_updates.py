@@ -18,8 +18,17 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
-        self.release = dict(sha="a"*40, latestCore="0.13.1", latestTray="0.17.1")
+        self.release = dict(sha="a"*40, latestCore="0.13.2", latestTray="0.17.2")
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
+
+    def test_pin_stops_check_and_install_before_network(self):
+        (self.home/"PINNED.json").write_text("{}")
+        self.u["ROOT"]=self.home
+        for mode in (True, False):
+            self.assertIn("고정", self.u["check"](mode,CORE,self.home)["error"])
+        with self.assertRaisesRegex(ValueError,"Pinned"):
+            self.u["install"]("both","a"*40)
+        self.u["latest"].assert_not_called()
 
     def test_cache_downgrade_offline_and_revision(self):
         check = self.u["check"]

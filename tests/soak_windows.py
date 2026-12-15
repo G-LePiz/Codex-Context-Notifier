@@ -1,0 +1,151 @@
+"""Windows plugin soak test. Never touches Desktop or any real profile."""
+from stability_windows import (Path, ct, counters, stats, ThreadPoolExecutor, clock,
+                               sys, json, uuid, sqlite3, os, subprocess, tempfile, time)
+from datetime import datetime, timezone
+from threading import Timer
+import shutil
+
+
+def awake():
+    ticks = ct.c_ulonglong()
+    if not ct.windll.kernel32.QueryUnbiasedInterruptTime(ct.byref(ticks)):
+        raise OSError("awake clock")
+    return ticks.value / 10_000_000
+
+
+def soak(home, smoke):
+    root = Path(__file__).resolve().parents[1]
+    report = root/'docs'/('soak-smoke.json' if smoke else 'soak-windows.json')
+    data = home/'plugins/data/context-notifier-context-notifier-local'
+    data.mkdir(parents=True)
+    (home/'sessions').mkdir()
+    shutil.copytree(root/'plugins',home/'package')
+    core = home/'package/context-notifier'
+    worker = home/'package/context-notifier-tray/snapshot.py'
+    env = dict(os.environ, CODEX_HOME=str(home), LOCALAPPDATA=str(home), APPDATA=str(home),
+               PLUGIN_DATA=str(data), PLUGIN_ROOT=str(core))
+    hooks = json.loads((core/'hooks/hooks.json').read_bytes())['hooks']
+    ids = [str(uuid.uuid4()) for _ in range(6)]
+    files = [home/'sessions'/(sid+'.jsonl') for sid in ids]
+    used = [1000*(i+1) for i in range(6)]
+    def sample(i):
+        msg = dict(type='event_msg', timestamp=datetime.now(timezone.utc).isoformat(),
+                   payload=dict(type='token_count',info=dict(model_context_window=258400,
+                                last_token_usage=dict(total_tokens=used[i]))))
+        with files[i].open('ab') as f:
+            f.write(json.dumps(msg).encode()+b'\n')
+
+    wall = []
+    def fire(i, name='PreToolUse'):
+        event = dict(session_id=ids[i],transcript_path=str(files[i]),cwd=str(home),
+                     trigger='auto',prompt='fixture',hook_event_name=name)
+        start = clock()
+        r = subprocess.run(hooks[name][0]['hooks'][0]['commandWindows'],env=env,
+                           input=json.dumps(event).encode(),timeout=12,capture_output=True,check=True)
+        if r.stderr:
+            raise RuntimeError("hook stderr")
+        if name=='PreToolUse':
+            wall.append((clock()-start)*1000)
+        return json.loads(r.stdout or b'{}').get('systemMessage','')
+
+    db = sqlite3.connect(home/'state_5.sqlite')
+    db.execute("CREATE TABLE threads(id,creator_account_id,creator_user_id,archived,name,title,rollout_path,cwd,model)")
+    for i,sid in enumerate(ids):
+        files[i].write_bytes((b'{"a":"'+b'x'*1015+b'"}\n')*(8192 if i%2 else 1))
+        sample(i)
+        db.execute("INSERT INTO threads VALUES(?,1,2,0,'test','',?,?,'test')",(sid,str(files[i]),str(home)))
+    db.commit()
+    db.close()
+    for i in range(6):
+        fire(i,'UserPromptSubmit')
+    p = subprocess.Popen([sys.executable,'-I','-B',worker,core/'dashboard.py'],env=env,
+                         stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+    meta = dict(startUTC=datetime.now(timezone.utc).isoformat(), state='running', switches=0,
+                cycles=0, maxGap=0, samples=[], readerPID=p.pid)
+    started = last = awake()
+    elapsed = []
+    def save():
+        meta.update(awakeSeconds=round(awake()-started,2), reader=stats(elapsed) if elapsed else {},
+                    hooks=stats(wall) if wall else {}, lastUTC=datetime.now(timezone.utc).isoformat())
+        stage = report.with_suffix('.tmp')
+        stage.write_text(json.dumps(meta,indent=2)+'\n',encoding='utf8')
+        stage.replace(report)
+
+    prev = None
+    def select(i):
+        nonlocal prev
+        timer = Timer(12,p.kill)
+        timer.start()
+        try:
+            start = clock()
+            p.stdin.write((ids[i]+'\n').encode())
+            p.stdin.flush()
+            item = json.loads(p.stdout.readline())['current']
+            elapsed.append(1000*(clock()-start))
+            if item['sid']!=ids[i] or item['used']!=used[i]:
+                raise RuntimeError('wrong session or usage')
+            meta['switches']+=int(prev is not None and prev!=i)
+            prev=i
+        finally:
+            timer.cancel()
+
+    try:
+        for n in range(121):
+            select(n%6)
+        save()
+        with ThreadPoolExecutor(4) as pool:
+            n=0
+            while True:
+                now=awake()
+                meta['maxGap']=max(meta['maxGap'],round(now-last,2))
+                last=now
+                i=n%6
+                if n%60==0:
+                    used[i]=241000
+                    sample(i)
+                    if sum(bool(x) for x in pool.map(fire,[i]*4))!=1:
+                        raise RuntimeError('warning count')
+                    select(i)
+                    fire(i,'PreCompact')
+                    if '완료' not in fire(i,'PostCompact'):
+                        raise RuntimeError('completion')
+                    used[i]=1000*(i+1)
+                    sample(i)
+                    fire(i,'Stop')
+                    meta['cycles']+=1
+                used[i]+=1
+                sample(i)
+                if n%4==0:
+                    jobs=[pool.submit(fire,(i+j)%6) for j in range(4)]
+                    select((i+1)%6)
+                    for job in jobs:
+                        job.result()
+                select(i)
+                if n%20==0:
+                    meta['samples'].append(dict(t=round(now-started),**counters(int(p._handle))))
+                if n%4==0:
+                    save()
+                n+=1
+                if (smoke and n>=6) or now-started>=28800:
+                    break
+                if not smoke:
+                    time.sleep(max(0,15-(awake()-now)))
+        meta['end']=counters(int(p._handle))
+        p.stdin.close()
+        if p.wait(timeout=10)!=0:
+            raise RuntimeError('worker exit')
+        meta['state']='complete'
+    except BaseException as exc:
+        meta.update(state='failed',error=type(exc).__name__)
+        raise
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        save()
+        print(meta['state'],meta['switches'],meta['awakeSeconds'],flush=True)
+
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        soak(Path(tmp),'--smoke' in sys.argv)

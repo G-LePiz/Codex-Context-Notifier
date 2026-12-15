@@ -75,10 +75,10 @@ def record(db, sid, kind, stamp):
                "(SELECT stamp FROM alerts WHERE session=? ORDER BY stamp DESC LIMIT ?)", (sid, sid, KEEP))
 
 
-def recover(db, store, sid, wait_state):
+def recover(db, store, sid, wait_state, timeout=.5):
     if not store.exists() or store.stat().st_size == 0:
         return False
-    with closing(sqlite3.connect(store, timeout=.5)) as queue:
+    with closing(sqlite3.connect(store, timeout=timeout)) as queue:
         if not queue.execute("SELECT 1 FROM sqlite_master WHERE name='completions' AND type='table'").fetchone():
             return False
         rows = queue.execute("SELECT rowid,offset,stamp,kind FROM completions WHERE session=? AND pending=1 "

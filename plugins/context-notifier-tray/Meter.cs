@@ -147,7 +147,7 @@ namespace ContextNotifier {
             if(hoverTicks<3 && ++hoverTicks==3)ShowMini();
         };
         background.Tick+=delegate {
-            if(win.IsVisible || updating || disposed)return;
+            if(win.IsVisible || updating || disposed || DeferSnapshot())return;
             // Keep the 5 s wake check. Skip two snapshots only on an idle desktop.
             if(!mini.IsVisible && IdleDesktop() && ++idleTicks<3)return;
             idleTicks=0;

@@ -22,20 +22,30 @@ def failure(exc):
 def serve(dashboard, home):
     sources = [dashboard, dashboard.parent / "hooks/notify.py",
                dashboard.parent / "hooks/archive_policy.py"]
+    manifest = dashboard.with_name("plugin.json")
+    sources.append(manifest)
+
+    def signature():
+        return [(s.st_mtime_ns, s.st_size, s.st_ino) for s in (p.stat() for p in sources)]
+
     revision = request = None
     for line in sys.stdin.buffer:
         try:
             sid = line.strip().decode("ascii")
-            current = []
-            for source in sources:
-                stat = source.stat()
-                current.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+            current = signature()
             if current != revision:
+                info = json.loads(manifest.read_bytes())
+                if (info["name"] != "context-notifier" or
+                        tuple(map(int, info["version"].split("-")[0].split("."))) < (0,6,3)):
+                    raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
             result = request(home, "snapshot", [sid] if sid else [])
+            if signature() != current:
+                raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
                 RecursionError, sqlite3.Error, ImportError, SyntaxError) as exc:
+            revision = request = None
             result = {"failure": failure(exc), "error": "로컬 기록이나 설정을 확인할 수 없습니다. 권한과 파일을 확인하세요."}
         print(json.dumps(result, ensure_ascii=True), flush=True)
 

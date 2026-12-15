@@ -17,6 +17,8 @@ class WorkerTests(unittest.TestCase):
             (root / "hooks").mkdir()
             for name in ("notify", "archive_policy"):
                 (root / "hooks" / (name + ".py")).touch()
+            manifest = root / "plugin.json"
+            manifest.write_text('{"name":"context-notifier","version":"0.13.1"}')
             source = root / "dashboard.py"
             with subprocess.Popen([sys.executable, "-I", "-B", TRAY / "snapshot.py", source],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -33,6 +35,11 @@ class WorkerTests(unittest.TestCase):
                     source.write_text("def request(*args): raise PermissionError('private-title')")
                     self.assertEqual(poll()["failure"], "permission")
                     source.write_text("def request(*args): return {'choices': [], 'current': None}")
+                    self.assertEqual(poll()["choices"], [])
+                    original = manifest.read_bytes()
+                    manifest.write_bytes(b"{")
+                    self.assertEqual(poll()["failure"], "format")
+                    manifest.write_bytes(original)
                     self.assertEqual(poll()["choices"], [])
                     # Same length and timestamp, different file identity.
                     stamp = source.stat().st_mtime_ns

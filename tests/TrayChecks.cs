@@ -358,6 +358,24 @@ namespace ContextNotifier {
             ((Button)items[items.Count-1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
             if(t.pickerOpen || t.Get<Border>("Picker").IsVisible || t.current==null||t.current.sid!=t.selected)throw new Exception("Switch failed");
             Console.WriteLine("Selected "+t.current.sid+" "+t.current.used);
+            if(Environment.GetEnvironmentVariable("CONTEXT_TEST_SWITCHES")=="1") {
+                for(int turn=0; turn<120; turn++) {
+                    var oldId=t.current.sid;
+                    t.Press("SelectChat"); t.Pump();
+                    var buttons=t.Get<StackPanel>("Options").Children;
+                    if(!t.pickerOpen || buttons.Count!=3)throw new Exception("Missing test chats");
+                    ((Button)buttons[1+turn%2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    t.Pump(450);
+                    for(int retry=0;retry<20 && (t.current==null || t.current.sid!=t.selected);retry++)t.Pump(100);
+                    var expected=turn%2==0?151164:21987;
+                    var percent=turn%2==0?"58.5%":"8.5%";
+                    var text=t.Get<TextBlock>("Percent");
+                    if(t.pickerOpen || t.current==null || t.current.sid==oldId || t.current.sid!=t.selected ||
+                       t.current.used!=expected || !text.IsVisible || text.Text!=percent)
+                        throw new Exception("Switch "+turn+" "+text.Text);
+                }
+                Console.WriteLine("WPF picker: 120 verified switches");
+            }
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
             if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
@@ -470,7 +488,18 @@ namespace ContextNotifier {
                 t.Press("Warn");
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.0"))throw new Exception("Versions");
+            string savedCore=t.setting.core;
+            t.setting.core="0.9.0";
+            t.ShowVersions();
+            if(!t.Get<TextBlock>("Versions").Text.Contains("조합 확인 필요"))throw new Exception("Version pair");
+            t.setting.core=savedCore;
+            t.ShowVersions();
+            t.failures=2; t.lastFailure=DateTime.UtcNow;
+            if(!t.DeferSnapshot())throw new Exception("Backoff");
+            t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
+            if(t.DeferSnapshot())throw new Exception("Retry");
+            t.failures=0; t.lastFailure=default(DateTime);
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.1"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

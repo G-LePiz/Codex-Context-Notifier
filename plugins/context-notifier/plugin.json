@@ -1,6 +1,6 @@
 {
   "name": "context-notifier",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "최근 요청의 토큰 내역과 예상 압축 시점을 조회하고 압축 알림과 장기 미사용 채팅 자동 보관을 관리합니다.",
   "extensions": {
     "com.openai": {

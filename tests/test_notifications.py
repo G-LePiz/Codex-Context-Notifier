@@ -48,6 +48,18 @@ class HookTests(unittest.TestCase):
     def fire(self, name, **extra):
         return self.output(name, **extra).get("systemMessage")
 
+    def test_short_tail_fallback_and_health_sampling(self):
+        self.sample(380000)
+        with self.log.open("ab") as stream:
+            stream.write(b'{"test":"' + b'x'*65536 + b'"}\n')
+        self.assertIsNotNone(self.fire("PreToolUse"))
+        with sqlite3.connect(self.root/"data/health.sqlite3") as db:
+            query = "SELECT last_ok FROM outcomes WHERE hook='PreToolUse'"
+            before = db.execute(query).fetchone()[0]
+            self.assertIsNone(self.fire("PreToolUse"))
+            self.assertEqual(db.execute(query).fetchone()[0], before)
+        db.close()
+
     def test_resume_and_recommendation_hooks(self):
         def ask(prompt,**extra):
             return self.output("UserPromptSubmit",prompt=prompt,**extra)["hookSpecificOutput"]["additionalContext"]
@@ -407,7 +419,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 0.13.0", ask("컨텍스트 진단"))
+        self.assertIn("본체 0.13.1", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

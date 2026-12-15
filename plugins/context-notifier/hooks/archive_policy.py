@@ -1,8 +1,6 @@
 """Daily archive eligibility. Only the desktop's registered tool can archive chats."""
-import hashlib
 import json
 import os
-import shlex
 import sqlite3
 import sys
 import time
@@ -10,7 +8,6 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import date
 from pathlib import Path
-from uuid import UUID, uuid4
 
 DAYS = 30
 ON = "자동 보관 켜기"
@@ -28,10 +25,12 @@ RULE = dict(percent=90, warning=True, completion=True, multi=False, smart=False,
 
 
 def chat_key(sid):
+    import hashlib
     return "c:"+hashlib.sha256(sid.encode()).hexdigest()
 
 
 def scope_keys(cwd=None, sid=None):
+    import hashlib
     keys = ["global"]
     if cwd and sid:
         project = os.path.normcase(os.path.normpath(str(cwd).removeprefix("\\\\?\\")))
@@ -79,6 +78,9 @@ def preferences(data, cwd=None, sid=None):
                 row = db.execute("SELECT since FROM usage_watch WHERE id=1").fetchone()
                 if row and type(row[0]) is int:
                     defaults["watchSince"] = row[0]
+            # Avoid path normalization and hashing when no scoped rules exist.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='alert_profiles' AND type='table'").fetchone():
+                return defaults
             rules = profiles(db, scope_keys(cwd,sid), defaults)
             return dict(defaults, **next(r for r in reversed(rules) if r))
     except (sqlite3.Error, OSError, ValueError, TypeError):
@@ -101,6 +103,7 @@ def latest_store(home, name):
 
 
 def groups(home, current, cutoff, excluded=()):
+    from uuid import UUID
     # Read only metadata. Account visibility, live activity and desktop pins are
     # checked separately by the desktop immediately before each archive call.
     store = latest_store(home, "state")
@@ -149,6 +152,13 @@ def groups(home, current, cutoff, excluded=()):
 
 
 def next_action(db, command, today):
+    from uuid import uuid4
+    # Common no-op path. Recheck under the lock when work might be due.
+    if command not in (ON,OFF) and db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='policy'").fetchone():
+        current = db.execute(SETTINGS).fetchone()
+        if current and (not current[0] or current[1]>=today):
+            return None,None
     db.execute("""CREATE TABLE IF NOT EXISTS policy
                   (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, day TEXT, permit TEXT)""")
     with db:
@@ -195,6 +205,7 @@ def exclusions(db):
 
 
 def exclude(data, sid, enabled):
+    from uuid import UUID
     if str(UUID(sid)) != sid or type(enabled) is not bool:
         raise ValueError("Invalid exclusion")
     with closing(sqlite3.connect(data/"archive.sqlite3", timeout=1)) as db, db:
@@ -278,6 +289,8 @@ OUTCOMES = {"ok":"보관 완료","skip":"보호 또는 조건 변경","check":"�
 
 
 def record_batch(data,current,permit,target):
+    from uuid import UUID
+    import hashlib
     entries=target.removeprefix("log-").split("_")
     if not permit or len(entries)>20:
         raise ValueError("invalid batch")
@@ -329,7 +342,7 @@ def archive_hook(event, data, home):
                      "설정 → 보관된 채팅에서 복원할 수 있습니다. 전체 "+str(len(rows))+"건. "+json.dumps(rows[:20],ensure_ascii=False))
     if command in ("자동 보관 예정","자동 보관 제외","자동 보관 제외 해제","자동 보관 제외 목록"):
         return archive_command(command,data,home,session)
-    with closing(sqlite3.connect(data / "archive.sqlite3", timeout=2)) as db:
+    with closing(sqlite3.connect(data / "archive.sqlite3", timeout=2 if command in (ON,OFF) else .12)) as db:
         note, permit = next_action(db, command, date.today().isoformat())
         days = archive_days(db) if permit or note == INTRO else DAYS
         if note == INTRO:
@@ -348,6 +361,7 @@ def archive_hook(event, data, home):
     if os.name == "nt":
         check = "& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in args)
     else:
+        import shlex
         check = shlex.join(args)
     script = Path(__file__).with_name("archive-desktop.js").read_text(encoding="utf-8")
     script += "\ntext(await archiveIdleChats(tools, " + json.dumps(check) + ", " + str(days) + "));"
