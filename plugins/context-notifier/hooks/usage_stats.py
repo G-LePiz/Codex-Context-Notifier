@@ -243,15 +243,36 @@ def report(core,home,data,sid,now=None,automatic=False):
 
 
 PERIODS = ("오늘","최근7일","이번주","지난주","최근30일","이번달")
+WRAPPERS = (("```","```"),("``","``"),("`","`"),('"','"'),("'","'"),
+            ("“","”"),("‘","’"),("「","」"),("『","』"),("**","**"),("__","__"))
+LIST_ITEM = re.compile(r"^(?:[-*+•·]|\d{1,3}[.)])\s+")
 QUERY = re.compile(
-    r"(?:내|나의)?(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?(?:의|동안|에)?"
+    r"(?:내가|내|나의)?(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?(?:의|동안|에)?"
     r"(?P<project>현재프로젝트|이프로젝트|프로젝트별|프로젝트)?(?:의|에서)?"
-    r"(?:토큰(?:을|은)?)?(?:사용량(?:통계|리포트|분석)?|사용리포트|통계|(?:사용)?효율(?:분석)?|얼마나(?:썼어|사용했어|썼는지|사용했는지))"
-    r"(?:을|를|이|은|는)?(?:좀)?(?:알려줘|보여줘|조회해줘|확인해줘|분석해줘|조회|확인|알려주세요|보여주세요|얼마야|얼마인가요)?[?!.]*")
+    r"(?:토큰(?:을|은)?)?(?:사용량(?:통계|리포트|분석)?|사용리포트|통계|(?:사용)?효율(?:성)?(?:분석)?"
+    r"|얼마나(?:썼어|사용했어|썼는지|사용했는지|썼나요|사용했나요|썼을까))"
+    r"(?:을|를|이|은|는)?(?:좀)?(?:(?:알려|보여|조회해|확인해|분석해|정리해)"
+    r"(?:줘요?|주세요|줄래요?|주실수있나요|줄수있어|주라)|조회|확인|부탁해요?|얼마야|얼마인가요)?")
 
 
 def query(command):
-    text = re.sub(r"[ \t]+","",command)
+    # Unwrap a single copied question. Never search arbitrary prose for a command.
+    text = command.strip()
+    if len(text)>80:
+        return None
+    while text:
+        text = text.rstrip("?!.,。！？").strip()
+        item = LIST_ITEM.match(text)
+        if item:
+            text = text[item.end():].strip()
+            continue
+        for left,right in WRAPPERS:
+            if text.startswith(left) and text.endswith(right) and len(text)>=len(left)+len(right):
+                text = text[len(left):-len(right)].strip()
+                break
+        else:
+            break
+    text = re.sub(r"[ \t\u00a0\u3000]+","",text)
     match = QUERY.fullmatch(text)
     if not match or not (match["period"] or match["project"] or "토큰" in text):
         return None
@@ -277,7 +298,7 @@ def describe(result,selection,cwd):
         key = hashlib.sha256(project_path(cwd).encode()).hexdigest()
         view = next((p for p in part["projects"] if p["projectKey"]==key),None)
         title += " · 현재 프로젝트"
-    lines = [title]
+    lines = ["컨텍스트 알림 · 플러그인 집계", title]
     c = result["coverage"]
     if c["unavailable"] or c["skipped"] or c["discontinuities"]:
         lines.append(f'부분 집계 · 파일 미확인 {c["unavailable"]}개 · 누적 불연속 {c["discontinuities"]}건 · 제외 {c["skipped"]}건')

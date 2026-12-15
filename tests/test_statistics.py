@@ -184,11 +184,38 @@ class StatisticsTests(unittest.TestCase):
     def test_hook_query(self):
         self.append(self.path,datetime.now(),120,120)
         event=dict(session_id=self.sid,hook_event_name="UserPromptSubmit",
-                   prompt="오늘 토큰을 얼마나 썼는지 알려줘?",cwd=str(self.home/"team/project"))
+                   prompt="- `오늘 토큰을 얼마나 썼는지 알려줘?`\n",cwd=str(self.home/"team/project"))
         out=subprocess.check_output([sys.executable,"-I","-B",str(P/"context-notifier/hooks/notify.py")],
                                     env=dict(os.environ,CODEX_HOME=str(self.home),PLUGIN_DATA=str(self.data)),
                                     input=json.dumps(event).encode(),timeout=20)
         message=json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("컨텍스트 알림 · 플러그인 집계",message)
         self.assertIn("처리 120 토큰",message)
         self.assertNotIn(self.sid,message)
         self.assertNotIn(str(self.home),message)
+
+    def test_pasted_questions(self):
+        query = STATS["query"]
+        for prompt in ("\x60지난주 토큰 사용량 알려줘\x60\n","- \x60지난주 토큰 효율 분석\x60\n",
+                       "• “지난주 토큰 효율을 분석해 주세요”", "1. **지난 주 토큰 사용량을 알려 줄래?**",
+                       "'지난주 토큰 얼마나 썼나요?'","- \"지난주 토큰 사용 효율 분석 부탁해요\"",
+                       "\x60\x60\x60\n지난주 통계\n\x60\x60\x60","지난주 토큰 사용량 좀 보여주실 수 있나요？"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(query(prompt),(3,None))
+        self.assertEqual(query("2) ‘이번 달 현재 프로젝트 토큰 효율 분석’"),(5,"현재프로젝트"))
+        for prompt in ("- 지난주 통계\n- 오늘 통계","'지난주 통계","지난주 토큰 사용량 알려줘 그리고 삭제",
+                       "예시 \x60지난주 통계\x60", "오늘 토큰\n사용량","지난주 통계 버그 수정","- 자동 보관 끄기"):
+            self.assertIsNone(query(prompt))
+
+    def test_report_matches_tray_for_both_questions(self):
+        self.append(self.path,self.now-timedelta(days=7),120,120)
+        self.append(self.path,self.now,240,120)
+        self.chat()[1].unlink()
+        result=self.report()
+        week=result["reports"][3]["overall"]
+        for prompt in ("\x60지난주 토큰 사용량 알려줘\x60","- \x60지난주 토큰 효율 분석\x60"):
+            reply=STATS["describe"](result,STATS["query"](prompt),None)
+            self.assertIn("부분 집계",reply)
+            self.assertIn(f'처리 {sum(week["bars"]):,} 토큰',reply)
+            self.assertIn(f'캐시 입력 비율 {week["efficiency"]["cachePct"]}%',reply)
+            self.assertIn(f'기록당 평균 {week["efficiency"]["average"]:,}',reply)
