@@ -8,6 +8,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from functools import lru_cache
 
 
 LOOKBACK_BYTES = 512 * 1024
@@ -142,6 +143,53 @@ def recent_samples(path, after, limit_bytes=LOOKBACK_BYTES):
     return None
 
 
+def screen_thread(home):
+    """Last desktop route is optional, internal state. Never guess between scopes."""
+    from contextlib import closing
+    from uuid import UUID
+    try:
+        path = home / ".codex-global-state.sqlite"
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=.025)) as db:
+            rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
+        if len(rows) != 1 or not isinstance(rows[0][0], str) or len(rows[0][0]) > 16384:
+            return None
+        route = json.loads(rows[0][0]).get("route")
+        if isinstance(route, str) and route.startswith("/local/"):
+            sid = route[7:]
+            if len(sid) == 36 and str(UUID(sid)) == sid:
+                return sid
+    except (sqlite3.Error, ValueError, AttributeError, OSError, RecursionError):
+        pass
+    return None
+
+
+def file_revision(path):
+    info = path.stat()
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, int(time.monotonic()//30)
+
+
+@lru_cache(maxsize=24)
+def limit_settings(path, revision):
+    # The persistent tray worker must not retain arbitrary settings or credentials.
+    import tomllib
+    with path.open("rb") as stream:
+        values = tomllib.load(stream)
+    keys = ("model_context_window", "model_auto_compact_token_limit",
+            "model_auto_compact_token_limit_scope", "model_post_turn_compact_threshold_percent")
+    return {k: values[k] for k in keys if k in values and isinstance(values[k], (str,int,float))}
+
+
+@lru_cache(maxsize=12)
+def limit_model(path, model, revision):
+    with path.open(encoding="utf-8") as stream:
+        models = json.load(stream).get("models", [])
+    entry = next((v for v in models if v.get("slug")==model), None)
+    if not entry:
+        return {}
+    return {k:entry[k] for k in ("slug", "effective_context_window_percent", "context_window",
+        "max_context_window", "auto_compact_token_limit") if k in entry}
+
+
 def local_settings(home, cwd):
     files = [home / "config.toml"]
     chain = [cwd, *cwd.parents]
@@ -154,9 +202,7 @@ def local_settings(home, cwd):
     settings = {}
     for path in dict.fromkeys(files):
         if path.is_file():
-            with path.open("rb") as stream:
-                import tomllib
-                settings.update(tomllib.load(stream))
+            settings.update(limit_settings(path, file_revision(path)))
     return settings
 
 
@@ -168,9 +214,7 @@ def estimate_limit(home, cwd, model, usable):
     for filename in ("models_cache.codex_work_desktop.json", "models_cache.json"):
         cache = home / filename
         if cache.is_file():
-            with cache.open(encoding="utf-8") as stream:
-                models = json.load(stream).get("models", [])
-            metadata = next((entry for entry in models if entry.get("slug") == model), {})
+            metadata = limit_model(cache, model, file_revision(cache))
             if metadata:
                 break
     percent = metadata.get("effective_context_window_percent", 95)
@@ -298,6 +342,8 @@ def handle(event, data_dir, home, delivery=None):
         # Keep tracking usage for those events without changing the tray selection.
         remember = name == "UserPromptSubmit"
         if remember:
+            route_at_input = screen_thread(home)
+            input_stamp = time.time()
             db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
         if detailed:
             db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
@@ -421,6 +467,13 @@ def handle(event, data_dir, home, delivery=None):
                     db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
                     db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
                                "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
+                    try:
+                        db.execute("""CREATE TABLE IF NOT EXISTS tray_input(
+                            id INTEGER PRIMARY KEY,session TEXT,route TEXT,stamp REAL)""")
+                        db.execute("INSERT OR REPLACE INTO tray_input VALUES(1,?,?,?)",
+                                   (session,route_at_input,input_stamp))
+                    except sqlite3.Error:
+                        pass
                     if advisor:
                         try:
                             advisor(db, session, parsed, event.get("model"), prefs["advice"][0])

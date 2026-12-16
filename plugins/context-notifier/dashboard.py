@@ -217,22 +217,26 @@ def record_recommendation(db, home, event, rules):
 SCREEN = "@screen"
 
 
-def screen_thread(home):
-    """Last desktop route is optional, internal state. Never guess between scopes."""
+screen_thread = notify["screen_thread"]
+# A new prompt may arrive while Desktop still records a different tab.
+# Only the current worker remembers that it has seen a subsequent navigation.
+_released = None
+
+
+def prefer_input(db, recent, route):
+    global _released
+    if not recent:
+        return False
     try:
-        path = home / ".codex-global-state.sqlite"
-        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=.08)) as db:
-            rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
-        if len(rows) != 1 or not isinstance(rows[0][0], str) or len(rows[0][0]) > 16384:
-            return None
-        route = json.loads(rows[0][0]).get("route")
-        if isinstance(route, str) and route.startswith("/local/"):
-            sid = route[7:]
-            if len(sid) == 36 and str(UUID(sid)) == sid:
-                return sid
-    except (sqlite3.Error, ValueError, AttributeError, OSError, RecursionError):
-        pass
-    return None
+        row = db.execute("SELECT session,route,stamp FROM tray_input WHERE id=1").fetchone()
+    except sqlite3.OperationalError:
+        return False
+    if not row or row == _released or row[0] != recent[0][0] or type(row[2]) not in (int,float):
+        return False
+    if not 0 <= time.time()-row[2] < 120 or route != row[1] or route == row[0]:
+        _released = row
+        return False
+    return bool(route)
 
 
 def matches_session(home, path, sid):
@@ -251,7 +255,7 @@ def matches_session(home, path, sid):
         return False
 
 
-def recent_advice(db, data, chats, pending):
+def recent_advice(db, data, chats, pending, resolved):
     """Use only the validated chat list, independent of the current screen or pin."""
     try:
         fresh = {sid for sid, in db.execute(
@@ -263,7 +267,9 @@ def recent_advice(db, data, chats, pending):
         if sid not in fresh:
             continue
         try:
-            hint = model_hint(db, sid, archive["preferences"](data, cwd, sid), path)
+            rules = archive["preferences"](data, cwd, sid)
+            hint = model_hint(db, sid, rules, path)
+            resolved[sid] = rules, hint
             if hint:
                 pending.append(dict(sid=sid, **hint))
         except (OSError, ValueError, TypeError, sqlite3.Error):
@@ -284,6 +290,7 @@ def dashboard(home, data, selected=None, pending=None):
             return [], {}
         follow = selected == SCREEN
         target = screen_thread(home) if follow else selected
+        input_first = follow and prefer_input(db, recent, target)
         chats = []
         account = None
         # Resolve the owner from hook history first. A route cannot authorize itself.
@@ -291,14 +298,17 @@ def dashboard(home, data, selected=None, pending=None):
         if extra:
             recent.append((target,))
         with closing(archive["readonly"](state)) as meta:
+            params = [s for s, in recent]
+            marks = ",".join("?" for _ in params)
+            rows = {r[0]:r[1:] for r in meta.execute(f"""SELECT id, creator_account_id, creator_user_id,
+                    archived, name, title, rollout_path, cwd, model FROM threads WHERE id IN ({marks})""", params)}
             for (sid,) in recent:
                 try:
                     if str(UUID(sid)) != sid:
                         continue
                 except (ValueError, TypeError, AttributeError):
                     continue
-                row = meta.execute("""SELECT creator_account_id, creator_user_id, archived,
-                    name, title, rollout_path, cwd, model FROM threads WHERE id=?""", (sid,)).fetchone()
+                row = rows.get(sid)
                 if not row:
                     continue
                 if extra and sid == target and (not account or None in account):
@@ -315,11 +325,15 @@ def dashboard(home, data, selected=None, pending=None):
                     continue
                 title = " ".join((row[3] or row[4] or "제목 없음").split())[:22]
                 chats.append((sid, f"{title} · {sid[-6:]}", path, row[6], row[7]))
+        resolved = {}
         if pending is not None:
-            recent_advice(db, data, chats, pending)
+            recent_advice(db, data, chats, pending, resolved)
+        input_first = bool(input_first and chats and chats[0][0] == recent[0][0])
         chat = next((c for c in chats if c[0] == target), None)
-        matched = follow and chat is not None
-        if chat is not None and extra:
+        if input_first:
+            chat = chats[0]
+        matched = follow and chat is not None and not input_first
+        if chat is not None and extra and not input_first:
             chats.insert(0, chats.pop())
         if not selected or (follow and not matched):
             chat = next(iter(chats), None)
@@ -327,8 +341,11 @@ def dashboard(home, data, selected=None, pending=None):
         if not chat:
             return choices, {}
         sid, title, path, cwd, model = chat
-        rules = archive["preferences"](data, cwd, sid)
-        hint = model_hint(db, sid, rules, path)
+        if sid in resolved:
+            rules, hint = resolved[sid]
+        else:
+            rules = archive["preferences"](data, cwd, sid)
+            hint = model_hint(db, sid, rules, path)
         cycle = db.execute("SELECT offset,warned FROM cycles WHERE session=?", (sid,)).fetchone()
         last = None
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='last_compact'").fetchone():
@@ -342,7 +359,7 @@ def dashboard(home, data, selected=None, pending=None):
         limit = None
     caution, early, urgent = archive["thresholds"](rules, limit)
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
-    return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched,
+    return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,

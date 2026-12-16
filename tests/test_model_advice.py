@@ -75,6 +75,60 @@ class AdviceTests(unittest.TestCase):
         self.options(suggest=False)
         self.assertFalse(snapshot())
 
+    def test_stale_route_yields_to_input_until_navigation(self):
+        self.sample("first",1)
+        self.route("/local/"+self.ids[1])
+        self.sample("new prompt",0)
+        now=self.screen()
+        self.assertEqual(now["sid"],self.ids[0])
+        self.assertTrue(now["inputPreferred"])
+        self.assertFalse(now["screenMatched"])
+        self.assertEqual(self.sample(index=1)["sid"],self.ids[1])
+        self.route("/local/"+self.ids[0])
+        self.assertTrue(self.screen()["screenMatched"])
+        self.route("/local/"+self.ids[1])
+        self.assertEqual(self.screen()["sid"],self.ids[1])
+        self.assertTrue(self.screen()["screenMatched"])
+        self.sample("another",0)
+        self.assertTrue(self.screen()["inputPreferred"])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            db.execute("UPDATE tray_input SET stamp=stamp-121")
+        self.assertEqual(self.screen()["sid"],self.ids[1])
+        self.assertFalse(self.screen()["inputPreferred"])
+
+    def test_input_guard_never_selects_archived_or_other_account(self):
+        self.sample("first",1)
+        self.route("/local/"+self.ids[1])
+        self.sample("new",0)
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db, db:
+            db.execute("UPDATE threads SET archived=1 WHERE id=?",(self.ids[0],))
+        self.assertEqual(self.screen()["sid"],self.ids[1])
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db, db:
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(self.ids[1],))
+        self.assertIsNone(self.screen())
+
+    def test_one_hint_per_snapshot(self):
+        self.options(suggest=True)
+        self.sample("세 줄 요약")
+        with patch.dict(core["dashboard"].__globals__,model_hint=unittest.mock.Mock(wraps=core["model_hint"])) as ctx:
+            r=core["request"](self.home,"snapshot",["@screen"])
+            self.assertEqual(ctx["model_hint"].call_count,1)
+            self.assertEqual(r["pending"][0]["advice"],r["current"]["advice"])
+
+    def test_limit_cache_reloads_changes(self):
+        cfg=self.home/"config.toml"
+        cfg.write_text('model_auto_compact_token_limit = 30000\nother = "private"')
+        model=self.home/"models_cache.json"
+        model.write_text(json.dumps(dict(models=[dict(slug="test",auto_compact_token_limit=10000)])))
+        estimate=core["notify"]["estimate_limit"]
+        self.assertEqual(estimate(self.home,self.home,"test",200000),30000)
+        self.assertNotIn("other",core["notify"]["local_settings"](self.home,self.home))
+        self.assertEqual(estimate(self.home,self.home,"test",200000),30000)
+        cfg.unlink()
+        self.assertEqual(estimate(self.home,self.home,"test",200000),10000)
+        model.write_text(json.dumps(dict(models=[dict(slug="test",auto_compact_token_limit=100000)])))
+        self.assertEqual(estimate(self.home,self.home,"test",200000),100000)
+
     def test_screen_switch_without_prompt(self):
         self.sample("test", 1)
         self.assertFalse(self.screen()["screenMatched"])

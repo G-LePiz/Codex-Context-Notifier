@@ -286,6 +286,9 @@ namespace ContextNotifier {
                 time=t.current.time,compact=t.current.compact,usage=t.current.usage,
                 requestModel="Astra",requestEffort="Medium",advice="Sol Medium",
                 adviceConfidence="높음",adviceStyle="균형형",advicePolicy="Plus",adviceComparison="모델 낮추기 · 추론 일치",adviceDetail="여러 파일 변경 후속 작업"};
+            demo.inputPreferred=true;demo.screenMatched=false;
+            if(t.SelectionLabel(demo)!="입력 우선")throw new Exception("Input override");
+            demo.inputPreferred=false;demo.screenMatched=true;
             var gate=new AdviceAlerts {started=1000};
             Action<long,string> expect=(stamp,expected)=>{
                 demo.adviceStamp=stamp;
@@ -613,7 +616,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.26.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.27.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
