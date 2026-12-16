@@ -1,6 +1,7 @@
 """Read the selected chat's measured context ratios. No persistent cache."""
 from contextlib import closing
 from datetime import datetime
+from math import ceil
 import json
 import os
 from pathlib import Path
@@ -96,6 +97,70 @@ def series(stream, now):
     return sorted(buckets.values())
 
 
+def runway(events, now, limit):
+    """Use the latest unbroken segment. Adjacent tool samples are not turns."""
+    samples, ends = [], []
+    boundary = False
+    for ts, kind, used, window in events:
+        if ts > now:
+            continue
+        if now-ts > 3600 or kind == "compact":
+            break
+        if kind == "user":
+            boundary = True
+            continue
+        if samples and (window != samples[-1][2] or not 0 <= samples[-1][0]-ts <= 900):
+            break
+        if boundary and samples:
+            ends.append(used)
+        boundary = False
+        samples.append((ts, used, window))
+        if len(ends) == 9:
+            break
+    if not samples:
+        return {}
+    ts, used, window = samples[0]
+    compact = type(limit) is int and 0 < limit <= window
+    target = limit if compact else window
+    left = max(0, target-used)
+    result = dict(budget=target, remaining=left, measured=used, compactTarget=compact,
+                  forecastStamp=int(ts), confidence="미확인", intervals=max(0,len(ends)-1))
+    if now-ts > 900:
+        result.update(confidence="측정 지연")
+        return result
+    if not left:
+        result.update(minutes=0, turns=0, nearLimit=True)
+        return result
+    elapsed = ts-samples[-1][0]
+    growth = used-samples[-1][1]
+    if len(samples)>=3 and elapsed>=120 and growth>0:
+        result["minutes"] = ceil(left*elapsed/(60*growth))
+        result["confidence"] = "낮음"
+    changes = [a-b for a,b in zip(ends,ends[1:])]
+    if len(changes)>=2 and sum(changes)>0:
+        mean = sum(changes)/len(changes)
+        spread = sum(abs(d-mean) for d in changes)/(len(changes)*mean)
+        level = "낮음"
+        if min(changes)>0 and spread<=.6 and len(changes)>=3:
+            level = "높음" if len(changes)>=6 and spread<=.25 else "보통"
+        if any(a[1]<b[1] for a,b in zip(samples,samples[1:])) or used-ends[0]>3*mean:
+            level = "낮음"
+        result.update(averageGrowth=max(1,round(mean)), turns=ceil(left/mean), confidence=level)
+    result["nearLimit"] = (used*10>=target*9 or result.get("minutes",11)<=10
+                           or result.get("turns",4)<=3)
+    return result
+
+
+def handoff_hint(home, sid, module, prediction):
+    if not prediction.get("nearLimit") or not module.is_file():
+        return False
+    try:
+        data = home/"plugins/data/context-notifier-context-notifier-local"
+        return runpy.run_path(str(module))["suggest"](data,sid)
+    except (OSError, sqlite3.Error, KeyError, TypeError, ImportError):
+        return False
+
+
 def read_history(core, home, sid, detailed=False):
     # Apply the same recent-chat and account checks as the detail panel.
     snapshot = core["request"](home, "snapshot", [sid])
@@ -116,8 +181,22 @@ def read_history(core, home, sid, detailed=False):
         module = Path(core["__file__"]).with_name("insights.py") if detailed else None
         if module and module.is_file():
             now = time.time()
-            return runpy.run_path(str(module))["analyze"](
-                measurements(stream, now, 7*DAY), now, snapshot["current"].get("limit"))
+            recent = []
+            def tracked():
+                for item in measurements(stream, now, 7*DAY):
+                    if now-item[0]<=3600:
+                        recent.append(item)
+                    yield item
+            limit = snapshot["current"].get("limit")
+            report = runpy.run_path(str(module))["analyze"](tracked(), now, limit)
+            prediction = runway(recent,now,limit)
+            for key in ("minutes","turns"):
+                report.pop(key,None)
+            report.update(prediction)
+            helper = module.parent/"hooks/handoff.py"
+            report["handoffAvailable"] = helper.is_file()
+            report["prepareHandoff"] = handoff_hint(home,sid,helper,prediction)
+            return report
         return series(stream, time.time())
 
 

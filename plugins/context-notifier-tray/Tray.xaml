@@ -250,8 +250,14 @@
         </Grid>
        </Button>
        <StackPanel Name="Analysis" Visibility="Collapsed" Margin="2,5,2,10">
-        <TextBlock Text="압축까지 · 추정" Style="{StaticResource Quiet}"/>
+        <TextBlock Name="ForecastHeading" Text="예상 압축 기준까지 · 추정" Style="{StaticResource Quiet}"/>
         <TextBlock Name="Prediction" FontWeight="SemiBold" FontSize="16" Foreground="{DynamicResource Accent}" Margin="0,4,0,4"/>
+        <TextBlock Name="ForecastDetail" TextWrapping="Wrap" LineHeight="21" Margin="0,2,0,5"/>
+        <TextBlock Name="HandoffHint" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
+        <UniformGrid Name="HandoffActions" Columns="2" Visibility="Collapsed">
+         <Button Name="CopyHandoff" Content="인수인계 명령 복사" Padding="2,7" Margin="0,2,3,4" Background="{DynamicResource Back}" ToolTip="‘작업 인수인계’를 복사합니다. 해당 채팅에 붙여넣고 전송하세요."/>
+         <Button Name="OpenHandoff" Content="저장 내역 보기" Padding="2,7" Margin="3,2,0,4" Background="{DynamicResource Back}" ToolTip="선택한 채팅의 인수인계 내역 열기"/>
+        </UniformGrid>
         <TextBlock Name="Spike" TextWrapping="Wrap" Margin="0,3,0,5"/>
         <Border Height="1" Background="{DynamicResource Line}" Margin="0,8,0,12"/>
         <DockPanel>

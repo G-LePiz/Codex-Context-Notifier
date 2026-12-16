@@ -217,7 +217,22 @@ namespace ContextNotifier {
                 }
             }
             Console.WriteLine("Four periods, forecast, spike, history passed: "+Estimate());
+            if(!report.averageGrowth.HasValue || !report.remaining.HasValue || !CanHandoff() ||
+               !Get<TextBlock>("ForecastDetail").Text.Contains("예측 신뢰도"))
+                throw new Exception("Runway missing: "+Get<TextBlock>("ForecastDetail").Text);
             Capture(export,"analysis");
+            bool suggested=report.prepareHandoff;
+            report.prepareHandoff=true; DrawRunway();
+            if(!Get<TextBlock>("HandoffHint").IsVisible)throw new Exception("Handoff prompt missing");
+            delayed=true; DrawRunway();
+            if(Get<Button>("OpenHandoff").IsVisible || Get<TextBlock>("HandoffHint").IsVisible)
+                throw new Exception("Stale actions");
+            delayed=false; report.prepareHandoff=suggested; DrawRunway();
+            string sourceChat=current.sid;
+            Press("OpenHandoff"); Pump();
+            if(!Editing || chatView!="Notes" || noteScope!="chat" || chatList==null || current.sid!=sourceChat)
+                throw new Exception("Handoff navigation "+Get<TextBlock>("ListInfo").Text);
+            Press("Cancel"); Pump();
         } else if(!Estimate().Contains("0.9.0"))throw new Exception("Legacy fallback");
         Press("Analyze"); Pump();
     }
@@ -648,8 +663,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.0.3"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.1",latestTray="1.0.4"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.1.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.1",latestTray="1.1.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

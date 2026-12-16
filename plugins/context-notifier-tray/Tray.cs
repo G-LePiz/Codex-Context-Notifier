@@ -888,7 +888,9 @@ namespace ContextNotifier {
     static long MaxCompactSetting(long window) {
         return window<10000 ? 0 : Math.Max(400000L,window);
     }
-    void Edit() {
+    void Edit() { OpenEditor(false); }
+    void OpenEditor(bool notes) {
+        string sourceSid=current==null?null:current.sid;
         if(updating){++generation;updating=false;}
         Get<Button>("OpenStats").Visibility=Visibility.Collapsed;
         Page("General");
@@ -921,7 +923,13 @@ namespace ContextNotifier {
             LoadOptions(r);
             field.Text=r.value.HasValue?r.value.Value.ToString():"자동";
             Get<Button>("Save").IsEnabled=true;
-        },new {sid=current==null?null:current.sid});
+            if(notes && sourceSid!=null && current!=null && current.sid==sourceSid) {
+                Page("Chats");
+                noteScope="chat";
+                Get<TextBox>("NoteQuery").Text=noteQuery="";
+                LoadChats("Notes",null);
+            }
+        },new {sid=sourceSid});
     }
     void Cancel() {
         setting=null;

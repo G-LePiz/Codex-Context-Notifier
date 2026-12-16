@@ -12,7 +12,11 @@ namespace ContextNotifier {
  public sealed partial class Reply {
     public double[][][] graphs;
     public CompactEntry[] entries;
-    public long? minutes, turns, spike, spikeAt;
+    public long? minutes, turns, spike, spikeAt, remaining, budget, measured, averageGrowth;
+    public long forecastStamp;
+    public int intervals;
+    public bool compactTarget, prepareHandoff, handoffAvailable;
+    public string confidence;
  }
  public partial class Tray {
     Reply report;
@@ -29,6 +33,14 @@ namespace ContextNotifier {
             Get<StackPanel>("Analysis").Visibility=analysisOpen?Visibility.Visible:Visibility.Collapsed;
             if(analysisOpen)LoadGraph(current);
         });
+        Click("CopyHandoff",()=>{
+            if(!CanHandoff())return;
+            try {
+                Clipboard.SetText("작업 인수인계");
+                Notice("‘작업 인수인계’를 복사했습니다. 선택한 채팅에 붙여넣고 보내세요.");
+            } catch(System.Runtime.InteropServices.ExternalException) { Notice("클립보드가 사용 중입니다."); }
+        });
+        Click("OpenHandoff",()=>{if(CanHandoff())OpenEditor(true);});
         foreach(var panel in new[]{win,mini}) {
             var row=(UniformGrid)panel.FindName("Periods");
             for(int i=0;i<4;i++) {
@@ -39,11 +51,43 @@ namespace ContextNotifier {
             }
         }
     }
+    bool CanHandoff() {
+        return !delayed && current!=null && current.sid==graphSid && report!=null && report.handoffAvailable;
+    }
+    bool StaleForecast() {
+        return report!=null && report.forecastStamp>0 &&
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds()-report.forecastStamp>900;
+    }
+    string TargetName() {
+        return report!=null && report.budget.HasValue && !report.compactTarget?"컨텍스트 한도":"예상 압축 기준";
+    }
+    void DrawRunway() {
+        bool available=!delayed && report!=null && report.budget.HasValue;
+        bool pending=available && current!=null && current.used!=report.measured;
+        Get<TextBlock>("ForecastHeading").Text=TargetName()+"까지 · 추정";
+        var detail=Get<TextBlock>("ForecastDetail");
+        detail.Text=available?"잔여 "+Num(report.remaining)+" / "+Num(report.budget)+" 토큰":"";
+        if(available) {
+            if(pending)detail.Text+="\n새 측정값 반영 대기 중";
+            else if(StaleForecast())detail.Text+="\n마지막 측정 후 15분 경과";
+            else if(report.averageGrowth.HasValue)
+                detail.Text+="\n최근 "+report.intervals+"회 평균  +"+Num(report.averageGrowth)+" 토큰/요청";
+            if(!pending && !StaleForecast() && report.confidence!="미확인")
+                detail.Text+="\n예측 신뢰도  "+report.confidence;
+        }
+        var hint=Get<TextBlock>("HandoffHint");
+        bool recommend=CanHandoff() && available && !pending && !StaleForecast() && report.prepareHandoff;
+        hint.Visibility=recommend?Visibility.Visible:Visibility.Collapsed;
+        hint.Text=recommend?"인수인계 준비 권장 · 명령을 복사한 뒤 이 채팅에서 보내세요.":"";
+        Get<UniformGrid>("HandoffActions").Visibility=CanHandoff()?Visibility.Visible:Visibility.Collapsed;
+    }
     string Estimate() {
         if(delayed)return "조회 지연";
         if(graphError!=null)return "기록 확인 필요";
         if(report==null)return graphBusy?"분석 중…":"측정 대기";
         if(report.graphs==null)return "본체 0.9.0 필요";
+        if(StaleForecast())return "새 측정 대기";
+        if(report.remaining==0)return "기준 도달";
         if(!report.minutes.HasValue && !report.turns.HasValue)return "추정할 기록이 부족합니다";
         var m=report.minutes;
         string time=!m.HasValue?"시간 —":m==0?"기준 도달":m<60?m+"분":m<1440?
@@ -59,7 +103,7 @@ namespace ContextNotifier {
             "  +"+Num(report.spike)+" 토큰":"";
         string estimate=Estimate();
         if(mini.Resources.Contains("Tint")) {
-            Label("Estimate").Text="압축까지 · 추정   "+estimate;
+            Label("Estimate").Text=(report!=null && report.budget.HasValue && !report.compactTarget?"한도까지":"압축까지")+" · 추정   "+estimate;
             Label("Jump").Text=jump;
             bool reposition=mini.IsVisible && (Label("Jump").Visibility==Visibility.Visible)!=(jump!="");
             Label("Jump").Visibility=jump==""?Visibility.Collapsed:Visibility.Visible;
@@ -68,6 +112,7 @@ namespace ContextNotifier {
         }
         if(!analysisOpen)return;
         Get<TextBlock>("Prediction").Text=estimate;
+        DrawRunway();
         var spike=Get<TextBlock>("Spike");
         spike.Text=jump;
         spike.Visibility=jump==""?Visibility.Collapsed:Visibility.Visible;
