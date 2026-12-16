@@ -111,6 +111,34 @@ namespace ContextNotifier {
         if(Slot(bar,tray,battery,1.5).Width!=111)throw new Exception("Widget scaling");
         Console.WriteLine("Widget placement, fallback and scaling passed");
     }
+    void CheckWidgetAlerts() {
+        FinishAlert(false);
+        options.widget=true;
+        InitWidget();
+        Pump(2400);
+        if(!widget.IsVisible || icon.Visible || widget.Opacity!=1)
+            throw new Exception("Expected a visible taskbar widget and hidden meter icon");
+        long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        alerts.started=now-5;
+        var sample=new Sample {sid="widget-test",adviceStamp=now,requestModel="Astra",requestEffort="Medium",
+            advice="Astra High",adviceDetail="위젯 알림 테스트",adviceConfidence="보통",adviceComparison="추론 높이기"};
+        NotifyAdvice(sample);
+        if(alertIcon==null || alertIcon==icon || !alertIcon.Visible || !alertExpiry.IsEnabled ||
+           Object.ReferenceEquals(alertIcon.Icon,icon.Icon))throw new Exception("Independent registration");
+        var sender=alertIcon;
+        NotifyAdvice(sample);
+        if(alertIcon!=sender)throw new Exception("Duplicate delivery");
+        Pump(4500);
+        Console.WriteLine("Widget visible={0}, meter visible={1}, shown={2}",widget.IsVisible,icon.Visible,alertShown);
+        string history=File.ReadAllText(logPath);
+        if(!alertShown || !history.Contains("더 높은 설정 추천 · 전송 요청 완료") ||
+           !history.Contains("알림 전용") || !history.Contains("더 높은 설정 추천 · Windows 표시 신호 수신"))
+            throw new Exception("No widget balloon callback");
+        OnAlertClosed(sender,EventArgs.Empty);
+        if(alertIcon!=null || alertExpiry.IsEnabled || icon.Visible || !widget.IsVisible)
+            throw new Exception("Widget alert cleanup");
+        Console.WriteLine("Widget delivery, deduplication, display signal and cleanup passed");
+    }
     void CheckRecovery() {
         var saved=current;
         var failure=new Reply { error="test", failure="busy" };
@@ -616,7 +644,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.27.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.27.1"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
@@ -661,6 +689,7 @@ namespace ContextNotifier {
             t.Show(); t.Press("Reload"); t.Pump();
             if(t.current==null)throw new Exception("Reload");
             Console.WriteLine("Themes / details / select / settings / cancel / reopen / refresh passed");
+            if(Environment.GetEnvironmentVariable("TRAY_TEST_WIDGET_ALERT")=="1")t.CheckWidgetAlerts();
         }
     }
  }

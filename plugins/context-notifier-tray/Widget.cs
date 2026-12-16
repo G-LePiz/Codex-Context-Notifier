@@ -149,7 +149,7 @@ namespace ContextNotifier {
                     Fallback(); return;
                 }
                 widget.Opacity=1;
-                if(icon.Visible)icon.Visible=false;
+                if(icon.Visible && alertIcon!=icon)icon.Visible=false;
             }));
         });
     }

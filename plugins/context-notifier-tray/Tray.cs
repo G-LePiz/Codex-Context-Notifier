@@ -159,9 +159,7 @@ namespace ContextNotifier {
                 MessageBox.Show("추천 알림 설정을 저장하지 못했습니다.");
         };
         menu.Items.Add(mute);
-        icon.BalloonTipClicked+=delegate {
-            if(alertDetails!=null)MessageBox.Show(alertDetails,"추천 당시 설정 · Codex");
-        };
+        alertExpiry.Tick+=delegate {FinishAlert(true);};
         Click("AlertLevel",()=>{alertLevel=(alertLevel+1)%4;PaintAlerts();});
         Click("AlertInterval",()=>{
             alertInterval=alertInterval==0?10:alertInterval==10?30:alertInterval==30?60:0;
@@ -232,7 +230,6 @@ namespace ContextNotifier {
             }
         } catch(IOException) {}
           catch(UnauthorizedAccessException) {}
-        icon.BalloonTipShown+=delegate { LogAlert("Windows 표시 신호 수신"); };
         Click("AlertTest",()=>SendAlert("테스트","Windows 추천 알림 테스트","이 테스트는 추천 이력과 알림 간격에 영향을 주지 않습니다."));
         Click("AlertLog",()=>{
             var box=Get<TextBox>("AlertHistory");
@@ -241,16 +238,72 @@ namespace ContextNotifier {
         });
         PaintHistory();
     }
-    bool SendAlert(string label,string title,string body) {
+    // Widget mode removes the meter's shell registration. A balloon needs
+    // a registered icon until Windows has finished delivering its callbacks.
+    Forms.NotifyIcon alertIcon;
+    readonly DispatcherTimer alertExpiry=new DispatcherTimer { Interval=TimeSpan.FromSeconds(45) };
+    string activeLabel;
+    bool alertShown;
+    void FinishAlert(bool report) {
+        alertExpiry.Stop();
+        var sender=alertIcon;
+        if(sender==null)return;
+        alertIcon=null;
+        sender.BalloonTipShown-=OnAlertShown;
+        sender.BalloonTipClosed-=OnAlertClosed;
+        sender.BalloonTipClicked-=OnAlertClicked;
+        if(sender!=icon) {
+            var image=sender.Icon;
+            sender.Dispose();
+            if(image!=null)image.Dispose();
+        }
+        if(report && !alertShown)LogAlert(activeLabel+" · Windows 표시 신호 미확인");
+        alertDetails=null;
+    }
+    void OnAlertShown(object sender,EventArgs e) {
+        if(sender!=alertIcon || alertShown)return;
+        alertShown=true;
+        LogAlert(activeLabel+" · Windows 표시 신호 수신");
+    }
+    void OnAlertClosed(object sender,EventArgs e) {
+        if(sender==alertIcon)FinishAlert(true);
+    }
+    void OnAlertClicked(object sender,EventArgs e) {
+        if(sender!=alertIcon)return;
+        var details=alertDetails;
+        OnAlertShown(sender,e);
+        FinishAlert(false);
+        if(details!=null)MessageBox.Show(details,"추천 당시 설정 · Codex");
+    }
+    bool SendAlert(string label,string title,string body,string details=null) {
+        if(disposed)return false;
+        FinishAlert(true);
         string state=NotificationState();
-        if(!icon.Visible){LogAlert(label+" · 실패 · 트레이 비활성");return false;}
-        if(label=="테스트")alertDetails=body;
+        activeLabel=label;
+        alertDetails=details??body;
+        alertShown=false;
         try {
-            icon.ShowBalloonTip(6000,"Codex · "+title,body,Forms.ToolTipIcon.Info);
-            LogAlert(label+" · 전송 요청 완료 · "+state);
+            if(icon.Visible)alertIcon=icon;
+            else {
+                alertIcon=new Forms.NotifyIcon();
+                alertIcon.Text="Codex 추천 알림";
+                // UpdateMeter replaces and disposes the meter image independently.
+                alertIcon.Icon=(System.Drawing.Icon)(icon.Icon??System.Drawing.SystemIcons.Information).Clone();
+                alertIcon.Visible=true;
+            }
+            alertIcon.BalloonTipShown+=OnAlertShown;
+            alertIcon.BalloonTipClosed+=OnAlertClosed;
+            alertIcon.BalloonTipClicked+=OnAlertClicked;
+            alertExpiry.Start();
+            string channel=alertIcon==icon?"숫자 아이콘":"알림 전용";
+            alertIcon.ShowBalloonTip(6000,"Codex · "+title,body,Forms.ToolTipIcon.Info);
+            LogAlert(label+" · 전송 요청 완료 · "+state+" · "+channel);
             return true;
-        } catch(InvalidOperationException) {LogAlert(label+" · 실패 · 트레이 준비 안 됨");}
+        } catch(InvalidOperationException) {LogAlert(label+" · 실패 · 알림 준비 안 됨");}
           catch(System.ComponentModel.Win32Exception e) {LogAlert(label+" · 실패 · Windows "+e.NativeErrorCode);}
+          catch(System.Runtime.InteropServices.ExternalException) {LogAlert(label+" · 실패 · 아이콘 생성 오류");}
+          catch(ArgumentException) {LogAlert(label+" · 실패 · 알림 형식 오류");}
+        FinishAlert(false);
         return false;
     }
     void ReviewPending(Reply result) {
@@ -264,9 +317,9 @@ namespace ContextNotifier {
             return;
         }
         string body=d.Requested()+" → "+d.Suggested()+"\n"+d.adviceDetail+" · 신뢰도 "+d.adviceConfidence;
-        alertDetails=body+"\n"+d.adviceComparison+"\n"+d.advicePolicy+" 정책 · "+d.adviceStyle+
+        string details=body+"\n"+d.adviceComparison+"\n"+d.advicePolicy+" 정책 · "+d.adviceStyle+
             "\n\n다음 요청 전에 Codex 입력창에서 직접 변경할 수 있습니다.";
-        if(!SendAlert(title,title,body))alerts.Failed();
+        if(!SendAlert(title,title,body,details))alerts.Failed();
     }
     void UpdateDiagnostics() {
         string last=lastSuccess==default(DateTime)?"기록 없음":lastSuccess.ToLocalTime().ToString("MM-dd HH:mm:ss");
@@ -922,6 +975,7 @@ namespace ContextNotifier {
         hover.Stop();
         background.Stop();
         placement.Stop();
+        FinishAlert(false);
         if(widget!=null)widget.Close();
         mini.Close();
         icon.Visible=false;
