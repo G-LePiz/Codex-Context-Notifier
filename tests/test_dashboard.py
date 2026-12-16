@@ -35,7 +35,7 @@ class DashboardTests(unittest.TestCase):
     def test_guardrails(self):
         raw = b'model_auto_compact_token_limit = 123456 # preserve\n'
         self.config.write_bytes(raw)
-        for value in [0, True, 9000, 300000]:
+        for value in [0, True, 9000, 400001]:
             with self.assertRaises(ValueError):
                 save(self.home, raw, value, 258400)
         self.assertEqual(read(self.home)[0], raw)
@@ -46,16 +46,24 @@ class DashboardTests(unittest.TestCase):
         save(self.home, read(self.home)[0], None, 258400)
         self.assertIn(b'# preserve', self.config.read_bytes())
 
+    def test_global_limit_independent_of_smaller_chat(self):
+        for window in (0, 9999, None):
+            with self.assertRaises(ValueError):
+                save(self.home, b"", 400000, window)
+        for value, window in [(300000, 258400), (400000, 258400), (500000, 500000)]:
+            save(self.home, read(self.home)[0], value, window)
+            self.assertEqual(read(self.home)[1], value)
+
     def test_wpf_edit_revision_and_reset(self):
         request = module["request"]
         self.config.write_bytes(b'# private data\n')
         first = request(self.home, "settings", [])
         self.assertEqual(set(first), {"revision", "value"})
-        args = [first["revision"], "150000", "258400"]
+        args = [first["revision"], "400000", "258400"]
         self.assertTrue(request(self.home, "save", args)["saved"])
         self.assertIn("error", request(self.home, "save", args))
         updated = request(self.home, "settings", [])
-        self.assertEqual(updated["value"], 150000)
+        self.assertEqual(updated["value"], 400000)
         self.assertTrue(request(self.home, "save", [updated["revision"], "auto", "258400"])["saved"])
         self.assertIsNone(read(self.home)[1])
         self.assertIn(b'# private data', self.config.read_bytes())

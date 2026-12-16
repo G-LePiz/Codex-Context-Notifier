@@ -59,6 +59,49 @@ class StatisticsTests(unittest.TestCase):
     def report(self):
         return REPORT(CORE,self.home,self.data,self.sid,self.now.timestamp())
 
+    def test_model_turns_and_scenario(self):
+        def event(kind, payload):
+            with self.path.open("a") as stream:
+                stream.write(json.dumps(dict(type=kind,timestamp=self.now.astimezone().isoformat(),payload=payload))+"\n")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            db.execute("CREATE TABLE recommendation_log(turn_hash PRIMARY KEY,stamp,choice)")
+            total=0
+            for turn,model,effort,choice in [
+                ("a","astra","high","Astra Medium"),("b","sol","medium","Sol Medium"),
+                ("c","sol","low","Astra High"),("d","terra","high","Sol Low"),
+                ("e","astra","medium",None)]:
+                event("turn_context",dict(turn_id=turn,model="gpt-6-"+model,effort=effort))
+                if choice:
+                    db.execute("INSERT INTO recommendation_log VALUES(?,?,?)",
+                               (CORE["turn_key"](self.sid,turn),self.now.timestamp(),choice))
+                for _ in range(2):
+                    total+=10
+                    self.append(self.path,self.now,total,10)
+                    self.append(self.path,self.now,total,10)
+            event("event_msg",dict(type="task_started"))
+            self.append(self.path,self.now,110,10)
+        result=self.report()
+        for period in result["reports"]:
+            for view in [period["overall"]]+period["projects"]:
+                for field in ("models","efforts"):
+                    self.assertEqual(sum(x["tokens"] for x in view["routing"][field]),view["values"][0])
+        r=result["reports"][0]["overall"]["routing"]
+        self.assertEqual((r["turns"],r["compared"],r["matchPct"]),(5,4,25))
+        for key in ("same","higher","lower","mixed"):
+            self.assertEqual(r[key],1)
+        self.assertEqual((r["eligible"],r["scenario"]),(2,[0,1]))
+        self.assertEqual(r["models"][-1]["name"],"미확인")
+        query=STATS["query"]("오늘 추천 일치율 알려줘")
+        self.assertEqual(query,(0,None,"routing"))
+        self.assertIn("25.0%",STATS["describe"](result,query,None))
+
+    def test_no_recommendations_no_savings_estimate(self):
+        self.append(self.path,self.now,80,80)
+        r=self.report()["reports"][0]["overall"]["routing"]
+        self.assertIsNone(r["matchPct"])
+        self.assertIsNone(r["scenario"])
+        self.assertEqual(r["models"][0]["name"],"미확인")
+
     def test_dates_and_sums(self):
         total=0
         for day in (30,29,9,8,7,6,2,1,0):
@@ -125,6 +168,22 @@ class StatisticsTests(unittest.TestCase):
         self.meta.execute("UPDATE threads SET creator_account_id=NULL WHERE id=?",(latest,))
         self.meta.commit()
         self.assertIn("error",REPORT(CORE,self.home,self.data,None,self.now.timestamp(),automatic=True))
+
+    def test_missing_latest_requires_matching_desktop_owner(self):
+        other,_=self.chat(account=9)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("INSERT INTO tray_recent VALUES(?)",(str(uuid4()),))
+        self.assertIn("error", self.report())
+        with closing(sqlite3.connect(self.home/".codex-global-state.sqlite")) as screen:
+            screen.execute("CREATE TABLE settings(key,value)")
+            screen.execute("INSERT INTO settings VALUES('desktop-last-route-v1',?)",
+                           (json.dumps({"route":"/local/"+self.sid}),))
+            screen.commit()
+            self.assertIn("reports", self.report())
+            with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+                db.execute("INSERT INTO tray_recent VALUES(?)",(other,))
+                db.execute("INSERT INTO tray_recent VALUES(?)",(str(uuid4()),))
+            self.assertIn("error", REPORT(CORE,self.home,self.data,None,self.now.timestamp(),automatic=True))
 
     def test_unknown_owner_and_empty_period(self):
         self.assertFalse(self.report()["reports"][0]["projects"])

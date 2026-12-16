@@ -1,10 +1,15 @@
-"""Read only chats observed by this plugin. No network or chat writes."""
+"""Read same-account local chats. No network or chat writes."""
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 import os
+import hashlib
+import time
+import json
 import re
 import runpy
+import sqlite3
 import tempfile
 import tomllib
 
@@ -21,6 +26,221 @@ def local_path(raw):
     return path.resolve()
 
 
+EFFORTS = ("None", "Minimal", "Low", "Medium", "High", "XHigh", "Max")
+MODELS = ("Terra", "Sol", "Astra")
+
+
+def request_records(path):
+    """Use one bounded read for both fields. Discard incomplete records."""
+    try:
+        with path.open("rb") as stream:
+            end = stream.seek(0, 2)
+            start = max(0, end - 1024 * 1024)
+            stream.seek(start)
+            lines = stream.read(end-start).split(b"\n")
+        return lines[int(start > 0):-1]
+    except OSError:
+        return []
+
+
+def recorded_plan(lines, stamp):
+    """Only the latest usage event in this request can identify its plan."""
+    for line in reversed(lines):
+        if b'"token_count"' not in line[:240] and b'"task_started"' not in line[:240]:
+            continue
+        try:
+            record = json.loads(line)
+            payload = record["payload"]
+            if record["type"] != "event_msg":
+                continue
+            if payload.get("type") == "task_started":
+                return None
+            if payload.get("type") != "token_count":
+                continue
+            when = datetime.fromisoformat(record["timestamp"])
+            if when.tzinfo is None or when.timestamp() < stamp-2:
+                return None
+            plan = payload["rate_limits"]["plan_type"]
+            return plan if isinstance(plan, str) else None
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError, OSError):
+            return None
+
+
+def recommendation(plan, level, min_sol):
+    # Keep existing level codes stable across upgrades.
+    if plan in ("pro", "self_serve_business_prolite"):
+        return ("Sol Low", "Astra Medium", "Astra High", "Astra High", "Astra Low")[level], "Pro"
+    label = "Plus" if plan == "plus" else "기본"
+    choices = ("Sol Low" if min_sol else "Terra Low", "Sol Medium", "Sol High", "Astra High", "Sol Low")
+    return choices[level], label
+
+
+# Persistent codes are not ordered by complexity. SIMPLE was added last.
+DIFFICULTY = (0, 4, 1, 2, 3)
+RECOMMENDED_EFFORTS = ("Low", "Medium", "High")
+
+
+def custom_recommendation(plan, level, bounds):
+    bias, low_model, high_model, low_effort, high_effort = bounds
+    index = max(0, min(len(DIFFICULTY)-1, DIFFICULTY.index(level) + bias - 1))
+    base, policy = recommendation(plan, DIFFICULTY[index], False)
+    model, effort = base.split()
+    model = MODELS[max(low_model, min(high_model, MODELS.index(model)))]
+    effort = RECOMMENDED_EFFORTS[max(low_effort, min(high_effort, RECOMMENDED_EFFORTS.index(effort)))]
+    return f"{model} {effort}", policy
+
+
+def request_effort(lines, family, stamp, matched=None):
+    """Match only the latest local turn to the prompt hook, without retaining its text."""
+    if not family or type(stamp) is not int:
+        return None
+    try:
+        followup = False
+        markers = (b'"turn_context"', b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"UserMessage"')
+        for line in reversed(lines):
+            if not any(marker in line[:320] for marker in markers):
+                continue
+            record = json.loads(line)
+            payload = record["payload"]
+            if record["type"] == "event_msg":
+                kind = payload.get("type")
+                if kind == "task_started":
+                    return None
+                if kind in ("task_complete", "turn_aborted"):
+                    if datetime.fromisoformat(record["timestamp"]).timestamp() < stamp:
+                        return None
+                if kind == "item_completed" and payload.get("item", {}).get("type") == "UserMessage":
+                    sent = datetime.fromisoformat(record["timestamp"])
+                    if sent.tzinfo and abs(sent.timestamp()-stamp) <= 2:
+                        followup = True
+                continue
+            if record["type"] != "turn_context":
+                continue
+            when = datetime.fromisoformat(record["timestamp"])
+            if when.tzinfo is None or stamp+2 < when.timestamp() or (not followup and stamp-when.timestamp() > 90):
+                return None
+            if payload["model"].lower().split("-")[-1] != family:
+                return None
+            if matched is not None:
+                matched.append(payload.get("turn_id"))
+            effort = payload.get("effort")
+            return next((v for v in EFFORTS if v.lower() == effort), None)
+    except (OSError, ValueError, OverflowError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
+def comparison(model, effort, choice):
+    target, target_effort = choice.split()
+    labels = []
+    for label, actual, suggested, order in (("모델", model, target, MODELS),
+                                             ("추론", effort, target_effort, EFFORTS)):
+        if not actual:
+            labels.append(label+" 미확인")
+        elif actual not in order:
+            labels.append(label+" 비교 불가")
+        elif actual != suggested:
+            labels.append(label+(" 낮추기" if order.index(actual) > order.index(suggested) else " 높이기"))
+        else:
+            labels.append(label+" 일치")
+    return "추천과 일치" if (model, effort) == (target, target_effort) else " · ".join(labels)
+
+
+def model_hint(db, sid, rules, path, matched=None):
+    if not rules.get("advice"):
+        return {}
+    generation, min_sol = rules["advice"]
+    try:
+        row = db.execute("SELECT level,family,reason,stamp FROM advice_context WHERE session=? AND generation=?",
+                         (sid, generation)).fetchone()
+    except sqlite3.Error:
+        return {}
+    if not row or row[0] not in (0, 1, 2, 3, 4) or type(row[3]) is not int:
+        return {}
+    level, family, intent, stamp = row
+    lines = request_records(path)
+    bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
+    choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
+    source = family.title() if family in ("sol", "terra", "astra", "luna") else None
+    reason = {"simple":"간단한 용어 설명", "edit":"요약·문장 편집", "risk":"복잡한 기술 작업", "check":"결과 확인·검증",
+              "reason":"분석·개선 작업", "retry":"반복 오류 해결", "resume":"앞선 작업 재개",
+              "follow":"직전 요청 이어가기", "task_check":"진행 중인 작업 검증",
+              "wide":"여러 파일·모듈 작업", "wide_test":"다중 변경과 검증",
+              "changed_files":"여러 파일 변경 후속 작업", "failed_runs":"같은 명령 반복 실패",
+              "delivery":"개발과 설치·배포", "implement":"기능 구현·수정",
+              "verify_result":"결과 확인·검증", "explain":"개념 설명"}.get(intent, "일반 작업")
+    confidence = ("낮음" if intent == "general" else
+                  "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
+                  else "보통")
+    effort = request_effort(lines, family, stamp, matched)
+    return dict(advice=choice, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+                advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
+                adviceComparison=comparison(source, effort, choice))
+
+
+def turn_key(sid, turn):
+    if not isinstance(turn, str) or not turn or len(turn)>128:
+        return None
+    return hashlib.sha256((sid+"\0"+turn).encode()).hexdigest()
+
+
+def record_recommendation(db, home, event, rules):
+    """Capture the final recommendation once per verified, completed local turn."""
+    sid = event["session_id"]
+    path = local_path(event["transcript_path"])
+    if not rules.get("advice") or not matches_session(home, path, sid):
+        return
+    matched = []
+    hint = model_hint(db, sid, rules, path, matched)
+    if not hint.get("requestEffort") or not matched:
+        return
+    key = turn_key(sid, matched[0])
+    if not key or (event.get("turn_id") and event["turn_id"] != matched[0]):
+        return
+    now = int(time.time())
+    with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS recommendation_log(
+            turn_hash TEXT PRIMARY KEY, stamp INTEGER NOT NULL, choice TEXT NOT NULL)""")
+        db.execute("DELETE FROM recommendation_log WHERE stamp < ?", (now-31*86400,))
+        db.execute("INSERT OR IGNORE INTO recommendation_log VALUES(?,?,?)", (key, now, hint["advice"]))
+
+
+SCREEN = "@screen"
+
+
+def screen_thread(home):
+    """Last desktop route is optional, internal state. Never guess between scopes."""
+    try:
+        path = home / ".codex-global-state.sqlite"
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=.08)) as db:
+            rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
+        if len(rows) != 1 or not isinstance(rows[0][0], str) or len(rows[0][0]) > 16384:
+            return None
+        route = json.loads(rows[0][0]).get("route")
+        if isinstance(route, str) and route.startswith("/local/"):
+            sid = route[7:]
+            if len(sid) == 36 and str(UUID(sid)) == sid:
+                return sid
+    except (sqlite3.Error, ValueError, AttributeError, OSError, RecursionError):
+        pass
+    return None
+
+
+def matches_session(home, path, sid):
+    if not path.is_relative_to((home / "sessions").resolve()) or path.suffix != ".jsonl":
+        return False
+    if path.name.endswith(sid + ".jsonl"):
+        return True
+    # Some desktop rollouts have a suffix after the UUID. Verify their header.
+    if sid not in path.name:
+        return False
+    try:
+        with path.open("rb") as stream:
+            header = json.loads(stream.readline(1024 * 1024))
+        return header.get("type") == "session_meta" and header.get("payload", {}).get("id") == sid
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return False
+
+
 def dashboard(home, data, selected=None):
     logdb = data / "notifications.sqlite3"
     if not logdb.exists():
@@ -32,19 +252,28 @@ def dashboard(home, data, selected=None):
         state = archive["latest_store"](home, "state")
         if not state:
             return [], {}
+        follow = selected == SCREEN
+        target = screen_thread(home) if follow else selected
         chats = []
+        account = None
+        # Resolve the owner from hook history first. A route cannot authorize itself.
+        extra = bool(target and (target,) not in recent)
+        if extra:
+            recent.append((target,))
         with closing(archive["readonly"](state)) as meta:
             for (sid,) in recent:
                 try:
                     if str(UUID(sid)) != sid:
                         continue
-                except ValueError:
+                except (ValueError, TypeError, AttributeError):
                     continue
                 row = meta.execute("""SELECT creator_account_id, creator_user_id, archived,
                     name, title, rollout_path, cwd, model FROM threads WHERE id=?""", (sid,)).fetchone()
                 if not row:
                     continue
-                if not chats:
+                if extra and sid == target and (not account or None in account):
+                    continue
+                if account is None:
                     account = row[:2]
                 if row[:2] != account or row[2] or not row[5]:
                     continue
@@ -52,15 +281,22 @@ def dashboard(home, data, selected=None):
                     path = local_path(row[5])
                 except (OSError, ValueError):
                     continue
-                if not path.is_relative_to((home / "sessions").resolve()) or not path.name.endswith(sid + ".jsonl"):
+                if not matches_session(home, path, sid) or not path.is_file():
                     continue
                 title = " ".join((row[3] or row[4] or "제목 없음").split())[:22]
                 chats.append((sid, f"{title} · {sid[-6:]}", path, row[6], row[7]))
+        chat = next((c for c in chats if c[0] == target), None)
+        matched = follow and chat is not None
+        if chat is not None and extra:
+            chats.insert(0, chats.pop())
+        if not selected or (follow and not matched):
+            chat = next(iter(chats), None)
         choices = [(c[0], c[1]) for c in chats]
-        chat = next((c for c in chats if c[0] == selected), None) if selected else next(iter(chats), None)
         if not chat:
             return choices, {}
         sid, title, path, cwd, model = chat
+        rules = archive["preferences"](data, cwd, sid)
+        hint = model_hint(db, sid, rules, path)
         cycle = db.execute("SELECT offset,warned FROM cycles WHERE session=?", (sid,)).fetchone()
         last = None
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='last_compact'").fetchone():
@@ -72,14 +308,13 @@ def dashboard(home, data, selected=None):
         limit = notify["estimate_limit"](home, local_path(cwd), model, window)
     except (OSError, ValueError, TypeError, AttributeError):
         limit = None
-    rules = archive["preferences"](data, cwd, sid)
     caution, early, urgent = archive["thresholds"](rules, limit)
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
-    return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage,
+    return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched,
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,
-        projectName=Path(cwd).name if cwd else None)
+        projectName=Path(cwd).name if cwd else None, **hint)
 
 
 def read_setting(home):
@@ -90,8 +325,9 @@ def read_setting(home):
 
 def save_setting(home, original, value, window):
     """Only replace a simple root key after explicit confirmation."""
-    if value is not None and (not window or type(value) is not int or not 10000 <= value <= window):
-        raise ValueError("선택한 채팅의 범위를 확인하세요.")
+    if value is not None and (type(window) is not int or window < 10_000 or
+                              type(value) is not int or not 10_000 <= value <= max(400_000, window)):
+        raise ValueError("자동 압축 기준의 입력 범위를 확인하세요.")
     path = home / "config.toml"
     if path.is_symlink():
         raise ValueError("링크된 설정은 직접 변경해 주세요.")
@@ -135,7 +371,7 @@ def request(home, action, args):
     if action == "snapshot":
         choices, current = dashboard(home, home / "plugins/data/context-notifier-context-notifier-local",
                                      args[0] if args else None)
-        if args and not current:
+        if args and args[0] != SCREEN and not current:
             return {"choices": choices, "missing": True}
         if current:
             current["usage"] = {key: value for key, value in current["usage"].items()

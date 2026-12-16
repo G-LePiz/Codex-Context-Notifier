@@ -280,6 +280,29 @@ namespace ContextNotifier {
             t.Show(); t.Pump(); t.CheckDpi();
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
+            var demo=new Sample {sid=t.current.sid,title=t.current.title,screenMatched=true,
+                used=t.current.used,window=t.current.window,limit=t.current.limit,warning=t.current.warning,
+                time=t.current.time,compact=t.current.compact,usage=t.current.usage,
+                requestModel="Astra",requestEffort="Medium",advice="Sol Medium",
+                adviceConfidence="높음",adviceStyle="균형형",advicePolicy="Plus",adviceComparison="모델 낮추기 · 추론 일치",adviceDetail="여러 파일 변경 후속 작업"};
+            t.Paint(demo,false,false);
+            if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Visible ||
+               t.Get<TextBlock>("AdviceHeading").Text!="추천 · Plus 정책" ||
+               t.Get<TextBlock>("RequestSetting").Text!="Astra · Medium" ||
+               t.Get<TextBlock>("Confidence").Text!="신뢰도 높음" ||
+               t.Get<TextBlock>("AdviceComparison").Text!=demo.adviceComparison ||
+               t.Get<TextBlock>("Advice").Text!="Sol · Medium")throw new Exception("Advice display");
+            t.Capture(export,"model-comparison");
+            var originalReading=t.reading;
+            t.reading=demo; t.PaintMini();
+            if(!t.Label("MiniAdvice").Text.Contains("Plus 정책") || !t.Label("MiniAdvice").Text.Contains("Sol · Medium") ||
+               !t.Label("MiniAdvice").Text.Contains("Astra · Medium"))throw new Exception("Mini comparison");
+            t.reading=originalReading;
+            demo.requestEffort=null;
+            t.Paint(demo,false,false);
+            if(t.Get<TextBlock>("RequestSetting").Text!="Astra · 미확인")throw new Exception("Unknown effort");
+            t.Paint(t.current,false,false);
+            if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Collapsed)throw new Exception("Advice isolation");
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
             int first=t.reader.Id;
             t.Press("Reload"); t.Pump();
@@ -318,6 +341,12 @@ namespace ContextNotifier {
             t.Press("AdviceView");t.Pump();
             if(!((TextBlock)insight[0]).Text.Contains("추정"))throw new Exception("Advice");
             t.Capture(export,"advice");
+            t.Press("ModelView");t.Pump();
+            var routing=t.statistics.reports[1].overall.routing;
+            if(t.insightTab!=3 || routing==null || routing.compared!=35 || routing.higher!=3 ||
+                routing.eligible!=1200 || routing.scenario[1]!=300 || insight.Count<10)
+                throw new Exception("Routing and savings");
+            t.Capture(export,"routing");
             t.Press("UsageView");t.Pump();
             t.Press("StatsNext");t.Pump();
             if(t.Get<StackPanel>("StatsList").Children.Count!=1)throw new Exception("Stats pagination");
@@ -352,7 +381,14 @@ namespace ContextNotifier {
             t.CheckPicker();
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
-            if(items.Count<2)throw new Exception("Empty");
+            if(items.Count!=4 || t.SelectionKey!="@screen" || t.Get<TextBlock>("Mode").Text!="현재 화면")
+                throw new Exception("Screen default");
+            ((Button)items[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
+            if(t.SelectionKey!="" || t.Get<TextBlock>("Mode").Text!="최근 입력")throw new Exception("Recent mode");
+            t.Press("SelectChat"); t.Pump();
+            ((Button)items[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
+            if(t.SelectionKey!="@screen")throw new Exception("Screen mode");
+            t.Press("SelectChat"); t.Pump();
             CheckCache((TextBlock)((Button)items[1]).Content);
             Console.WriteLine("Choices "+items.Count);
             ((Button)items[items.Count-1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
@@ -363,8 +399,8 @@ namespace ContextNotifier {
                     var oldId=t.current.sid;
                     t.Press("SelectChat"); t.Pump();
                     var buttons=t.Get<StackPanel>("Options").Children;
-                    if(!t.pickerOpen || buttons.Count!=3)throw new Exception("Missing test chats");
-                    ((Button)buttons[1+turn%2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(!t.pickerOpen || buttons.Count!=4)throw new Exception("Missing test chats");
+                    ((Button)buttons[2+turn%2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     t.Pump(450);
                     for(int retry=0;retry<20 && (t.current==null || t.current.sid!=t.selected);retry++)t.Pump(100);
                     var expected=turn%2==0?151164:21987;
@@ -378,6 +414,24 @@ namespace ContextNotifier {
             }
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            if(t.Get<StackPanel>("AdviceArea").Visibility!=Visibility.Visible || t.On("SuggestOn"))
+                throw new Exception("Advice opt-in");
+            t.Press("SuggestOn"); t.Press("AdviceSettings");
+            Action<int,int> pick=(row,col)=>((Button)t.Get<Panel>("Choice"+row).Children[col]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!t.On("SuggestOn") || t.picks[0]!=1 || !t.Get<StackPanel>("AdvicePage").IsVisible)throw new Exception("Advice defaults");
+            pick(0,2);pick(1,2);pick(2,1);pick(4,0);pick(3,1);
+            if(t.picks[1]!=1 || t.picks[4]!=1)throw new Exception("Advice crossed bounds");
+            pick(2,2);pick(4,2);
+            t.Capture(export,"preferences");
+            t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
+            if(t.picks[0]!=2 || t.picks[1]!=1 || t.picks[3]!=1 || !t.On("SuggestOn"))throw new Exception("Advice persistence");
+            t.Press("AdviceSettings");pick(0,0);t.Press("Cancel");t.Pump();
+            t.Press("Settings");t.Pump();
+            if(t.picks[0]!=2)throw new Exception("Advice cancel");
+            t.Press("AdviceSettings");t.Press("AdviceReset");t.Press("AdviceBack");
+            if(t.picks[0]!=1 || t.picks[1]!=0 || t.picks[3]!=0)throw new Exception("Advice reset");
+            t.Press("SuggestOn"); t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
+            Console.WriteLine("Recommendation style, ranges, save, cancel and reset passed");
             if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
                 t.Press("ChatsTab"); t.Pump();
                 if(t.chatList==null || t.chatList.planned.Length!=3 || t.chatList.blocked.Length!=0)
@@ -499,7 +553,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.1"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.24.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
@@ -526,6 +580,14 @@ namespace ContextNotifier {
                 Console.WriteLine("Global, project, chat, thresholds and restore passed");
             }
             Console.WriteLine("Settings pages, validation, save and persistence passed");
+            if(MaxCompactSetting(258400)!=400000 || MaxCompactSetting(500000)!=500000 ||
+               MaxCompactSetting(0)!=0)throw new Exception("Compact range");
+            foreach(string label in new[]{"30만","40만"}) {
+                foreach(Button b in t.Get<WrapPanel>("Presets").Children)
+                    if((string)b.Content==label)b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(t.Get<TextBox>("Amount").Text!=label.Substring(0,2)+"0000")
+                    throw new Exception("Missing compact preset "+label);
+            }
             t.Get<TextBox>("Amount").Text="1"; t.Press("Save");
             if(!t.Get<TextBlock>("Notice").IsVisible)throw new Exception("Range guard");
             t.Press("Cancel"); t.Pump();

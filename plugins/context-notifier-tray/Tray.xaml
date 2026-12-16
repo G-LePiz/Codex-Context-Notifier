@@ -76,9 +76,10 @@
      </UniformGrid>
      <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
      <StackPanel Name="StatsBody">
-      <UniformGrid Name="InsightTabs" Columns="3" Margin="0,0,0,9">
+      <UniformGrid Name="InsightTabs" Columns="4" Margin="0,0,0,9">
        <Button Name="UsageView" Content="사용량" Padding="0,8"/>
        <Button Name="CompareView" Content="기간 비교" Padding="0,8"/>
+       <Button Name="ModelView" Content="모델·절약" Padding="0,8"/>
        <Button Name="AdviceView" Content="최적화" Padding="0,8"/>
       </UniformGrid>
       <Border Style="{StaticResource PanelStyle}" Background="{DynamicResource Hero}">
@@ -179,6 +180,29 @@
         <TextBlock Text="압축까지 남은 토큰" VerticalAlignment="Center"/>
         <TextBlock Name="LeftCount" HorizontalAlignment="Right" Foreground="{DynamicResource Accent}" FontSize="19" FontWeight="Bold"/>
        </Grid>
+       <StackPanel Name="AdvicePanel" Visibility="Collapsed" Margin="0,10,0,0">
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,0,0,9"/>
+        <Grid>
+         <Grid.ColumnDefinitions>
+          <ColumnDefinition/><ColumnDefinition Width="26"/><ColumnDefinition/>
+         </Grid.ColumnDefinitions>
+         <StackPanel>
+          <TextBlock Text="최근 요청" Style="{StaticResource Quiet}"/>
+          <TextBlock Name="RequestSetting" Margin="0,3,0,0" FontSize="16" FontWeight="SemiBold"/>
+         </StackPanel>
+         <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" VerticalAlignment="Bottom" FontSize="18" Style="{StaticResource Quiet}"/>
+         <StackPanel Grid.Column="2" Margin="12,0,0,0">
+          <TextBlock Name="AdviceHeading" Text="추천 설정" Style="{StaticResource Quiet}"/>
+          <TextBlock Name="Advice" Margin="0,3,0,0" Foreground="{DynamicResource Accent}" FontSize="16" FontWeight="SemiBold"/>
+         </StackPanel>
+        </Grid>
+        <DockPanel Margin="0,9,0,0">
+         <TextBlock Name="Confidence" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="8,0,0,0"
+                    ToolTip="요청의 단서가 얼마나 분명한지 나타냅니다. 통계적 정확도를 뜻하지 않습니다."/>
+         <TextBlock Name="AdviceComparison" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TextBlock Name="AdviceDetail" Style="{StaticResource Quiet}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+       </StackPanel>
       </StackPanel>
      </Border>
      <Border Style="{StaticResource PanelStyle}" Margin="0,11,0,0" Padding="15,10,15,6">
@@ -270,6 +294,19 @@
          <TextBlock VerticalAlignment="Center" Text="애니메이션"/>
          <Button DockPanel.Dock="Right" Name="MotionOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
+        <StackPanel Name="AdviceArea" Visibility="Collapsed">
+         <DockPanel LastChildFill="False">
+          <TextBlock VerticalAlignment="Center" Text="모델·추론 수준 추천"/>
+          <Button DockPanel.Dock="Right" Name="SuggestOn" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <Button Name="AdviceSettings" HorizontalContentAlignment="Stretch" Padding="0,8" Margin="0,1,0,4">
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Right" Text="›" Foreground="{DynamicResource Accent}" FontSize="18" Margin="7,0"/>
+           <TextBlock Name="StyleSummary" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+           <TextBlock Text="추천 성향 및 범위" VerticalAlignment="Center"/>
+          </DockPanel>
+         </Button>
+        </StackPanel>
         <StackPanel Name="WatchArea">
          <DockPanel LastChildFill="False">
           <TextBlock VerticalAlignment="Center" Text="사용량 이상 징후 알림"/>
@@ -292,6 +329,46 @@
         <TextBlock TextWrapping="Wrap" Text="모든 프로젝트의 기본값이 바뀝니다.&#xA;자동을 선택하면 지정한 값이 삭제됩니다.&#xA;값이 낮을수록 더 자주 압축될 수 있습니다." Foreground="{DynamicResource Muted}" LineHeight="21"/>
        </StackPanel>
       </Border>
+     </StackPanel>
+     <StackPanel Name="AdvicePage" Visibility="Collapsed">
+      <DockPanel Margin="1,10,1,0">
+       <Button Name="AdviceBack" Content="‹  일반" Padding="6,7" Foreground="{DynamicResource Accent}"/>
+       <Button Name="AdviceReset" DockPanel.Dock="Right" Content="기본값 복원" Padding="6,7" Foreground="{DynamicResource Muted}"/>
+       <TextBlock Text="추천 성향 및 범위" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </DockPanel>
+      <Border Style="{StaticResource PanelStyle}" Background="{DynamicResource Hero}" Margin="0,8,0,0">
+       <StackPanel>
+        <UniformGrid Name="Choice0" Columns="3"/>
+        <TextBlock Name="BiasInfo" Margin="2,9,0,0" TextWrapping="Wrap" LineHeight="19" Style="{StaticResource Quiet}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Text="모델" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
+        <DockPanel Margin="0,3">
+         <TextBlock Text="최소" Width="43" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <UniformGrid Name="Choice1" Columns="3"/>
+        </DockPanel>
+        <DockPanel Margin="0,3">
+         <TextBlock Text="최대" Width="43" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <UniformGrid Name="Choice2" Columns="3"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Text="추론 수준" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
+        <DockPanel Margin="0,3">
+         <TextBlock Text="최소" Width="43" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <UniformGrid Name="Choice3" Columns="3"/>
+        </DockPanel>
+        <DockPanel Margin="0,3">
+         <TextBlock Text="최대" Width="43" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
+         <UniformGrid Name="Choice4" Columns="3"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <TextBlock Name="BoundsInfo" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="6,10,6,4" LineHeight="20"/>
      </StackPanel>
      <StackPanel Name="PolicyPage" Visibility="Collapsed">
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">

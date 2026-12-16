@@ -18,7 +18,11 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
-        self.release = dict(sha="a"*40, latestCore="0.13.2", latestTray="0.17.2")
+        def next_patch(package):
+            version = json.loads((package/"plugin.json").read_bytes())["version"]
+            prefix, patch = version.rsplit(".", 1)
+            return f"{prefix}.{int(patch)+1}"
+        self.release = dict(sha="a"*40, latestCore=next_patch(CORE), latestTray=next_patch(TRAY))
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
 
     def test_pin_stops_check_and_install_before_network(self):

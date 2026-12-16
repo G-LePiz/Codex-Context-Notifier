@@ -118,7 +118,7 @@ namespace ContextNotifier {
         Notice("");
         status.Text="프로젝트 확인 중…";
         var target=Get<TextBlock>("ProjectTarget");
-        target.Text=(selected==null?"최근 활동 기준  ·  ":"고정 기준  ·  ")+(current==null?"선택 없음":current.title);
+        target.Text=SelectionLabel(current)+" 기준  ·  "+(current==null?"선택 없음":current.title);
         Get<TextBlock>("ProjectFootnote").Text=projectDetail==null?
             "채팅 선택 시 상세 보기  ·  압축까지 남은 토큰은 추정값":
             "캐시 입력과 추론 출력은 합계에 다시 더하지 않습니다.";

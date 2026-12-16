@@ -11,12 +11,14 @@ namespace ContextNotifier {
  public sealed class Preferences {
     public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup, anomaly;
     public int percent=90, days=30;
+    public bool suggest;
+    public int bias=1, minModel, maxModel=2, minEffort, maxEffort=2;
  }
  public sealed partial class Reply {
     public NotificationRule[] profiles;
     public string sid, ruleRevision, project;
     public Preferences options;
-    public bool supportsWatch;
+    public bool supportsWatch, supportsAdvice;
     public string optionsRevision, core, latestCore, latestTray, sha;
     public bool supportsOptions, coreNew, trayNew;
  }
@@ -77,7 +79,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!="0.13.1"?"\n권장 본체 0.13.1 · 조합 확인 필요":"");
+            (setting!=null && setting.core!="0.21.0"?"\n권장 본체 0.21.0 · 조합 확인 필요":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
@@ -96,11 +98,58 @@ namespace ContextNotifier {
             win.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
         } catch(Exception){ Notice("업데이트를 시작하지 못했습니다. Python 설치를 확인하세요."); }
     }
+    static readonly string[] BiasLabels={"절약형","균형형","성능형"};
+    static readonly string[] ModelLabels={"Terra","Sol","Astra"};
+    static readonly string[] EffortLabels={"Low","Medium","High"};
+    static readonly string[] ChoiceNames={"추천 성향","최소 모델","최대 모델","최소 추론 수준","최대 추론 수준"};
+    int[] picks={1,0,2,0,2};
+    void SetupAdvice() {
+        Click("AdviceSettings",()=>Page("Advice"));
+        Click("AdviceBack",()=>Page("General"));
+        Click("AdviceReset",()=>{ picks=new[]{1,0,2,0,2}; PaintChoices(); });
+        Click("SuggestOn",()=>{Toggle("SuggestOn",!On("SuggestOn"));PaintChoices();});
+        for(int row=0;row<5;row++) {
+            var labels=row==0?BiasLabels:row<3?ModelLabels:EffortLabels;
+            for(int col=0;col<3;col++) {
+                int r=row,c=col;
+                var b=new Button {Content=labels[c],Margin=new Thickness(2,0,2,0),Padding=new Thickness(2,9,2,9)};
+                WireHover(b);
+                b.Click+=delegate {
+                    picks[r]=c;
+                    if(r==1 || r==3)picks[r+1]=Math.Max(picks[r+1],c);
+                    if(r==2 || r==4)picks[r-1]=Math.Min(picks[r-1],c);
+                    PaintChoices();
+                };
+                Get<Panel>("Choice"+r).Children.Add(b);
+            }
+        }
+    }
+    void PaintChoices() {
+        for(int row=0;row<5;row++) {
+            var buttons=Get<Panel>("Choice"+row).Children;
+            for(int col=0;col<buttons.Count;col++) {
+                var b=(Button)buttons[col];
+                bool active=picks[row]==col;
+                b.SetResourceReference(Control.BackgroundProperty,active?"Accent":"Back");
+                b.SetResourceReference(Control.ForegroundProperty,active?"SelectedInk":"Ink");
+                b.FontWeight=active?FontWeights.Bold:FontWeights.Medium;
+                System.Windows.Automation.AutomationProperties.SetName(b,ChoiceNames[row]+" "+b.Content+(active?" 선택됨":""));
+            }
+        }
+        Get<TextBlock>("StyleSummary").Text=BiasLabels[picks[0]];
+        Get<TextBlock>("BiasInfo").Text=new[]{
+            "구독별 추천표에서 한 단계 가벼운 설정을 우선합니다.",
+            "구독과 요청 난이도에 맞는 기본 추천을 사용합니다.",
+            "구독별 추천표에서 한 단계 높은 설정을 우선합니다."}[picks[0]];
+        Get<TextBlock>("BoundsInfo").Text=(On("SuggestOn")?"저장 후 다음 요청부터 적용됩니다.":"일반에서 모델·추론 수준 추천을 켜면 적용됩니다.")+
+            " 최소와 최대를 같게 설정하면 해당 값으로 추천합니다. 실제 모델은 자동으로 변경되지 않습니다.";
+    }
     void Page(string name) {
         Notice("");
+        Get<StackPanel>("AdvicePage").Visibility=name=="Advice"?Visibility.Visible:Visibility.Collapsed;
         foreach(var page in new[]{"General","Policy","Chats","Project","Update"}) {
             Get<StackPanel>(page+"Page").Visibility=name==page?Visibility.Visible:Visibility.Collapsed;
-            Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,name==page?"Accent":"Muted");
+            Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,name==page || (page=="General" && name=="Advice")?"Accent":"Muted");
         }
         ShowVersions();
     }
@@ -116,6 +165,7 @@ namespace ContextNotifier {
         Click("InstallCore",()=>Install("core"));
         Click("InstallTray",()=>Install("tray"));
         Click("InstallAll",()=>Install("both"));
+        SetupAdvice();
         foreach(var name in new[]{"WatchOn","MotionOn","WidgetOn","Automatic","Login","Warn","Done","Archive"})
             Click(name,()=>Toggle(name,!On(name)));
     }
@@ -129,6 +179,10 @@ namespace ContextNotifier {
     void LoadOptions(Reply r) {
         var o=r.options;
         Toggle("WatchOn",o.anomaly);
+        Toggle("SuggestOn",o.suggest);
+        picks=new[]{o.bias,o.minModel,o.maxModel,o.minEffort,o.maxEffort};
+        PaintChoices();
+        Get<StackPanel>("AdviceArea").Visibility=r.supportsAdvice?Visibility.Visible:Visibility.Collapsed;
         Get<StackPanel>("WatchArea").Visibility=r.supportsWatch?Visibility.Visible:Visibility.Collapsed;
         Toggle("MotionOn",o.motion); Toggle("WidgetOn",o.widget); Toggle("Automatic",o.automatic);
         Toggle("Login",o.startup); Toggle("Warn",o.warning); Toggle("Done",o.completion); Toggle("Archive",o.archive);
@@ -152,6 +206,9 @@ namespace ContextNotifier {
             Page("Policy"); Notice("알림 비율은 50~99, 보관 기간은 1~365 사이의 정수로 입력하세요.");return false;
         }
         o.anomaly=On("WatchOn");
+        o.suggest=On("SuggestOn");
+        o.bias=picks[0]; o.minModel=picks[1]; o.maxModel=picks[2];
+        o.minEffort=picks[3]; o.maxEffort=picks[4];
         o.motion=On("MotionOn"); o.widget=On("WidgetOn"); o.automatic=On("Automatic");
         o.startup=On("Login"); o.archive=On("Archive");
         return true;

@@ -151,7 +151,7 @@ namespace ContextNotifier {
             // Keep the 5 s wake check. Skip two snapshots only on an idle desktop.
             if(!mini.IsVisible && IdleDesktop() && ++idleTicks<3)return;
             idleTicks=0;
-            Request("snapshot "+(selected??""),r=>{
+            Request("snapshot "+SelectionKey,r=>{
                 if(!win.IsVisible)UpdateMeter(ResolveReading(r));
             });
         };
@@ -215,6 +215,9 @@ namespace ContextNotifier {
         r["Line"]=ColorOf(day?"#26172E4A":"#35C6DFFF");
         r["Tint"]=ColorOf(Tint(level,day));
         Label("Chat").Text=d==null?"컨텍스트 알림":d.title;
+        var hint=Label("MiniAdvice");
+        hint.Visibility=d==null || String.IsNullOrEmpty(d.advice)?Visibility.Collapsed:Visibility.Visible;
+        hint.Text=d==null || String.IsNullOrEmpty(d.advice)?"":"최근 요청   "+d.Requested()+"\n추천 설정   "+d.Suggested()+(String.IsNullOrEmpty(d.advicePolicy)?"":"  ("+d.advicePolicy+" 정책)");
         Label("Badge").Text=delayed?"조회 지연":level<0?"측정 대기":level==2?"압축 임박":level==3?"경고":level==1?"주의":"여유";
         Label("Rate").Text=Known(d)?Rate(d).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         Label("Tokens").Text=Known(d)?Num(d.used)+" / "+Num(d.window):"";

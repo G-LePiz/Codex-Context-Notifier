@@ -24,7 +24,20 @@ namespace ContextNotifier {
     public string[] comparison,tips;
     public ChatShare[] ranking;
  }
+ public sealed class SettingShare {
+    public string name;
+    public long tokens;
+    public double pct;
+ }
+ public sealed class RoutingStats {
+    public SettingShare[] models,efforts;
+    public int turns,compared,same,higher,lower,mixed,missing;
+    public double? matchPct;
+    public long eligible;
+    public long[] scenario;
+ }
  public sealed class TokenTotals {
+    public RoutingStats routing;
     public UsageAnalysis analysis;
     public EfficiencyData efficiency;
     public string label,projectKey;
@@ -48,7 +61,7 @@ namespace ContextNotifier {
     const int StatRows=4;
     Reply statistics;
     int statsPeriod=1,statsPage,insightTab;
-    readonly string[] insightTabs={"UsageView","CompareView","AdviceView"};
+    readonly string[] insightTabs={"UsageView","CompareView","AdviceView","ModelView"};
     TokenTotals statsFocus;
     bool StatsOpen {get {return Get<StackPanel>("Statistics").Visibility==Visibility.Visible;}}
     void InitStats() {
@@ -144,7 +157,7 @@ namespace ContextNotifier {
         StatMetric("StatsOutputs","출력",slice.values[2],"추론",slice.values[4]);
         DrawBars(slice,DateTime.ParseExact(periodData.first,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
         var e=slice.efficiency;
-        DrawInsights(slice.analysis,periodData.overall.analysis!=null);
+        DrawInsights(slice.analysis,periodData.overall.analysis!=null,slice.routing);
         Get<StackPanel>("Efficiency").Visibility=modern && insightTab==0?Visibility.Visible:Visibility.Collapsed;
         Get<TextBlock>("CacheRate").Text="캐시 입력  "+(e!=null && e.cachePct.HasValue?e.cachePct.Value.ToString("0.0")+"%":"—");
         var info=Get<TextBlock>("EfficiencyInfo");
@@ -186,7 +199,52 @@ namespace ContextNotifier {
         } else line.Style=(Style)win.Resources["Quiet"];
         return line;
     }
-    void DrawInsights(UsageAnalysis analysis,bool supported) {
+    void AddDistribution(UIElementCollection rows,string title,SettingShare[] shares) {
+        rows.Add(InsightLine(title+"  ·  처리 토큰 비중",true));
+        foreach(var share in shares) {
+            var line=new DockPanel {Margin=new Thickness(0,4,0,6)};
+            line.Children.Add(new TextBlock {Text=share.name,Width=67});
+            var value=new TextBlock {Text=Num(share.tokens)+"   "+share.pct.ToString("0.0")+"%",FontSize=13,Margin=new Thickness(9,0,0,0)};
+            DockPanel.SetDock(value,Dock.Right); line.Children.Add(value);
+            var track=new Grid {Height=6,VerticalAlignment=VerticalAlignment.Center};
+            double pct=Math.Min(100,Math.Max(0,share.pct));
+            track.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(pct,GridUnitType.Star)});
+            track.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(100-pct,GridUnitType.Star)});
+            var back=new Border{CornerRadius=new CornerRadius(3)};
+            back.SetResourceReference(Border.BackgroundProperty,"Track");
+            Grid.SetColumnSpan(back,2); track.Children.Add(back);
+            var fill=new Border{CornerRadius=new CornerRadius(3)};
+            fill.SetResourceReference(Border.BackgroundProperty,share.name=="미확인"?"Muted":"Accent");
+            track.Children.Add(fill); line.Children.Add(track); rows.Add(line);
+        }
+    }
+    void DrawRouting(UIElementCollection rows, RoutingStats r) {
+        if(r==null || r.models.Length==0) {
+            rows.Add(InsightLine("이 기간에 확인된 모델 사용 기록이 없습니다."));return;
+        }
+        AddDistribution(rows,"모델",r.models);
+        AddDistribution(rows,"추론 수준",r.efforts);
+        var block=new StackPanel();
+        var card=new Border{Child=block,Padding=new Thickness(12,9,12,10),Margin=new Thickness(0,9,0,5),CornerRadius=new CornerRadius(12)};
+        card.SetResourceReference(Border.BackgroundProperty,"Card");rows.Add(card);
+        if(!r.matchPct.HasValue) {
+            block.Children.Add(InsightLine("추천 일치율  ·  집계 대기",true));
+            block.Children.Add(InsightLine("추천을 켜고 새 요청을 완료하면 비교가 시작됩니다. 과거 기록의 추천은 추측하지 않습니다."));
+            return;
+        }
+        block.Children.Add(InsightLine("추천 일치율  "+r.matchPct.Value.ToString("0.0")+"%    "+Num(r.same)+" / "+Num(r.compared)+"건",true));
+        block.Children.Add(InsightLine("추천보다 높음 "+Num(r.higher)+"  ·  낮음 "+Num(r.lower)+"  ·  혼합 "+Num(r.mixed)));
+        block.Children.Add(InsightLine("식별된 요청 "+Num(r.turns)+"건 중 추천이 연결된 요청 기준"));
+        rows.Add(InsightLine("추론 토큰 절약 시나리오",true));
+        if(r.scenario==null)rows.Add(InsightLine("같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰이 확인되지 않았습니다."));
+        else {
+            rows.Add(InsightLine("같은 모델에서 추천보다 높게 추론한 요청의 추론 토큰 "+Num(r.eligible)+"개 기준"));
+            rows.Add(InsightLine("10% 감소 시 "+Num(r.scenario[0])+"개   ·   25% 감소 시 "+Num(r.scenario[1])+"개",true));
+            rows.Add(InsightLine("가정에 따른 계산입니다. 실제 절감량과 요금은 확인할 수 없습니다."));
+        }
+        if(r.missing>0)rows.Add(InsightLine("추론 토큰 미확인 기록 "+Num(r.missing)+"건 제외"));
+    }
+    void DrawInsights(UsageAnalysis analysis,bool supported,RoutingStats routing) {
         var rows=Get<StackPanel>("InsightRows").Children;
         rows.Clear();
         if(!supported)insightTab=0;
@@ -200,6 +258,7 @@ namespace ContextNotifier {
         Get<StackPanel>("ChartArea").Visibility=Get<Border>("UsagePanel").Visibility=
             insightTab==0?Visibility.Visible:Visibility.Collapsed;
         if(insightTab==0)return;
+        if(insightTab==3){DrawRouting(rows,routing);return;}
         if(analysis==null)rows.Add(InsightLine("이 기간에 확인된 기록이 없습니다."));
         else if(insightTab==1) {
             rows.Add(InsightLine("기간 비교  ·  계산",true));

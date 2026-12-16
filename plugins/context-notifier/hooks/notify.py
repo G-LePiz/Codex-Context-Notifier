@@ -251,6 +251,14 @@ def handle(event, data_dir, home, delivery=None):
     command = str(event.get("prompt", "")).strip() if name == "UserPromptSubmit" else ""
     policy = runpy.run_path(str(Path(__file__).with_name("archive_policy.py")))
     prefs = policy["preferences"](data_dir, event.get("cwd"), session)
+    advisor = None
+    if name == "UserPromptSubmit" and prefs.get("advice"):
+        try:
+            module = runpy.run_path(str(Path(__file__).with_name("advice.py")))
+            parsed = module["parse"](command, home, path, session)
+            advisor = module["remember"]
+        except (OSError, ImportError, SyntaxError, KeyError, ValueError):
+            pass  # An incomplete plugin upgrade must not block a request.
     if delivery is not None:
         delivery["policy"] = policy
         delivery["completion"] = prefs["completion"]
@@ -278,8 +286,17 @@ def handle(event, data_dir, home, delivery=None):
                 sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CANTOPEN
             ):
                 raise
+        if name == "Stop" and prefs.get("advice") and path:
+            try:
+                dashboard = runpy.run_path(str(Path(__file__).resolve().parents[1]/"dashboard.py"))
+                dashboard["record_recommendation"](db, home, event, prefs)
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError,
+                    OverflowError, ImportError, SyntaxError, sqlite3.Error) as exc:
+                issue(delivery, "recommendation_log", exc)
         detailed = command == "컨텍스트 상세"
-        remember = name == "UserPromptSubmit" or (os.name == "nt" and name in {"Stop", "PostCompact"})
+        # A background response or compaction can finish long after the user switches chats.
+        # Keep tracking usage for those events without changing the tray selection.
+        remember = name == "UserPromptSubmit"
         if remember:
             db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
         if detailed:
@@ -404,6 +421,11 @@ def handle(event, data_dir, home, delivery=None):
                     db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
                     db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
                                "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
+                    if advisor:
+                        try:
+                            advisor(db, session, parsed, event.get("model"), prefs["advice"][0])
+                        except sqlite3.Error:
+                            pass  # Optional hints must not suppress normal notifications.
                 if change is not None:
                     db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, change, offset))
                 if notice_kind=="smart":
@@ -514,7 +536,7 @@ if __name__ == "__main__":
                        command.startswith(("인수인계 내역 ","인수인계 저장\n")))
     selection = None
     if (command and len(command)<=80 and event.get("agent_id") in (None,event.get("session_id"))
-            and any(k in command for k in ("토큰","사용","통계","효율","얼마나","새 채팅","새채팅","인수인계"))):
+            and any(k in command for k in ("토큰","사용","통계","효율","일치율","절약","얼마나","새 채팅","새채팅","인수인계"))):
         try:
             stats = runpy.run_path(str(Path(__file__).with_name("usage_stats.py")))
             selection = stats["query"](command)

@@ -1,4 +1,5 @@
 """Windows-only WPF checks with fictional data. Offscreen renders omit DWM shadows."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,7 @@ def render(home):
             notes.execute("CREATE TABLE notes(session TEXT,stamp TEXT,body TEXT)")
             notes.execute("INSERT INTO notes VALUES(?,?,?)",("00000000-0000-4000-8000-000000b42e10",
                 now.isoformat(timespec="seconds"),"목적 · 로그인 화면 개선\n완료 · 입력값 검증과 오류 문구 정리\n다음 작업 · 모바일 화면에서 동작 확인"))
+        db.execute("CREATE TABLE recommendation_log(turn_hash TEXT PRIMARY KEY,stamp INTEGER,choice TEXT)")
         # Archived fixture threads exercise statistics without changing recent project lists.
         for i,label in enumerate(["라임 스튜디오","예약 서비스","고객 포털","리포트 자동화","사내 도구"]):
             key="00000000-0000-4000-8000-000000ba005"+str(i)
@@ -79,6 +81,15 @@ def render(home):
                     elif i==0:
                         amount=amount*2
                     total+=amount
+                    turn = str(day)
+                    model = ["astra","sol","terra"][i%3]
+                    effort = ["high","medium","low"][i%3]
+                    instant = (now-timedelta(days=day)).isoformat()
+                    stream.write(json.dumps(dict(type="turn_context", timestamp=instant,
+                        payload=dict(turn_id=turn,model="gpt-6.3-"+model,effort=effort)))+"\n")
+                    choice = model.title()+" "+("Medium" if i==0 and day%2 else effort.title())
+                    db.execute("INSERT INTO recommendation_log VALUES(?,?,?)",
+                        (hashlib.sha256((key+"\0"+turn).encode()).hexdigest(),int(now.timestamp()),choice))
                     last=dict(total_tokens=amount,input_tokens=amount-1500,output_tokens=1500,
                               cached_input_tokens=amount-28000,reasoning_output_tokens=400)
                     info=dict(total_token_usage=dict(total_tokens=total),last_token_usage=last)
@@ -90,10 +101,14 @@ def render(home):
             meta.execute("UPDATE threads SET title=? WHERE id=?",(label+" 개선",key))
         meta.commit()
         db.commit()
+    with closing(sqlite3.connect(home/".codex-global-state.sqlite")) as view, view:
+        view.execute("CREATE TABLE settings(key,value)")
+        view.execute("INSERT INTO settings VALUES('desktop-last-route-v1',?)",
+                     (json.dumps({"route":"/local/00000000-0000-4000-8000-000000b42e11"}),))
     os.environ["CODEX_HOME"] = str(home)
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
     if os.environ.get("REPORT_CAPTURES"):
-        for name in ("statistics.png","statistics-project.png","updates.png","comparison.png","advice.png","settings.png"):
+        for name in ("routing.png","preferences.png","model-comparison.png","statistics.png","statistics-project.png","updates.png","comparison.png","advice.png","settings.png"):
             (Path(os.environ["REPORT_CAPTURES"])/name).write_bytes((home/name).read_bytes())
     if os.environ.get("CHAT_CAPTURES"):
         for name in ("archive.png","excluded.png","handoff.png","project.png","project-detail.png","settings.png","policies.png","rules.png","updates.png","dark.png","light.png"):

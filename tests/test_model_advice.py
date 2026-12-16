@@ -1,0 +1,432 @@
+import runpy
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
+core = runpy.run_path(str(PLUGINS / "context-notifier/dashboard.py"))
+manager = runpy.run_path(str(PLUGINS / "context-notifier-tray/manager.py"))
+
+
+class AdviceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.data = self.home / "plugins/data/context-notifier-context-notifier-local"
+        self.data.mkdir(parents=True)
+        self.ids = [str(uuid4()), str(uuid4())]
+        (self.home / "sessions").mkdir()
+        with closing(sqlite3.connect(self.home / "state_1.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,creator_account_id,creator_user_id,archived,name,title,rollout_path,cwd,model)")
+            for sid in self.ids:
+                path = self.home / "sessions" / (sid+".jsonl")
+                path.touch()
+                db.execute("INSERT INTO threads VALUES(?,1,1,0,NULL,'test',?,?,'test')",
+                           (sid, str(path), str(self.home)))
+
+    def options(self, **changes):
+        with patch.dict(manager["load"].__globals__, startup=lambda: False):
+            old = manager["load"](self.data)
+            manager["save"](self.data, dict(old, **changes), manager["revision"](old), True)
+            self.assertEqual(manager["load"](self.data), dict(old, **changes))
+
+    def sample(self, prompt=None, index=0):
+        sid = self.ids[index]
+        if prompt:
+            core["notify"]["handle"](dict(hook_event_name="UserPromptSubmit", session_id=sid,
+                model="gpt-6.3-astra", prompt=prompt, cwd=str(self.home),
+                transcript_path=str(self.home / "sessions" / (sid+".jsonl"))), self.data, self.home)
+        return core["request"](self.home,"snapshot",[sid])["current"]
+
+    def route(self, value, scope="local"):
+        with closing(sqlite3.connect(self.home/".codex-global-state.sqlite")) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS settings(scope TEXT PRIMARY KEY,key,value)")
+            db.execute("INSERT OR REPLACE INTO settings VALUES(?, 'desktop-last-route-v1',?)",
+                       (scope, json.dumps({"route":value})))
+
+    def screen(self):
+        return core["request"](self.home, "snapshot", ["@screen"])["current"]
+
+    def test_screen_switch_without_prompt(self):
+        self.sample("test", 1)
+        self.assertFalse(self.screen()["screenMatched"])
+        for sid in (self.ids[0], self.ids[1], self.ids[0]):
+            self.route("/local/"+sid)
+            current = self.screen()
+            self.assertTrue(current["screenMatched"])
+            self.assertEqual(current["sid"],sid)
+            self.assertEqual(self.sample(index=1)["sid"], self.ids[1])
+            self.assertEqual(core["request"](self.home,"snapshot",[])["current"]["sid"],self.ids[1])
+        self.route("/local/"+self.ids[1])
+        self.assertEqual(self.sample(index=0)["sid"],self.ids[0])
+
+    def test_screen_guards(self):
+        self.sample("test",1)
+        for route in ("/settings", "/local/invalid", "/cloud/"+self.ids[0], None):
+            self.route(route)
+            self.assertFalse(self.screen()["screenMatched"])
+        self.route("/local/"+self.ids[0])
+        for change in ("creator_account_id=2", "creator_account_id=1,creator_user_id=2",
+                       "creator_user_id=1,archived=1", "archived=0,rollout_path='outside'"):
+            with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db, db:
+                db.execute("UPDATE threads SET "+change+" WHERE id=?", (self.ids[0],))
+            self.assertEqual(self.screen()["sid"],self.ids[1])
+            self.assertTrue(core["request"](self.home,"snapshot",[self.ids[0]])["missing"])
+        self.route("/local/"+self.ids[1],"other")
+        self.assertIsNone(core["screen_thread"](self.home))
+
+    def test_screen_extended_filename_requires_matching_header(self):
+        self.sample("test",1)
+        sid = self.ids[0]
+        self.route("/local/"+sid)
+        path = self.home/"sessions"/("rollout-"+sid+"-extra.jsonl")
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db, db:
+            db.execute("UPDATE threads SET rollout_path=? WHERE id=?", (str(path),sid))
+        for recorded in (self.ids[1],sid):
+            path.write_text(json.dumps(dict(type="session_meta",payload=dict(id=recorded)))+"\n")
+            self.assertEqual(self.screen()["screenMatched"],recorded==sid)
+        path.write_text("invalid")
+        self.assertEqual(self.screen()["sid"],self.ids[1])
+
+    def test_opt_in_minimum_and_reset(self):
+        self.assertNotIn("advice",self.sample("오타 수정"))
+        self.options(suggest=True)
+        self.assertEqual(self.sample("오타 수정")["advice"],"Terra Low")
+        self.options(minModel=1)
+        self.assertNotIn("advice",self.sample())
+        self.assertEqual(self.sample("세 줄로 요약")["advice"],"Sol Low")
+        self.options(suggest=False)
+        self.assertNotIn("advice",self.sample())
+        self.options(suggest=True)
+        self.assertNotIn("advice",self.sample())
+
+    def test_auto_selection_tracks_submissions_only(self):
+        for enabled in (False, True):
+            self.options(suggest=enabled)
+            self.sample("동시성 문제 분석", 0)
+            self.sample("세 줄 요약", 1)
+            for event in ("Stop", "PostCompact", "PreToolUse", "Stop"):
+                core["notify"]["handle"](dict(hook_event_name=event, session_id=self.ids[0],
+                    cwd=str(self.home), trigger="auto",
+                    transcript_path=str(self.home/"sessions"/(self.ids[0]+".jsonl"))), self.data, self.home)
+                auto = core["request"](self.home, "snapshot", [])
+                self.assertEqual(auto["current"]["sid"], self.ids[1])
+                self.assertEqual(self.sample(index=0)["sid"], self.ids[0])
+                if enabled:
+                    self.assertEqual(auto["current"]["advice"], "Terra Low")
+            self.sample("응, 수정해 줘", 0)
+            self.assertEqual(core["request"](self.home,"snapshot",[])["current"]["sid"],self.ids[0])
+
+    def test_custom_recommendations(self):
+        choose = core["custom_recommendation"]
+        for plan in (None, "plus", "pro", "self_serve_business_prolite"):
+            for level in range(5):
+                self.assertEqual(choose(plan,level,(1,0,2,0,2)),core["recommendation"](plan,level,False))
+                for bias in range(3):
+                    for lo,hi in ((0,0),(0,1),(0,2),(1,1),(1,2),(2,2)):
+                        for left,right in ((0,0),(0,1),(0,2),(1,1),(1,2),(2,2)):
+                            actual = choose(plan,level,(bias,lo,hi,left,right))[0]
+                            model, effort = actual.split()
+                            self.assertIn(model, ("Terra","Sol","Astra")[lo:hi+1])
+                            self.assertIn(effort, ("Low","Medium","High")[left:right+1])
+        for plan, expected in [("plus", ["Sol Low","Sol Medium","Sol High"]),
+                               ("self_serve_business_prolite", ["Astra Low","Astra Medium","Astra High"])]:
+            self.assertEqual([choose(plan,1,(i,0,2,0,2))[0] for i in range(3)],expected)
+
+    def test_custom_save_limits_and_legacy(self):
+        self.options(suggest=True)
+        with closing(sqlite3.connect(self.data/"archive.sqlite3")) as db, db:
+            db.execute("DROP TABLE advice_bounds")
+            db.execute("UPDATE model_advice SET min_sol=1")
+        self.assertEqual(manager["load"](self.data)["minModel"],1)
+        self.assertEqual(self.sample("세 줄 요약")["advice"],"Sol Low")
+        self.options(bias=2, maxModel=1, minEffort=1, maxEffort=1)
+        for prompt in ("세 줄 요약","데드락 분석"):
+            result = self.sample(prompt)
+            self.assertEqual(result["advice"],"Sol Medium")
+            self.assertEqual(result["adviceStyle"],"성능형")
+        for invalid in [dict(bias=3),dict(bias=True),dict(minModel=-1),dict(minModel=2),
+                        dict(minEffort=2),dict(maxEffort=3),dict(maxModel=0)]:
+            with self.assertRaises(ValueError):
+                self.options(**invalid)
+        self.assertEqual(self.sample()["advice"],"Sol Medium")
+
+    def test_completed_work_is_not_an_instruction(self):
+        self.options(suggest=True)
+        for prefix in ("", "고도화된 ", "개선된 ", "최적화한 ", "리팩터링해 둔 ", "고도화 작업을 완료한 ",
+                       "고도화를 마친 ", "고도화가 끝난 ", "어제 고도화했고 ", "이미 고도화했어. ",
+                       "고도화가 완료된 ", "리팩토링했던 ", "고도화 작업이 끝난 "):
+            with self.subTest(prefix=prefix):
+                r = self.sample("훅 5개 다 신뢰했어. 이제 실제로 이 대화에서 "+prefix+
+                                "추천 엔진이 정상적으로 동작하고 추천 신뢰도도 제대로 표시되는지 확인해 줘.")
+                self.assertEqual((r["advice"],r["adviceDetail"],r["adviceConfidence"]),
+                                 ("Sol Medium","결과 확인·검증","높음"))
+
+    def test_verify_preserves_focus_without_inheriting_difficulty(self):
+        self.options(suggest=True)
+        for text in ("방금 고도화한 기능이 정상 작동하는지 점검해 줘",
+                     "방금 업데이트가 반영됐는지 알려 줘",
+                     "엔진 고도화가 잘 되었는지 확인해 줘",
+                     "추천 엔진 최적화가 제대로 됐는지 확인해 줘",
+                     "아까 최적화했던 기능이 제대로 동작하는지 봐 줘",
+                     "고도화는 하지 말고 정상 작동 여부만 확인해 줘"):
+            self.sample("데드락 원인 분석")
+            r = self.sample(text)
+            self.assertEqual((r["advice"],r["adviceConfidence"]),("Sol Medium","높음"),text)
+            self.assertEqual(self.sample("아까 문제를 수정해 줘")["advice"],"Astra High")
+        self.assertEqual(self.sample("확인해 줘")["adviceConfidence"],"보통")
+
+    def test_active_actions_survive_normalization(self):
+        self.options(suggest=True)
+        for text in ("고도화하고 정상 동작하는지 확인해 줘", "최적화한 뒤 테스트해 줘",
+                     "리팩터링한 다음 검증해 줘", "추천 엔진을 고도화해 줘",
+                     "고도화된 엔진이 왜 실패하는지 원인을 분석해 줘",
+                     "최적화된 기능을 다시 최적화해 줘"):
+            self.assertEqual(self.sample(text)["advice"],"Sol High",text)
+        self.assertEqual(self.sample("이미 고도화된 엔진을 세 줄로 요약해 줘")["advice"],"Terra Low")
+        self.assertEqual(self.sample("고도화된 엔진의 동시성 문제를 검증해 줘")["advice"],"Astra High")
+
+    def test_phase4_scope(self):
+        self.options(suggest=True)
+        for prompt, choice, why in [
+            ("API 뜻이 뭐야?", "Sol Low", "간단한 용어 설명"),
+            ("동시성이 뭐야?", "Sol Medium", "개념 설명"),
+            ("로그인 화면은 어떻게 구현해야 해?", "Sol Medium", "개념 설명"),
+            ("코드 수정 없이 구현 방법만 설명해 줘", "Sol Medium", "개념 설명"),
+            ("로그인 화면을 구현해 줘", "Sol Medium", "기능 구현·수정"),
+            ("foo.py와 bar.py를 수정해 줘", "Sol High", "여러 파일·모듈 작업"),
+            ("foo.py와 foo.py를 수정해 줘", "Sol Medium", "기능 구현·수정"),
+            ("여러 파일을 수정하고 검증해 줘", "Astra High", "다중 변경과 검증"),
+            ("두 파일 변경 내용을 세 줄로 요약해 줘", "Terra Low", "요약·문장 편집"),
+            ("추천 엔진 고도화 개발을 진행해 줘. 기존 버전 백업하고 내 PC에도 업데이트해 줘.",
+             "Astra High", "개발과 설치·배포"),
+            ("다른 주제인데 알려줘", "Sol Medium", "일반 작업"),
+        ]:
+            with self.subTest(prompt=prompt):
+                result = self.sample(prompt)
+                self.assertEqual((result["advice"],result["adviceDetail"]), (choice,why))
+        self.assertEqual(result["adviceConfidence"],"낮음")
+
+    def test_followup_evidence(self):
+        from datetime import datetime, timezone
+        self.options(suggest=True)
+        path = self.home/"sessions"/(self.ids[0]+".jsonl")
+        def events(*items):
+            with path.open("w") as f:
+                for item in items:
+                    event = dict(type="item_completed",item=item) if isinstance(item,dict) else dict(type=item)
+                    f.write(json.dumps(dict(type="event_msg", timestamp=datetime.now(timezone.utc).isoformat(),
+                                            payload=event))+"\n")
+        failed = dict(type="CommandExecution",command="PRIVATE_CMD_8482",exit_code=1)
+        passed = dict(failed,exit_code=0)
+        for items in [(failed,), (failed,failed,passed), (failed,"task_started",failed),
+                      (failed,dict(failed,command="other"))]:
+            self.sample("기능 구현해 줘")
+            events(*items)
+            self.assertEqual(self.sample("그대로 진행해 줘")["advice"],"Sol Medium")
+        events("task_started",failed,failed,"task_complete","task_started")
+        result = self.sample("그대로 진행해 줘")
+        self.assertEqual(result["adviceDetail"],"같은 명령 반복 실패")
+        self.assertEqual(result["adviceConfidence"],"높음")
+        self.assertEqual(result["advice"],"Astra High")
+        self.assertEqual(self.sample("새 주제로 진행해 줘")["advice"],"Sol Medium")
+        events(dict(type="FileChange",status="completed",changes=[dict(path="a"),dict(path="b")]))
+        self.assertEqual(self.sample("이어서 진행해 줘")["advice"],"Sol High")
+        self.assertEqual(self.sample("방금 작업이 맞는지 확인해 줘")["advice"],"Sol High")
+        self.assertEqual(self.sample("요약해 줘")["advice"],"Terra Low")
+        self.assertEqual(self.sample("그대로 진행해 줘")["advice"],"Terra Low")
+        for db in self.data.glob("*.sqlite3"):
+            self.assertNotIn(b"PRIVATE_CMD_8482",db.read_bytes())
+
+    def test_stop_records_verified_recommendation_only_once(self):
+        from datetime import datetime, timezone
+        self.options(suggest=True)
+        sid=self.ids[0]
+        path=self.home/"sessions"/(sid+".jsonl")
+        now=datetime.now(timezone.utc).isoformat()
+        path.write_text(json.dumps(dict(timestamp=now,type="turn_context",
+            payload=dict(turn_id="turn-private",model="gpt-6.3-astra",effort="high")))+"\n")
+        self.sample("PRIVATE_REQUEST 일반 작업")
+        with path.open("a") as f:
+            f.write(json.dumps(dict(timestamp=now,type="event_msg",payload=dict(type="token_count",
+                rate_limits=dict(plan_type="self_serve_business_prolite"))))+"\n")
+        def stop(turn):
+            core["notify"]["handle"](dict(hook_event_name="Stop",session_id=sid,turn_id=turn,
+                transcript_path=str(path),cwd=str(self.home)),self.data,self.home)
+        stop("wrong")
+        stop("turn-private")
+        stop("turn-private")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
+            self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
+        self.options(suggest=False)
+        path.write_text(path.read_text().replace("turn-private","another-turn"))
+        stop("another-turn")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM recommendation_log").fetchone()[0],1)
+        for db in self.data.glob("*.sqlite3"):
+            for marker in (b"PRIVATE_REQUEST",b"turn-private"):
+                self.assertNotIn(marker,db.read_bytes())
+
+    def test_plan_matrix(self):
+        recommend = core["recommendation"]
+        for plan, expected in [
+            ("plus", ["Terra Low", "Sol Low", "Sol Medium", "Sol High", "Astra High"]),
+            ("pro", ["Sol Low", "Astra Low", "Astra Medium", "Astra High", "Astra High"]),
+        ]:
+            for level, choice in zip([0, 4, 1, 2, 3], expected):
+                self.assertEqual(recommend(plan, level, False), (choice, plan.title()))
+        self.assertEqual(recommend("plus", 0, True), ("Sol Low", "Plus"))
+        for plan in [None, "enterprise", "free", "unknown_pro"]:
+            self.assertEqual(recommend(plan, 1, False), ("Sol Medium", "기본"))
+
+    def test_business_prolite_uses_pro_policy(self):
+        recommend = core["recommendation"]
+        for level in range(5):
+            for floor in (False, True):
+                self.assertEqual(recommend("self_serve_business_prolite", level, floor),
+                                 recommend("pro", level, floor))
+        self.assertEqual(recommend("business", 1, False), ("Sol Medium", "기본"))
+
+    def test_local_plan_per_request(self):
+        from datetime import datetime, timezone, timedelta
+        self.options(suggest=True)
+        path = self.home/"sessions"/(self.ids[0]+".jsonl")
+        def usage(plan, age=0):
+            now = datetime.now(timezone.utc)-timedelta(seconds=age)
+            with path.open("a") as stream:
+                stream.write(json.dumps(dict(type="event_msg", timestamp=now.isoformat(),
+                    payload=dict(type="token_count", rate_limits=dict(plan_type=plan))))+"\n")
+        self.sample("API 뜻이 뭐야?")
+        usage("pro", 300)
+        self.assertEqual(self.sample()["advicePolicy"], "기본")
+        usage("pro")
+        self.assertEqual(self.sample()["advice"], "Astra Low")
+        self.assertEqual(self.sample("일반 작업",1)["advicePolicy"], "기본")
+        usage("self_serve_business_prolite")
+        self.assertEqual(self.sample()["advicePolicy"], "Pro")
+        self.assertEqual(self.sample()["advice"], "Astra Low")
+        usage("plus")
+        self.assertEqual(self.sample()["advice"], "Sol Low")
+        self.assertEqual(self.sample()["advicePolicy"], "Plus")
+        usage(None)
+        self.assertEqual(self.sample()["advicePolicy"], "기본")
+        usage("pro")
+        with path.open("a") as stream:
+            stream.write('{"type":"event_msg","payload":{"type":"task_started"}}\n')
+        self.assertEqual(self.sample()["advicePolicy"], "기본")
+        self.options(suggest=False)
+        self.assertNotIn("advicePolicy",self.sample())
+
+    def test_compare_latest_turn(self):
+        from datetime import datetime, timezone, timedelta
+        self.options(suggest=True)
+        path = self.home/"sessions"/(self.ids[0]+".jsonl")
+        now = datetime.now(timezone.utc)
+        def record(effort, model="gpt-6.3-astra", age=0):
+            with path.open("a") as stream:
+                stream.write(json.dumps(dict(type="turn_context", timestamp=(now-timedelta(seconds=age)).isoformat(),
+                                             payload=dict(model=model, effort=effort)))+"\n")
+        record("medium")
+        result = self.sample("동시성 분석")
+        self.assertEqual(result["requestEffort"], "Medium")
+        self.assertEqual(result["adviceComparison"], "모델 일치 · 추론 높이기")
+        record("high")
+        self.assertEqual(self.sample()["adviceComparison"], "추천과 일치")
+        self.assertEqual(self.sample("세 줄 요약")["adviceComparison"], "모델 낮추기 · 추론 낮추기")
+        for args in [("high","sol"), ("high","astra",180), ("invalid",), (None,)]:
+            record(*args)
+            self.assertIsNone(self.sample()["requestEffort"])
+        record("medium", age=180)
+        with path.open("a") as stream:
+            stream.write(json.dumps(dict(type="event_msg", timestamp=now.isoformat(),
+                payload=dict(type="item_completed", item=dict(type="UserMessage"))))+"\n")
+        self.assertEqual(self.sample()["requestEffort"], "Medium")
+        with path.open("a") as stream:
+            stream.write('{"type":"event_msg","payload":{"type":"task_started"}}\n')
+        self.assertIsNone(self.sample()["requestEffort"])
+        self.assertEqual(core["comparison"]("Terra", "High", "Sol Medium"), "모델 높이기 · 추론 낮추기")
+        self.assertEqual(core["comparison"]("Luna", None, "Sol Medium"), "모델 비교 불가 · 추론 미확인")
+
+    def test_isolation_and_privacy(self):
+        self.options(suggest=True)
+        result = self.sample("SMR_PRIVATE_7842 동시성 분석")
+        self.assertEqual(result["advice"],"Astra High")
+        self.assertEqual("Astra",result["requestModel"])
+        self.assertEqual(self.sample("일반 기능 추가",1)["advice"],"Sol Medium")
+        self.assertEqual(self.sample("응, 수정해 줘")["advice"],"Astra High")
+        self.assertEqual(self.sample("세 줄 요약")["advice"],"Terra Low")
+        for path in self.data.glob("*.sqlite3"):
+            self.assertNotIn(b"SMR_PRIVATE_7842",path.read_bytes())
+
+    def test_reported_intent_and_actual_question(self):
+        self.options(suggest=True)
+        self.sample("동시성 문제 원인 분석")
+        self.sample("응, 수정해 줘")
+        for text in ("그럼 지금까지 개발한 내용을 간단하게 세 줄로 요약해 줘.",
+                     "그럼 일단 지금까지 작업한 내용을 간단하게 세 줄로 요약해 줘."):
+            self.assertEqual(self.sample(text)["advice"], "Terra Low")
+        check = self.sample("방금 세 줄로 요약해 달라고 두 번 요청했는데 실제로 추천 모델이 Terra Low로 변경됐는지 확인해 줘.")
+        self.assertEqual(check["advice"], "Sol Medium")
+        self.assertIn("확인", check["adviceDetail"])
+        self.assertEqual(self.sample("아까 분석한 문제를 수정해 줘")["advice"], "Astra High")
+        self.assertEqual(self.sample("그럼 단순 키워드 매칭이 아니라 대화의 문맥과 실제 요청 의도를 파악해서 모델이랑 추론 수준을 추천하도록 고도화해 줘.")["advice"], "Sol High")
+
+    def test_task_focus_and_topic_reset(self):
+        self.options(suggest=True)
+        self.assertEqual(self.sample("재고 동시성 오류의 근본 원인을 분석해 줘")["advice"], "Astra High")
+        self.assertEqual(self.sample("그러면 해결 방법은?")["advice"], "Astra High")
+        self.assertEqual(self.sample("방금 동시성 분석 결과만 세 줄로 요약해 줘")["advice"], "Terra Low")
+        self.assertEqual(self.sample("한 줄 더 짧게")["advice"], "Terra Low")
+        self.assertEqual(self.sample("아까 분석한 문제를 수정해 줘")["advice"], "Astra High")
+        self.assertEqual(self.sample("다른 주제로 넘어가자. 번역 기능을 추가해 줘")["advice"], "Sol Medium")
+        self.assertEqual(self.sample("응 그대로 진행해")["advice"], "Sol Medium")
+        self.assertEqual(self.sample("같은 오류가 또 발생해")["advice"], "Sol High")
+        self.assertEqual(self.sample("여전히 같은 오류야")["advice"], "Astra High")
+
+    def test_scope_and_multiple_actions(self):
+        self.options(suggest=True)
+        for text, expected in [
+            ("‘데드락 원인 분석해 줘’라는 문장을 영어로 번역해 줘", "Terra Low"),
+            ("요약하지 말고 실제 반영 여부를 검증해 줘", "Sol Medium"),
+            ("동시성 문제를 분석하고 그 결과를 세 줄로 요약해 줘", "Astra High"),
+            ("요약 기능이 왜 실패하는지 코드와 로그를 대조해 줘", "Sol High"),
+            ("번역 결과가 맞는지 확인해 줘", "Sol Medium"),
+            ("Verify that the summary was saved", "Sol Medium"),
+            ("Summarize the previous architecture review", "Terra Low"),
+            ("이전 작업과 무관하게 진행해 줘", "Sol Medium"),
+            ("코드 샘플\n```\n동시성 분석\n```\n이걸 세 줄로 정리해 줘", "Terra Low"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(self.sample(text)["advice"], expected)
+
+    def test_generation_and_chat_boundaries(self):
+        self.options(suggest=True)
+        self.sample("동시성 분석")
+        self.assertEqual(self.sample("그대로 진행해 줘", 1)["advice"], "Sol Medium")
+        self.options(minModel=1)
+        self.assertEqual(self.sample("그대로 진행해 줘")["advice"], "Sol Medium")
+        self.assertEqual(self.sample("아키텍처 문서를 두 줄로 요약해 줘")["advice"], "Sol Low")
+
+    def test_expiry_and_resume_after_verification(self):
+        self.options(suggest=True)
+        self.sample("동시성 문제 원인 분석")
+        self.assertEqual(self.sample("요약해 줘")["advice"], "Terra Low")
+        self.assertEqual(self.sample("방금 요약된 게 맞는지 확인해 줘")["advice"], "Sol Medium")
+        self.assertEqual(self.sample("아까 문제를 해결해 줘")["advice"], "Astra High")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            db.execute("UPDATE advice_context SET stamp=stamp-21601")
+        self.assertEqual(self.sample("응, 수정해 줘")["advice"], "Sol Medium")
+
+    def test_long_paste_and_topic_change(self):
+        self.options(suggest=True)
+        self.assertEqual(self.sample("데드락 분석 결과\n"+"내용 "*4000+"\n위 내용을 요약해 줘")["advice"], "Terra Low")
+        self.assertEqual(self.sample("'동시성 분석'이라는 이름이 표시되는지 확인해 줘")["advice"], "Sol Medium")
+        self.sample("재고 데이터 정합성 검토")
+        self.assertEqual(self.sample("별개로 새 작업을 진행해 줘")["advice"], "Sol Medium")

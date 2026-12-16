@@ -12,7 +12,16 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
-                motion=True, automatic=True, anomaly=False, archive=True, startup=False)
+                motion=True, automatic=True, anomaly=False, archive=True, startup=False,
+                suggest=False, bias=1, minModel=0, maxModel=2, minEffort=0, maxEffort=2)
+ADVICE_KEYS = ("bias", "minModel", "maxModel", "minEffort", "maxEffort")
+
+
+def valid_bounds(v):
+    return (all(type(v[k]) is int and 0 <= v[k] <= 2 for k in ADVICE_KEYS)
+            and v["minModel"] <= v["maxModel"] and v["minEffort"] <= v["maxEffort"])
+
+
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "CodexContextNotifier"
 
@@ -53,6 +62,17 @@ def read_options(db):
                     values[key] = bool(value) if type(DEFAULTS[key]) is bool else value
         if "usage_watch" in tables:
             values["anomaly"] = bool(db.execute("SELECT 1 FROM usage_watch WHERE id=1").fetchone())
+        if "model_advice" in tables:
+            row = db.execute("SELECT enabled,min_sol FROM model_advice WHERE id=1").fetchone()
+            if row:
+                values.update(suggest=bool(row[0]), minModel=int(bool(row[1])))
+                if "advice_bounds" in tables:
+                    bounds = db.execute("""SELECT bias,min_model,max_model,min_effort,max_effort
+                        FROM advice_bounds WHERE id=1 AND generation=(SELECT generation FROM model_advice WHERE id=1)""").fetchone()
+                    if bounds:
+                        custom = dict(zip(ADVICE_KEYS, bounds))
+                        if valid_bounds(custom):
+                            values.update(custom)
         if "policy" in tables:
             row = db.execute("SELECT enabled FROM policy WHERE id=1").fetchone()
             if row:
@@ -110,7 +130,7 @@ def write_profiles(db,context,profiles,expected,old):
 
 def save(data, values, previous, modern, update=None):
     if (set(values) != set(DEFAULTS) or any(type(values[k]) is not type(v) for k, v in DEFAULTS.items())
-            or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
+            or not valid_bounds(values) or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
         raise ValueError("invalid preferences")
     data.mkdir(parents=True, exist_ok=True)
     changed = False
@@ -130,6 +150,17 @@ def save(data, values, previous, modern, update=None):
                     motion INTEGER,automatic INTEGER)""")
                 db.execute("""INSERT OR REPLACE INTO options VALUES
                     (1,:percent,:warning,:completion,:days,:widget,:motion,:automatic)""", values)
+                if any(old[k] != values[k] for k in ("suggest",) + ADVICE_KEYS):
+                    db.execute("""CREATE TABLE IF NOT EXISTS model_advice(
+                        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, min_sol INTEGER, generation TEXT)""")
+                    db.execute("INSERT OR REPLACE INTO model_advice VALUES(1,?,?,hex(randomblob(16)))",
+                               (values["suggest"], values["minModel"] >= 1))
+                    db.execute("""CREATE TABLE IF NOT EXISTS advice_bounds(
+                        id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT, bias INTEGER,
+                        min_model INTEGER, max_model INTEGER, min_effort INTEGER, max_effort INTEGER)""")
+                    db.execute("""INSERT OR REPLACE INTO advice_bounds
+                        SELECT id,generation,:bias,:minModel,:maxModel,:minEffort,:maxEffort
+                        FROM model_advice WHERE id=1""", values)
                 if old["anomaly"] != values["anomaly"]:
                     db.execute("CREATE TABLE IF NOT EXISTS usage_watch(id INTEGER PRIMARY KEY, since INTEGER)")
                     if values["anomaly"]:
@@ -201,7 +232,7 @@ def manage(home, dashboard, action, payload):
         if context:
             result.update(profiles=context["profiles"],ruleRevision=context["ruleRevision"],
                           project=context["project"],sid=payload.get("sid"))
-        return dict(result, supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
+        return dict(result, supportsAdvice="custom_recommendation" in core, supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
                     core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
     if action != "save":
         raise ValueError("unknown operation")

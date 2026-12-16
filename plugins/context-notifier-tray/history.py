@@ -107,7 +107,10 @@ def read_history(core, home, sid, detailed=False):
     if not row:
         return []
     path = core["local_path"](row[0])
-    if not path.is_relative_to((home / "sessions").resolve()) or not path.name.endswith(sid + ".jsonl"):
+    if "matches_session" in core:
+        if not core["matches_session"](home, path, sid):
+            return []
+    elif not path.is_relative_to((home / "sessions").resolve()) or not path.name.endswith(sid + ".jsonl"):
         return []
     with path.open("rb") as stream:
         module = Path(core["__file__"]).with_name("insights.py") if detailed else None

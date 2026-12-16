@@ -15,10 +15,14 @@ import runpy
 from uuid import UUID
 
 MAX_RECORD = 256 * 1024
-TOKENS = [re.compile(term) for term in (b'"token_count"', b'"context_compacted"', b'"compacted"')]
+TOKENS = [re.compile(term) for term in (b'"token_count"', b'"context_compacted"', b'"compacted"', b'"turn_context"', b'"task_started"')]
 COMPACT = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*(?:"compacted"|"event_msg"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"context_compacted")')
 MARK = object()
 FIELDS = ("total_tokens", "input_tokens", "output_tokens", "cached_input_tokens", "reasoning_output_tokens")
+
+
+class Reading(list):
+    context = None
 
 
 def token_events(stream):
@@ -27,12 +31,34 @@ def token_events(stream):
         return
     with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as buf:
         last_end = -1
+        context = None
         for match in heapq.merge(*(token.finditer(buf) for token in TOKENS),key=lambda m:m.start()):
             pos = match.start()
             if pos <= last_end:
                 continue
             start = buf.rfind(b"\n", max(0, pos-1024), pos)+1
             if not start and pos > 1024:
+                continue
+            if match[0] in (b'"turn_context"', b'"task_started"'):
+                end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
+                if end < 0:
+                    context = None
+                    continue
+                try:
+                    item = json.loads(buf[start:end])
+                    payload = item["payload"]
+                    if item["type"] == "turn_context":
+                        context = None
+                        family = str(payload.get("model","")).lower().split("-")[-1].title()
+                        effort = str(payload.get("effort") or "").lower()
+                        context = (payload.get("turn_id"),
+                                   family if family in ("Terra","Sol","Astra","Luna") else "미확인",
+                                   "XHigh" if effort=="xhigh" else effort.title() if effort in
+                                   ("none","minimal","low","medium","high","max") else "미확인")
+                    elif item["type"] == "event_msg" and payload.get("type")=="task_started":
+                        context = None
+                except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                    context = None
                 continue
             if match[0] != b'"token_count"':
                 header = COMPACT.match(buf[start:match.end()])
@@ -72,7 +98,10 @@ def token_events(stream):
                 stamp = datetime.fromisoformat(item["timestamp"])
                 if stamp.tzinfo is None:
                     continue
-                yield stamp.timestamp(), payload.get("info")
+                info = payload.get("info")
+                if isinstance(info,dict):
+                    info["_context"] = context
+                yield stamp.timestamp(), info
             except (KeyError, TypeError, ValueError, RecursionError, OverflowError, OSError):
                 continue
 
@@ -110,7 +139,8 @@ def samples(events, start, end, created, issues):
             prior_size = None
             issues["skipped"] += 1
             continue
-        values = [amount(last,key) for key in FIELDS]
+        values = Reading(amount(last,key) for key in FIELDS)
+        values.context = info.get("_context")
         if pending is not None:
             # Associate adjacent readings with the marker date, even across midnight.
             yield pending, {"before":prior_size, "after":values[0]}
@@ -124,7 +154,7 @@ def samples(events, start, end, created, issues):
         yield pending, {"before":prior_size, "after":None}
 
 
-def sources(policy,home,data,sid,automatic):
+def sources(policy,home,data,sid,automatic,screen=None):
     state = policy["latest_store"](home,"state")
     if not state or (not automatic and not sid):
         raise ValueError("Missing account anchor")
@@ -136,6 +166,17 @@ def sources(policy,home,data,sid,automatic):
         if not recent:
             raise ValueError("No recent activity")
         owner = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(recent[0],)).fetchone()
+        if owner is None and screen and screen in recent:
+            # A transient hook entry can be absent from threads. Require an independent
+            # active desktop route and agreement with the first surviving hook owner.
+            active = db.execute("""SELECT creator_account_id,creator_user_id FROM threads
+                WHERE id=? AND archived=0""",(screen,)).fetchone()
+            for candidate in recent[1:]:
+                row = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(candidate,)).fetchone()
+                if row is not None:
+                    if row == active:
+                        owner = row
+                    break
         if not owner or not all(owner):
             raise ValueError("Unknown account")
         if not automatic:
@@ -185,6 +226,69 @@ def collect(core,home,rows,now,issues):
                 issues["files"] += 1
         except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
             issues["unavailable"] += 1
+
+
+def past_choices(policy, data, now):
+    try:
+        with closing(policy["readonly"](data/"notifications.sqlite3")) as db:
+            return dict(db.execute("SELECT turn_hash,choice FROM recommendation_log WHERE stamp BETWEEN ? AND ?",
+                                   (now-31*86400,now)))
+    except sqlite3.Error:
+        return {}
+
+
+class Routing:
+    def __init__(self):
+        self.models = defaultdict(int)
+        self.efforts = defaultdict(int)
+        self.seen = set()
+        self.compared = self.same = self.higher = self.lower = self.mixed = 0
+        self.eligible = self.missing = 0
+
+    def add(self, values, key, target):
+        _, model, effort = getattr(values,"context",None) or (None,"미확인","미확인")
+        self.models[model] += values[0]
+        self.efforts[effort] += values[0]
+        if not key:
+            return
+        first = key not in self.seen
+        self.seen.add(key)
+        if not target or model not in ("Terra","Sol","Astra") or effort=="미확인":
+            return
+        models = ("Terra","Sol","Astra")
+        efforts = ("None","Minimal","Low","Medium","High","XHigh","Max")
+        parts = target.split() if isinstance(target,str) else ()
+        if len(parts)!=2 or parts[0] not in models or parts[1] not in efforts:
+            return
+        a = models.index(model)-models.index(parts[0])
+        b = efforts.index(effort)-efforts.index(parts[1])
+        if first:
+            self.compared += 1
+            if a*b<0:
+                self.mixed += 1
+            elif a>0 or b>0:
+                self.higher += 1
+            elif a<0 or b<0:
+                self.lower += 1
+            else:
+                self.same += 1
+        # Only compare effort within a model. Reasoning is already included in output.
+        if a==0 and b>0:
+            if values[4] is None or values[2] is None or values[4]>values[2]:
+                self.missing += 1
+            else:
+                self.eligible += values[4]
+
+    def view(self):
+        def shares(counts):
+            total = sum(counts.values())
+            return [dict(name=k,tokens=v,pct=round(100*v/total,1))
+                    for k,v in sorted(counts.items(),key=lambda item:-item[1]) if v]
+        return dict(models=shares(self.models), efforts=shares(self.efforts), turns=len(self.seen),
+                    compared=self.compared, same=self.same, higher=self.higher, lower=self.lower, mixed=self.mixed,
+                    matchPct=round(100*self.same/self.compared,1) if self.compared else None,
+                    eligible=self.eligible, missing=self.missing,
+                    scenario=[(self.eligible*n+50)//100 for n in (10,25)] if self.eligible else None)
 
 
 class Totals:
@@ -306,7 +410,7 @@ def report(core,home,data,sid,now=None,automatic=False):
     today = datetime.fromtimestamp(now).date()
     monday = today-timedelta(days=today.weekday())
     try:
-        rows = sources(core["archive"],home,data,sid,automatic)
+        rows = sources(core["archive"],home,data,sid,automatic,core["screen_thread"](home) if "screen_thread" in core else None)
     except (ValueError,sqlite3.Error):
         return {"error":"최근 채팅에서 계정을 확인한 후 다시 열어 주세요."}
     issues = dict(files=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
@@ -319,12 +423,20 @@ def report(core,home,data,sid,now=None,automatic=False):
     prior = [defaultdict(lambda:Totals(1)) for _ in periods]
     chats = [defaultdict(dict) for _ in periods]
     old_chats = [defaultdict(dict) for _ in periods]
+    choices = past_choices(core["archive"], data, now)
+    routing = [defaultdict(Routing) for _ in periods]
     for project,key,stamp,values in collect(core,home,rows,now,issues):
+        context = getattr(values,"context",None)
+        turn = core["turn_key"](key,context[0]) if context and "turn_key" in core else None
+        target = choices.get(turn)
         day = stamp.date()
         for i,(first,last,n) in enumerate(periods):
             if first<=day<=last:
                 group,details = groups[i],chats[i]
                 index = stamp.hour if i==0 else (day-first).days
+                if not isinstance(values,dict):
+                    routing[i][None].add(values,turn,target)
+                    routing[i][project].add(values,turn,target)
             elif windows[i] and windows[i][0]<=day and stamp<=windows[i][1]:
                 group,details = prior[i],old_chats[i]
                 index = 0
@@ -339,6 +451,7 @@ def report(core,home,data,sid,now=None,automatic=False):
     for i,((first,last,n),group) in enumerate(zip(periods,groups)):
         def build(scope,name,project_key=None):
             view = group[scope].view(name,project_key)
+            view["routing"] = routing[i][scope].view()
             insights(view,prior[i].get(scope),windows[i],chats[i][scope],old_chats[i][scope],labels)
             return view
         overall = build(None,"전체 프로젝트")
@@ -373,6 +486,7 @@ ANALYSIS = re.compile(
     r"(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?"
     r"(?P<project>현재프로젝트|이프로젝트)?(?:에서|의)?"
     r"(?:(?P<rank>토큰(?:을)?(?:가장|제일)?많이(?:사용하는|쓴|쓰는|사용한)채팅(?:방)?|채팅(?:방)?별(?:토큰)?사용량(?:순위)?|토큰사용량순위)"
+    r"|(?P<routing>모델별사용량|모델사용통계|추천일치율|절약효과분석|추론수준별사용량)"
     r"|(?P<tips>토큰(?:을)?낭비하는부분이있는지(?:분석)?|토큰(?:사용량)?(?:을)?줄이려면어떻게해야해|토큰(?:사용)?최적화(?:추천)?|토큰절약방법)"
     r"|(?P<handoff>새채팅으로넘어가는게좋은채팅(?:방)?|인수인계추천채팅(?:방)?|새채팅추천))"
     r"(?:을|를)?(?:좀)?(?:알려줘|보여줘|해줘|알려주세요|해주세요|보여주세요|추천해줘)?")
@@ -453,7 +567,24 @@ def describe(result,selection,cwd):
         lines.append(f'[실측] 압축 {e["compactions"]}회 · 전후 기록 {e["pairs"]}쌍 · [계산] 평균 변화 {change} 토큰')
     if intent and view and view["requests"]:
         analysis = view["analysis"]
-        if intent=="compare":
+        if intent=="routing":
+            r = view["routing"]
+            for label,field in (("모델","models"),("추론 수준","efforts")):
+                lines.append(label+"별 처리 토큰 · "+", ".join(
+                    f'{v["name"]} {v["tokens"]:,} ({v["pct"]}%)' for v in r[field]))
+            if r["compared"]:
+                lines.append(f'모델·추론 추천 일치율 {r["matchPct"]}% ({r["same"]}/{r["compared"]}건) · 식별된 요청 {r["turns"]}건')
+                lines.append(f'추천보다 높음 {r["higher"]}건 · 낮음 {r["lower"]}건 · 혼합 {r["mixed"]}건')
+                if r["scenario"]:
+                    lines.append(f'같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰 {r["eligible"]:,}개 기준')
+                    lines.append(f'[가정] 10% 감소 시 {r["scenario"][0]:,}개 · 25% 감소 시 {r["scenario"][1]:,}개. 실제 절감량은 확인할 수 없습니다.')
+                else:
+                    lines.append("절약 시나리오에 사용할 추론 토큰 기록이 없습니다.")
+                if r["missing"]:
+                    lines.append(f'추론 토큰 미확인 기록 {r["missing"]}건 제외')
+            else:
+                lines.append("추천 일치율 집계 대기 · 추천이 연결된 완료 요청이 없습니다.")
+        elif intent=="compare":
             lines.append("[계산] 비교 기간 "+analysis["baseline"]+" → 조회 기간")
             lines.extend(analysis["comparison"])
         elif intent=="rank":

@@ -22,8 +22,15 @@ namespace ContextNotifier {
  }
  public sealed class Sample {
     public string sid, title, time, compact;
+    public string advice, adviceConfidence, adviceStyle, advicePolicy, adviceDetail, requestModel, requestEffort, adviceComparison;
+    public string Requested() {
+        return (requestModel??"미확인")+" · "+(requestEffort??"미확인");
+    }
+    public string Suggested() {
+        return (advice??"").Replace(" "," · ");
+    }
     public long? used, window, limit, warning, caution, early, urgent;
-    public bool multi;
+    public bool multi, screenMatched;
     public Usage usage;
  }
  public sealed partial class Reply {
@@ -41,6 +48,13 @@ namespace ContextNotifier {
     readonly string dir, python, themeFile, dashboard;
     readonly bool modern;
     string selected, theme = "system";
+    bool recentOnly;
+    string SelectionKey { get { return selected ?? (recentOnly ? "" : "@screen"); } }
+    string SelectionLabel(Sample sample) {
+        if(selected!=null)return "고정";
+        if(recentOnly)return "최근 입력";
+        return sample!=null && sample.screenMatched?"현재 화면":"최근 입력";
+    }
     string readingSelection;
     bool delayed;
     DateTime lastSuccess, lastFailure;
@@ -80,11 +94,11 @@ namespace ContextNotifier {
             lastFailure=DateTime.UtcNow;
             UpdateDiagnostics();
             // Never attribute the previous selection's data to another chat.
-            if(readingSelection!=selected || !Known(reading) ||
+            if(readingSelection!=SelectionKey || !Known(reading) ||
                DateTime.UtcNow<lastSuccess || DateTime.UtcNow-lastSuccess>=TimeSpan.FromMinutes(2))return null;
             return reading;
         }
-        readingSelection=selected;
+        readingSelection=SelectionKey;
         failures=0;
         lastSuccess=DateTime.UtcNow;
         UpdateDiagnostics();
@@ -332,6 +346,7 @@ namespace ContextNotifier {
         set("Ink",ColorOf(light?"#11223C":"#F2F7FF"));
         set("Muted",ColorOf(light?"#394F68":"#C3D3E8"));
         for(int i=-1;i<=3;i++)set("ProjectLevel"+i,ColorOf(Tint(i,light)));
+        set("SelectedInk",ColorOf(light?"#FFFFFF":"#10203A"));
         set("Accent",ColorOf(light?"#095BBB":"#8DC4FF"));
         set("Line",ColorOf(light?"#211C477F":"#30DAEEFF"));
         set("Edge",ColorOf(light?"#B0FFFFFF":"#32DEF0FF"));
@@ -523,7 +538,7 @@ namespace ContextNotifier {
     void Refresh() {
         if(Editing || modal || StatsOpen)return;
         Get<Button>("Reload").IsEnabled=false;
-        Request("snapshot "+(selected??""),r=>{
+        Request("snapshot "+SelectionKey,r=>{
             Get<Button>("Reload").IsEnabled=true;
             if(Editing)return;
             var next=ResolveReading(r);
@@ -535,7 +550,8 @@ namespace ContextNotifier {
             }
             var choices=Get<StackPanel>("Options").Children;
             choices.Clear();
-            AddChoice(null,"최근 활동 자동 선택");
+            AddChoice("@screen","현재 화면 자동 선택");
+            AddChoice("","최근 입력 자동 선택");
             if(r.choices!=null)foreach(var c in r.choices)AddChoice(c[0],c[1]);
             Present(next);
             Notice(r.error??(r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
@@ -547,9 +563,10 @@ namespace ContextNotifier {
         var item=new Button {Content=new TextBlock {Text=title,TextTrimming=TextTrimming.CharacterEllipsis},
             HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(9,8,9,8)};
         WireHover(item);
-        if(id==selected)item.SetResourceReference(Control.ForegroundProperty,"Accent");
+        if(id==SelectionKey)item.SetResourceReference(Control.ForegroundProperty,"Accent");
         item.Click+=delegate {
-            selected=id;
+            recentOnly=id=="";
+            selected=recentOnly || id=="@screen"?null:id;
             SetPicker(false,Motion);
             Refresh();
         };
@@ -561,8 +578,22 @@ namespace ContextNotifier {
         var title=Get<TextBlock>("TitleText");
         title.Text=d.title??"채팅 선택";
         title.ToolTip=d.title;
-        Get<TextBlock>("Mode").Text=selected==null?"최근 활동":"고정";
-        Get<Button>("SelectChat").ToolTip=selected==null?"최근 훅 활동 기준입니다. 화면에 열린 채팅과 다를 수 있습니다.":"직접 선택한 채팅입니다.";
+        Get<StackPanel>("AdvicePanel").Visibility=String.IsNullOrEmpty(d.advice)?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("RequestSetting").Text=d.Requested();
+        Get<TextBlock>("Advice").Text=d.Suggested();
+        Get<TextBlock>("AdviceHeading").Text=String.IsNullOrEmpty(d.advicePolicy)?"추천 설정":"추천 · "+d.advicePolicy+" 정책";
+        var comparison=Get<TextBlock>("AdviceComparison");
+        comparison.Text=d.adviceComparison;
+        comparison.Visibility=String.IsNullOrEmpty(d.adviceComparison)?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("AdviceDetail").Text=String.IsNullOrEmpty(d.adviceDetail)?"":"추천 근거  "+d.adviceDetail+(String.IsNullOrEmpty(d.adviceStyle)?"":" · "+d.adviceStyle);
+        var confidence=Get<TextBlock>("Confidence");
+        confidence.Text=String.IsNullOrEmpty(d.adviceConfidence)?"":"신뢰도 "+d.adviceConfidence;
+        confidence.Visibility=confidence.Text==""?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("Mode").Text=SelectionLabel(d);
+        Get<Button>("SelectChat").ToolTip=selected!=null?"직접 선택한 채팅입니다.":
+            recentOnly?"마지막으로 메시지를 보낸 채팅입니다.":
+            d.screenMatched?"Codex에서 마지막으로 연 로컬 채팅을 따라갑니다.":
+            "현재 화면을 확인할 수 없어 최근 입력을 표시합니다. 화면 감지는 계속됩니다.";
         bool valid=d.used.HasValue && d.window>0;
         double ratio=valid?(double)d.used.Value/d.window.Value:0;
         int level=Level(d);
@@ -587,6 +618,9 @@ namespace ContextNotifier {
         last.ToolTip=d.compact;
 
     }
+    static long MaxCompactSetting(long window) {
+        return window<10000 ? 0 : Math.Max(400000L,window);
+    }
     void Edit() {
         if(updating){++generation;updating=false;}
         Get<Button>("OpenStats").Visibility=Visibility.Collapsed;
@@ -598,13 +632,13 @@ namespace ContextNotifier {
         Get<StackPanel>("Editor").Visibility=Visibility.Visible;
         Get<Button>("Reload").IsEnabled=false;
         Get<Button>("Save").IsEnabled=false;
-        Get<TextBlock>("Range").Text=window<10000?"사용량 측정 후 변경할 수 있습니다.":"자동 또는 10,000 ~ "+Num(window)+" 사이의 정수";
+        Get<TextBlock>("Range").Text=window<10000?"사용량 측정 후 변경할 수 있습니다.":"자동 또는 10,000 ~ "+Num(MaxCompactSetting(window))+"\n현재 컨텍스트 "+Num(window)+"토큰 · 모델에 따라 더 일찍 압축될 수 있습니다.";
         var field=Get<TextBox>("Amount");
         field.Text="";
         var presets=Get<WrapPanel>("Presets").Children;
         presets.Clear();
         foreach(int amount in new[]{0,100000,150000,200000,300000,400000}) {
-            if(amount>window)continue;
+            if(amount>MaxCompactSetting(window))continue;
             string text=amount==0?"자동":amount.ToString();
             var b=new Button {Content=amount==0?"자동":(amount/10000)+"만", Margin=new Thickness(0,2,5,2)};
             WireHover(b);
@@ -631,10 +665,10 @@ namespace ContextNotifier {
     }
     void Save() {
         if(setting==null || updating || modal)return;
-        long count;
+        long count=0;
         string val=Get<TextBox>("Amount").Text.Trim();
         bool change=val!=(setting.value.HasValue?setting.value.Value.ToString():"자동");
-        if(change && val!="자동" && (!long.TryParse(val,NumberStyles.None,CultureInfo.InvariantCulture,out count)||count<10000||count>current.window)) {
+        if(change && val!="자동" && (!long.TryParse(val,NumberStyles.None,CultureInfo.InvariantCulture,out count)||count<10000||count>MaxCompactSetting(current==null || delayed ? 0 : current.window??0))) {
             Notice("범위 안의 숫자만 입력하거나 자동을 선택하세요.");return;
         }
         if(!ValidateOptions())return;
@@ -642,6 +676,7 @@ namespace ContextNotifier {
         string before=setting.value.HasValue?Num(setting.value):"자동";
         modal=true;
         var confirm=MessageBox.Show(win,"사용자 기본값을 변경할까요?\n\n"+before+"   →   "+val+
+           (current!=null && count>current.window ? "\n현재 컨텍스트 크기를 넘는 값입니다. 모델 한도는 늘어나지 않습니다." : "")+
            "\n\n다른 프로젝트에도 영향을 줄 수 있습니다.\n새 채팅에서 적용 여부를 확인하세요.",
            "압축 기준 변경", MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
         modal=false;

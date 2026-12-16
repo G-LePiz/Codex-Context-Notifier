@@ -40,6 +40,8 @@ def serve(dashboard, home):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
+            if sid == "@screen" and "SCREEN" not in request.__globals__:
+                sid = ""  # Older core supports recent input only.
             result = request(home, "snapshot", [sid] if sid else [])
             if signature() != current:
                 raise OSError("snapshot revision changed")

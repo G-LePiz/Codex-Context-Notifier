@@ -78,6 +78,16 @@ def preferences(data, cwd=None, sid=None):
                 row = db.execute("SELECT since FROM usage_watch WHERE id=1").fetchone()
                 if row and type(row[0]) is int:
                     defaults["watchSince"] = row[0]
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='model_advice' AND type='table'").fetchone():
+                row = db.execute("SELECT generation,min_sol FROM model_advice WHERE id=1 AND enabled=1").fetchone()
+                if row:
+                    defaults["advice"] = row
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_bounds' AND type='table'").fetchone():
+                        bounds = db.execute("""SELECT bias,min_model,max_model,min_effort,max_effort
+                            FROM advice_bounds WHERE id=1 AND generation=?""", (row[0],)).fetchone()
+                        if (bounds and all(type(x) is int and 0 <= x <= 2 for x in bounds)
+                                and bounds[1] <= bounds[2] and bounds[3] <= bounds[4]):
+                            defaults["adviceBounds"] = bounds
             # Avoid path normalization and hashing when no scoped rules exist.
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='alert_profiles' AND type='table'").fetchone():
                 return defaults
