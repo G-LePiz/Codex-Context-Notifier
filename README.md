@@ -22,7 +22,15 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**본체 0.24.0 · Windows 트레이 0.27.1** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.0.0 · 본체 및 Windows 트레이** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+
+[v1.0.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+
+| 요청별 추천과 개인화 | 모델별 사용량과 추천 일치율 |
+| --- | --- |
+| <img src="docs/recommendation-v1.png" width="300" alt="작업별 추천 평가와 선호 모델 설정"> | <img src="docs/routing-v1.png" width="300" alt="모델·추론 수준별 토큰 사용량과 가정별 절약량"> |
+
+위 화면은 Windows 트레이에서 합성 대화로 촬영한 예시입니다. 모델과 추론 수준은 사용자가 직접 변경합니다.
 
 ### 모델·추론 수준 추천
 
@@ -126,7 +134,11 @@ Business 계정 중 `self_serve_business_prolite`에는 Pro와 같은 추천표�
 > [!IMPORTANT]
 > **0.3.0부터 채팅 자동 보관이 기본으로 켜집니다.** 첫날은 안내만 하고 다음 날부터 30일 이상 사용하지 않은 채팅을 확인합니다. 원하지 않으면 채팅창에 `자동 보관 끄기`를 보내세요.
 
-### 이번 버전에서 달라진 점
+### v1.0.0에서 달라진 점
+
+본체와 Windows 트레이의 버전을 1.0.0으로 통일했습니다. 본체 0.24.0과 트레이 0.27.1에서 사용하던 설정을 유지합니다. 이전 설치본의 훅을 다시 검토하라는 메시지가 표시되면 변경 내용을 확인하세요.
+
+### 이전 버전의 성능 개선
 
 - **도구 실행 전 대기 감소** · PreToolUse가 필요한 모듈만 불러오고, 일반적인 경우 최근 32KiB를 먼저 읽습니다. 사용량을 찾지 못하면 기존 512KiB까지 확인합니다. 반복 성공 기록은 1분 동안 생략하므로 진단 시각에 차이가 있을 수 있습니다.
 - **트레이 복구** · 설정에서 실행 중인 트레이와 권장 본체 조합을 확인할 수 있습니다. 조회 중 파일이 교체되면 결과를 버리고, 연속 오류가 나면 자동 재시도 간격을 최대 60초까지 늘립니다.
@@ -137,7 +149,7 @@ Business 계정 중 `self_serve_business_prolite`에는 Pro와 같은 추천표�
 <details>
 <summary>시험 범위와 남은 한계</summary>
 
-Windows 합성 데이터에서 최적화 전후 시험 후보를 4개씩 각 160회 교차 실행했습니다. PreToolUse 평균은 232→199ms, p95는 330→272ms였습니다. 장시간 시험에서는 간헐적으로 더 긴 지연이 발생했습니다. WPF 트레이 채팅 선택 120회를 검증했습니다. 두 차례 독립 시험은 각각 약 3시간 34분, 2시간 57분 진행했으며 8시간 연속 검증과 Codex Desktop 본문 공백 현상 검증은 완료하지 못했습니다.
+Python 테스트 117개, 데스크톱 보관 테스트, Windows 트레이와 위젯 알림, 임시 프로필 설치·제거를 검증했습니다. 합성 대화 6개를 사용한 연속 실행 검증은 2시간 26분 3초 동안 대화 전환 861회 및 압축 알림 주기 10회를 오류 없이 기록하고 종료했습니다. 8시간 연속 실행은 검증하지 않았습니다. 실제 Codex Desktop 본문 공백 현상은 별도 검증이 필요합니다.
 
 </details>
 
@@ -328,6 +340,37 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 **설치 조건**은 아래 안내대로 설치한 Windows 트레이와 Git입니다. 본체는 Codex CLI와 공식 GitHub 마켓플레이스 또는 해당 저장소를 복제한 로컬 마켓플레이스가 필요합니다. ZIP 설치는 수동으로 갱신하세요. 로컬 Git 원본은 `main`에서 변경 사항 없이 앞으로만 갱신할 수 있어야 합니다.
 
 확인 후 배포 커밋이 바뀌면 **지금 확인**을 다시 누르세요. 설치가 중단되면 각 버전을 먼저 확인하세요. 두 항목 중 하나만 적용됐을 수도 있습니다. 로컬 변경을 보존하고 아래 절차로 남은 항목만 적용하세요.
+
+### 고정 ZIP 설치와 제거
+
+Windows에서 정확히 1.0.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.0)의 **ContextNotifier-v1.0.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+
+파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
+
+```powershell
+$zip = 'ContextNotifier-v1.0.0-pinned.zip'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.0.0'
+if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
+Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
+codex plugin marketplace add "$fixed"
+if ($LASTEXITCODE) { throw '마켓플레이스 등록 실패' }
+codex plugin add context-notifier@context-notifier-local
+if ($LASTEXITCODE) { throw '본체 설치 실패' }
+codex plugin add context-notifier-tray@context-notifier-local
+if ($LASTEXITCODE) { throw '트레이 설치 실패' }
+```
+
+Codex에서 [훅 5개를 검토](#처음-설치하기)한 뒤 압축을 푼 폴더의 `plugins/context-notifier-tray/tray.cmd`를 실행하세요. 고정 설치는 설치 폴더를 유지해야 하며 트레이의 자동 업데이트를 사용하지 않습니다.
+
+**제거**하려면 트레이 설정에서 로그인 시 시작을 끄고 저장한 뒤 트레이 우클릭 메뉴에서 종료하세요. 이 ZIP으로 설치한 두 패키지와 마켓플레이스를 제거하려면 다음 명령을 실행하세요. 다른 설치 방식에는 설치한 항목에 해당하는 명령만 사용하세요. 사용자 설정이나 평가를 보관하려면 먼저 로컬 데이터 폴더를 백업하세요.
+
+```powershell
+codex plugin remove context-notifier-tray@context-notifier-local
+codex plugin remove context-notifier@context-notifier-local
+codex plugin marketplace remove context-notifier-local
+```
 
 ### 버전 고정 설치
 
