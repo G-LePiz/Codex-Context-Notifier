@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import sqlite3
+from contextlib import closing
 from urllib.request import Request, urlopen
 
 REPO = "G-LePiz/Codex-Context-Notifier"
@@ -45,12 +47,21 @@ def get(url):
 
 
 def latest():
-    sha = get("https://api.github.com/repos/"+REPO+"/commits/main")["sha"]
+    api = "https://api.github.com/repos/"+REPO
+    release = get(api+"/releases/latest")
+    tag = release["tag_name"]
+    if release["draft"] or release["prerelease"] or not tag.startswith("v"):
+        raise ValueError("stable release")
+    version(tag[1:])
+    sha = get(api+"/commits/"+tag)["sha"]
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("revision")
     base = "https://raw.githubusercontent.com/"+REPO+"/"+sha+"/plugins/"
-    return dict(sha=sha, latestCore=manifest(get(base+CORE+"/plugin.json"), CORE),
+    result = dict(tag=tag, sha=sha, latestCore=manifest(get(base+CORE+"/plugin.json"), CORE),
                 latestTray=manifest(get(base+TRAY+"/plugin.json"), TRAY))
+    if tag[1:] != max(result["latestCore"], result["latestTray"], key=version):
+        raise ValueError("release version")
+    return result
 
 
 def check(auto, core=INSTALLED, tray=ROOT):
@@ -60,12 +71,12 @@ def check(auto, core=INSTALLED, tray=ROOT):
     now = time.time()
     try:
         cache = json.loads(path.read_bytes())
-        if not isinstance(cache, dict) or not isinstance(cache.get("time"), (float,int)):
+        if not isinstance(cache, dict) or cache.get("channel") != "stable" or not isinstance(cache.get("time"), (float,int)):
             cache = {}
     except (OSError, ValueError):
         cache = {}
     if not auto or not 0 <= now-cache.get("time",0) < 86400:
-        cache = {"time": now}
+        cache = {"time": now, "channel": "stable"}
         try:
             cache.update(latest())
         except Exception:
@@ -97,25 +108,104 @@ def git(path,*args):
     return command("git","-C",str(path),*args)
 
 
-def prepare(path, sha):
-    if (Path(git(path,"rev-parse","--show-toplevel")).resolve()!=path.resolve()
-            or not official(git(path,"remote","get-url","origin"))
-            or git(path,"branch","--show-current")!="main"
-            or git(path,"status","--porcelain")):
-        raise ValueError("checkout")
-    git(path,"fetch","--no-tags","origin","refs/heads/main")
-    if git(path,"rev-parse","FETCH_HEAD")!=sha:
-        raise ValueError("branch moved")
-    git(path,"merge-base","--is-ancestor","HEAD",sha)
-
-
 def clean_marketplace(root):
-    # Codex writes its own untracked registration file on upgrade.
     return all(line=="?? .codex-marketplace-install.json" for line in
                git(root,"status","--porcelain","--untracked-files=all").splitlines())
 
 
-def install(scope, sha):
+def prepare(path, sha, tag, managed=False):
+    if (Path(git(path,"rev-parse","--show-toplevel")).resolve()!=path.resolve()
+            or not official(git(path,"remote","get-url","origin"))
+            or git(path,"branch","--show-current") not in (("main","") if managed else ("main",))
+            or not clean_marketplace(path)):
+        raise ValueError("checkout")
+    old = git(path,"rev-parse","HEAD")
+    git(path,"fetch","--no-tags","origin","refs/tags/"+tag)
+    if git(path,"rev-parse","FETCH_HEAD^{commit}")!=sha:
+        raise ValueError("tag moved")
+    git(path,"merge-base","--is-ancestor",old,sha)
+    return old
+
+
+def snapshot():
+    """Back up code and consistent SQLite snapshots without stopping live hooks."""
+    parent = APP/"Backups"
+    parent.mkdir(parents=True,exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix=time.strftime("before-%Y%m%d-%H%M%S-"),dir=parent))
+    for src,name in ((ROOT,"tray"),(INSTALLED,"core"),(APP/"Runtime","Runtime")):
+        if src.is_dir():
+            shutil.copytree(src,backup/name,ignore=shutil.ignore_patterns("__pycache__"))
+    if (APP/"appearance.txt").is_file():
+        shutil.copy2(APP/"appearance.txt",backup)
+    data = HOME/"plugins/data"/(CORE+"-"+MARKET)
+    saved = backup/"data"
+    saved.mkdir()
+    for db in data.glob("*.sqlite3"):
+        with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)) as src, \
+             closing(sqlite3.connect(saved/db.name)) as dst:
+            deadline = time.monotonic()+60
+            def progress(*_):
+                if time.monotonic()>deadline:
+                    raise TimeoutError("backup")
+            src.backup(dst,pages=512,progress=progress)
+            if dst.execute("PRAGMA quick_check").fetchall()!=[("ok",)]:
+                raise ValueError("backup integrity")
+    for item in data.glob("*.txt"):
+        shutil.copy2(item,saved)
+    return backup
+
+
+class RecoveryError(Exception):
+    pass
+
+
+class Reverted(Exception):
+    pass
+
+
+def rollback(roots,sha,backup,cache_changed):
+    errors = []
+    for path,old in reversed(roots):
+        try:
+            head = git(path,"rev-parse","HEAD")
+            if head!=old:
+                if head!=sha or not clean_marketplace(path):
+                    raise ValueError("concurrent edit")
+                git(path,"reset","--keep",old)
+            if git(path,"rev-parse","HEAD")!=old or not clean_marketplace(path):
+                raise ValueError("restore")
+        except Exception:
+            errors.append(path)
+    if cache_changed:
+        try:
+            # Restore only plugin files. Never roll back chats or live databases.
+            stage = Path(tempfile.mkdtemp(dir=INSTALLED.parent))
+            shutil.copytree(backup/"core",stage/"restored")
+            if INSTALLED.exists():
+                INSTALLED.rename(stage/"failed")
+            try:
+                (stage/"restored").rename(INSTALLED)
+            except Exception:
+                if (stage/"failed").exists():
+                    (stage/"failed").rename(INSTALLED)
+                raise
+            if local(INSTALLED,CORE)!=local(backup/"core",CORE):
+                raise ValueError("cache restore")
+            shutil.rmtree(stage,ignore_errors=True)
+        except Exception:
+            errors.append(INSTALLED)
+    try:
+        for item in (backup/"Runtime").glob("ContextNotifier.exe*"):
+            target = APP/"Runtime"/item.name
+            if item.is_file():
+                shutil.copy2(item,target)
+    except OSError:
+        errors.append(APP/"Runtime")
+    if errors:
+        raise RecoveryError(backup)
+
+
+def install(scope, sha, restart=None):
     if (ROOT/"PINNED.json").is_file():
         raise ValueError("Pinned installation")
     if scope not in ("core","tray","both"):
@@ -124,11 +214,7 @@ def install(scope, sha):
     if release["sha"] != sha:
         raise ValueError("changed")
     roots = []
-    if scope != "core":
-        source = APP/"TraySource"
-        if ROOT != (source/"plugins"/TRAY).resolve() or version(local(ROOT,TRAY)) >= version(release["latestTray"]):
-            raise ValueError("tray")
-        roots.append(source)
+    source = APP/"TraySource"
     if scope != "tray":
         if version(local(INSTALLED,CORE)) >= version(release["latestCore"]):
             raise ValueError("core")
@@ -139,33 +225,46 @@ def install(scope, sha):
         entry, = [m for m in entries if m["name"]==MARKET]
         root = Path(entry["root"])
         remote = entry.get("marketplaceSource")
-        if remote:
-            if remote["sourceType"]!="git" or not official(remote["source"]):
-                raise ValueError("origin")
-        else:
-            if root.resolve()==(APP/"TraySource").resolve():
-                raise ValueError("shared checkout")
-            roots.append(root)
-    for path in roots:
-        prepare(path,sha)
-    if scope != "tray":
-        if remote:
-            if not clean_marketplace(root):
-                raise ValueError("local edits")
-            command(cli,"plugin","marketplace","upgrade",MARKET)
-            if git(root,"rev-parse","HEAD")!=sha or not clean_marketplace(root):
-                raise ValueError("marketplace")
-        else:
-            git(root,"merge","--ff-only",sha)
-        if local(root/"plugins"/CORE,CORE)!=release["latestCore"]:
-            raise ValueError("source")
-        command(cli,"plugin","add",CORE+"@"+MARKET)
-        if local(INSTALLED,CORE)!=release["latestCore"]:
-            raise ValueError("installation")
+        if remote and (remote["sourceType"]!="git" or not official(remote["source"])):
+            raise ValueError("origin")
+        if root.resolve()==source.resolve():
+            raise ValueError("shared checkout")
+        roots.append((root,prepare(root,sha,release["tag"],bool(remote))))
     if scope != "core":
-        git(source,"merge","--ff-only",sha)
-        if local(ROOT,TRAY)!=release["latestTray"]:
+        if ROOT != (source/"plugins"/TRAY).resolve() or version(local(ROOT,TRAY)) >= version(release["latestTray"]):
+            raise ValueError("tray")
+        roots.append((source,prepare(source,sha,release["tag"])))
+    backup = snapshot()
+    record = {"scope":scope,"target":release,"previous":{str(path):old for path,old in roots}}
+    (backup/"restore.json").write_text(json.dumps(record,indent=2),encoding="utf8")
+    changed = []
+    cache_changed = False
+    try:
+        for path,old in roots:
+            if git(path,"rev-parse","HEAD")!=old or not clean_marketplace(path):
+                raise ValueError("checkout changed")
+            changed.append((path,old))
+            git(path,"merge","--ff-only",sha)
+            if git(path,"rev-parse","HEAD")!=sha:
+                raise ValueError("checkout")
+        if scope != "tray":
+            if local(root/"plugins"/CORE,CORE)!=release["latestCore"]:
+                raise ValueError("source")
+            cache_changed = True
+            command(cli,"plugin","add",CORE+"@"+MARKET)
+            if local(INSTALLED,CORE)!=release["latestCore"]:
+                raise ValueError("installation")
+        if scope != "core" and local(ROOT,TRAY)!=release["latestTray"]:
             raise ValueError("tray version")
+        if restart:
+            restart()
+    except StartupTimeout as exc:
+        # No proof that the new instance exited. Do not change files under it.
+        raise RecoveryError(backup) from exc
+    except Exception as exc:
+        rollback(changed,sha,backup,cache_changed)
+        raise Reverted(backup) from exc
+    return backup
 
 
 def wait_for_exit(pid, *, request=False, timeout=15000):
@@ -210,20 +309,64 @@ def wait_for_exit(pid, *, request=False, timeout=15000):
         kernel.CloseHandle(handle)
 
 
+class StartupTimeout(TimeoutError):
+    """Do not replace files while a potentially live instance is starting."""
+
+
+def restart():
+    expected = local(ROOT,TRAY)
+    with tempfile.TemporaryDirectory(dir=APP,ignore_cleanup_errors=True) as tmp:
+        marker = Path(tmp)/"ready"
+        launcher = subprocess.Popen([str(Path(sys.executable).with_name("pythonw.exe")),"-I","-B",
+                                     str(ROOT/"tray.pyw"),"--background"],
+                                    env=dict(os.environ,CONTEXT_NOTIFIER_READY=str(marker)),
+                                    cwd=tempfile.gettempdir())
+        deadline = time.monotonic()+75
+        while launcher.poll() is None:
+            if marker.exists():
+                time.sleep(1)
+                try:
+                    if launcher.poll() is None and marker.read_text(encoding="utf-8-sig")==expected:
+                        return
+                except OSError:
+                    pass
+            if time.monotonic()>=deadline:
+                raise StartupTimeout()
+            time.sleep(.15)
+        raise RuntimeError("startup")
+
+
+def update_message(scope,sha):
+    try:
+        backup = install(scope,sha,restart)
+    except RecoveryError as error:
+        return "자동 복구를 완료하지 못했습니다. 실행 상태와 백업을 확인하세요.\n"+str(error)
+    except Exception as error:
+        if isinstance(error,Reverted):
+            msg = "업데이트에 실패해 이전 프로그램으로 복구했습니다.\n백업 위치\n"+str(error)
+        else:
+            msg = "업데이트를 시작하지 못했습니다. 정식 릴리스, Git 상태 및 백업 경로를 확인하세요."
+        try:
+            restart()
+        except Exception:
+            msg += "\n트레이 재시작을 확인하지 못했습니다. 실행 상태를 확인하세요."
+        return msg
+    msg = "트레이를 업데이트했습니다." if scope=="tray" else "업데이트했습니다. Codex에서 변경된 훅을 검토하세요."
+    return msg+"\n백업 위치\n"+str(backup)
+
+
 def worker(scope, sha, pid):
     if not wait_for_exit(pid):
         ctypes.windll.user32.MessageBoxW(None,"트레이 정상 종료를 확인할 수 없어 설치를 취소했습니다. 설정을 저장하고 트레이를 종료한 뒤 다시 시도하세요.","컨텍스트 알림",0x10000)
         return
-    msg = "트레이를 업데이트했습니다." if scope=="tray" else "업데이트했습니다. Codex에서 훅 5개를 검토하고 변경된 훅을 다시 신뢰하세요."
+    import msvcrt
     try:
-        install(scope,sha)
-    except Exception:
-        msg = "업데이트를 완료하지 못했습니다. 설치 버전과 Git 상태, Codex CLI를 확인하고 README의 수동 절차를 이용하세요."
-    try:
-        subprocess.Popen([str(Path(sys.executable).with_name("pythonw.exe")),"-I","-B",
-                          str(ROOT/"tray.pyw")], cwd=tempfile.gettempdir())
+        with (APP/"update.lock").open("a+b") as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            msg = update_message(scope,sha)
     except OSError:
-        msg += "\n트레이를 직접 다시 실행하세요."
+        msg = "다른 업데이트가 진행 중이거나 업데이트 폴더에 접근할 수 없습니다."
     ctypes.windll.user32.MessageBoxW(None,msg,"컨텍스트 알림",0x10000)
 
 

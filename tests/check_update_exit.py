@@ -42,7 +42,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert kwargs.pop("check")
         with subprocess.Popen(args,**kwargs) as app:
             try:
-                time.sleep(2)
+                for attempt in range(100):
+                    if ready.exists():
+                        break
+                    time.sleep(.15)
+                assert ready.read_text(encoding="utf8") == runpy.run_path(str(tray/"updates.py"))["local"](tray, "context-notifier-tray")
                 assert app.poll() is None
                 result=run(stop+[str(app.pid)],capture_output=True,timeout=22)
                 assert result.returncode==0, result.stderr
@@ -53,7 +57,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 if app.poll() is None:
                     app.terminate()
 
+    ready = home/"started"
+    os.environ["CONTEXT_NOTIFIER_READY"] = str(ready)
     for _ in range(2):
+        ready.unlink(missing_ok=True)
         with patch.object(sys,"argv",[str(tray/"tray.pyw"),"--background"]), \
              patch.object(subprocess,"run",observe), \
              patch.object(ctypes.windll.user32,"MessageBoxW",return_value=1) as dialog:

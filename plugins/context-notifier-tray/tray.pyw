@@ -106,5 +106,7 @@ if __name__ == "__main__":
     try:
         run()
     except Exception as error:
-        ctypes.windll.user32.MessageBoxW(None, launch_error(error), "컨텍스트 알림 실행 오류", 16)
+        ready = os.environ.get("CONTEXT_NOTIFIER_READY")
+        if not ready or not Path(ready).parent.exists():
+            ctypes.windll.user32.MessageBoxW(None, launch_error(error), "컨텍스트 알림 실행 오류", 16)
         sys.exit(1)

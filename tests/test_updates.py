@@ -23,7 +23,8 @@ class UpdateTests(unittest.TestCase):
             prefix, patch = version.rsplit(".", 1)
             return f"{prefix}.{int(patch)+1}"
         self.release = dict(sha="a"*40, latestCore=next_patch(CORE), latestTray=next_patch(TRAY))
-        self.u.update(APP=self.home, latest=Mock(return_value=self.release))
+        self.release["tag"]="v"+self.release["latestTray"]
+        self.u.update(APP=self.home, HOME=self.home, latest=Mock(return_value=self.release))
 
     def test_update_refuses_unconfirmed_exit(self):
         dialog = Mock()
@@ -87,6 +88,8 @@ class UpdateTests(unittest.TestCase):
         git(self.home,"clone",remote.as_uri(),str(source))
         sha = commit(self.release["latestTray"])
         self.release["sha"] = sha
+        git(remote,"-c","user.email=test@example.invalid","-c","user.name=test","tag","-a",self.release["tag"],"-m","stable")
+        commit("9.9.9")
         self.u.update(ROOT=source/"plugins"/TRAY.name, INSTALLED=self.home/"absent")
         install = self.u["install"]
         with self.assertRaisesRegex(ValueError,"checkout"):
@@ -98,10 +101,96 @@ class UpdateTests(unittest.TestCase):
             install("tray",sha)
         self.assertEqual(old,git(source,"rev-parse","HEAD"))
         dirty.unlink()
-        install("tray",sha)
+        with patch.dict(self.u,snapshot=Mock(side_effect=OSError("full"))):
+            with self.assertRaises(OSError):
+                install("tray",sha)
+        self.assertEqual(old,git(source,"rev-parse","HEAD"))
+        with self.assertRaises(self.u["Reverted"]):
+            install("tray",sha,Mock(side_effect=RuntimeError("startup")))
+        self.assertEqual(old,git(source,"rev-parse","HEAD"))
+        backup=install("tray",sha)
+        self.assertEqual("0.9.0",self.u["local"](backup/"tray",TRAY.name))
+        self.assertEqual(old,json.loads((backup/"restore.json").read_bytes())["previous"][str(source)])
         self.assertEqual(sha,git(source,"rev-parse","HEAD"))
         with self.assertRaisesRegex(ValueError,"tray"):
             install("tray",sha)
+
+    def test_stable_release_selection(self):
+        latest = runpy.run_path(str(TRAY/"updates.py"))["latest"]
+        meta = dict(tag_name="v1.0.2",draft=False,prerelease=False)
+        for bad in [dict(draft=True),dict(prerelease=True),dict(tag_name="v1.0.2-beta")]:
+            with patch.dict(latest.__globals__,get=Mock(return_value={**meta,**bad})):
+                with self.assertRaises(ValueError):
+                    latest()
+        get=Mock(side_effect=[meta,{"sha":"a"*40},dict(name=CORE.name,version="1.0.0"),
+                              dict(name=TRAY.name,version="1.0.2")])
+        with patch.dict(latest.__globals__,get=get):
+            self.assertEqual(latest()["tag"],"v1.0.2")
+        self.assertTrue(get.call_args_list[0].args[0].endswith("/releases/latest"))
+        self.assertTrue(get.call_args_list[1].args[0].endswith("/commits/v1.0.2"))
+
+    def test_live_database_snapshot(self):
+        import sqlite3
+        from contextlib import closing
+        folder=self.home/"plugins/data/context-notifier-context-notifier-local"
+        folder.mkdir(parents=True)
+        self.u.update(INSTALLED=self.home/"missing")
+        with closing(sqlite3.connect(folder/"archive.sqlite3")) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE test(x)")
+            db.execute("INSERT INTO test VALUES(42)")
+            db.commit()
+            backup=self.u["snapshot"]()
+            db.execute("INSERT INTO test VALUES(99)")
+            db.commit()
+            with closing(sqlite3.connect(backup/"data/archive.sqlite3")) as copy:
+                self.assertEqual(copy.execute("SELECT x FROM test").fetchall(),[(42,)])
+            self.assertEqual(db.execute("SELECT count(*) FROM test").fetchone()[0],2)
+
+    @unittest.skipUnless(shutil.which("git"),"Git required")
+    def test_combined_failure_restores_both_checkouts_and_cache(self):
+        git=self.u["git"]
+        remote=self.home/"remote"
+        remote.mkdir()
+        git(remote,"init","-b","main")
+        def commit(v):
+            for name in (CORE.name,TRAY.name):
+                folder=remote/"plugins"/name
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"plugin.json").write_text(json.dumps(dict(name=name,version=v)))
+            git(remote,"add",".")
+            git(remote,"-c","user.email=test@example.invalid","-c","user.name=test","commit","-m",v)
+            return git(remote,"rev-parse","HEAD")
+        old=commit("1.0.0")
+        market=self.home/"market"
+        tray=self.home/"TraySource"
+        for path in (market,tray):
+            git(self.home,"clone",remote.as_uri(),str(path))
+        cache=self.home/"cache/local"
+        shutil.copytree(market/"plugins"/CORE.name,cache)
+        sha=commit("1.0.2")
+        git(remote,"tag","v1.0.2")
+        self.release.update(sha=sha,tag="v1.0.2",latestCore="1.0.2",latestTray="1.0.2")
+        command=self.u["command"]
+        def cli(*args):
+            if args[0]=="git":
+                return command(*args)
+            if "list" in args:
+                return json.dumps(dict(marketplaces=[dict(name="context-notifier-local",root=str(market))]))
+            self.assertEqual(args[1:3],("plugin","add"))
+            shutil.copy2(market/"plugins"/CORE.name/"plugin.json",cache)
+        self.u.update(ROOT=tray/"plugins"/TRAY.name,INSTALLED=cache,ORIGIN=remote.as_uri(),command=cli)
+        import os
+        with patch.dict(os.environ,CODEX_APP_RUNTIME_CLI_PATH="test-cli"):
+            with self.assertRaises(self.u["Reverted"]):
+                self.u["install"]("both",sha,Mock(side_effect=RuntimeError("startup")))
+            for path in (market,tray):
+                self.assertEqual(git(path,"rev-parse","HEAD"),old)
+            self.assertEqual(self.u["local"](cache,CORE.name),"1.0.0")
+            self.u["install"]("both",sha)
+            self.assertEqual(self.u["local"](cache,CORE.name),"1.0.2")
+            for path in (market,tray):
+                self.assertEqual(git(path,"rev-parse","HEAD"),sha)
 
     def test_policy_and_conflict(self):
         m = runpy.run_path(str(TRAY/"manager.py"))["manage"].__globals__

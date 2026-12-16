@@ -992,7 +992,11 @@ namespace ContextNotifier {
     [STAThread]
     public static void Main(string[] args) {
         try { Run(args[0],args[1],args[2],args.Length>3 && args[3]=="--background"); }
-        catch(Exception error) { MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류"); }
+        catch(Exception error) {
+            Environment.ExitCode=1;
+            if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("CONTEXT_NOTIFIER_READY")))
+                MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류");
+        }
     }
     public static void Run(string dir,string python,string dashboard,bool hidden=false) {
         bool owner;
@@ -1004,7 +1008,15 @@ namespace ContextNotifier {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
                 var shutdown=ThreadPool.RegisterWaitForSingleObject(stop,(s,b)=>
                     tray.win.Dispatcher.BeginInvoke(new Action(tray.ExitForUpdate)),null,-1,false);
-                try { tray.Boot(); if(!hidden)tray.Show(); Dispatcher.Run(); }
+                try {
+                    tray.Boot();
+                    if(!hidden)tray.Show();
+                    var ready=Environment.GetEnvironmentVariable("CONTEXT_NOTIFIER_READY");
+                    if(!String.IsNullOrEmpty(ready))
+                        tray.win.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                            new Action(()=>System.IO.File.WriteAllText(ready,tray.trayVersion)));
+                    Dispatcher.Run();
+                }
                 finally { shutdown.Unregister(null); waiter.Unregister(null); }
             }
         }

@@ -592,7 +592,7 @@
          <TextBlock VerticalAlignment="Center" Text="하루 한 번 자동 확인"/>
          <Button DockPanel.Dock="Right" Name="Automatic" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
-        <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="GitHub에서 새 버전을 확인합니다.&#xA;설치 버튼을 누르면 업데이트가 시작됩니다."/>
+        <TextBlock TextWrapping="Wrap" Margin="0,7" Style="{StaticResource Quiet}" Text="GitHub 정식 릴리스만 확인합니다.&#xA;설치 전에 자동으로 백업합니다."/>
         <TextBlock Name="Versions" TextWrapping="Wrap" LineHeight="23" Margin="0,8" FontWeight="SemiBold"/>
         <TextBlock Name="Result" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,6"/>
         <Button Name="CheckNow" Content="지금 확인" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>

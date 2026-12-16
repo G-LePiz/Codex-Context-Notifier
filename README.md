@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.0.1 · 본체 1.0.0 / Windows 트레이 1.0.1** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.0.2 · 본체 1.0.0 / Windows 트레이 1.0.2** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.0.1 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.0.1 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.1) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.0.2 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.0.2 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 | 요청별 추천과 개인화 | 모델별 사용량과 추천 일치율 |
 | --- | --- |
@@ -179,19 +179,19 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 본체 1.0.0과 트레이 1.0.0을 일반 설치했다면 설정에서 **트레이 업데이트**만 선택하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.0.1으로 업데이트하기
+#### 1. 초기 버전에서 v1.0.2으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.0.1으로 업데이트해 줘.
+정식 버전 v1.0.2으로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.1
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -211,13 +211,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.1
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.0.0과 트레이 1.0.1 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.0.0과 트레이 1.0.2 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.0.0과 트레이 1.0.1로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.0.0과 트레이 1.0.2로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -237,7 +237,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.0.1 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.0.2 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -295,8 +295,9 @@ if ($process.Count -eq 1) {
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 본체가 0.6.3 이상인지 확인하고, 더 낮거나 확인할 수 없으면 중단하고 알려줘.
-기존 트레이를 종료하고 README의 ‘트레이만 업데이트’ 절차를 따라줘.
-버전 번호가 같아도 GitHub main의 최신 커밋을 반영해줘.
+정상 종료가 안 되면 나에게 트레이 메뉴에서 직접 종료해 달라고 요청하고 기다려줘.
+실제로 종료됐는지 확인하고 백업한 뒤 README의 ‘트레이만 업데이트’ 절차를 따라줘.
+정식 릴리스만 설치하고 동일하거나 더 높은 버전은 유지해줘.
 본체와 훅 신뢰 설정은 유지하고 마켓플레이스는 업데이트하지 마.
 새 트레이를 실행하고 위젯에 마우스를 올리면 그래프가 뜨는지 확인해줘.
 ```
@@ -435,23 +436,30 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 2. 저장하지 않은 설정이 있다면 먼저 저장하세요. **트레이 업데이트**, **본체 업데이트**, **둘 다 업데이트** 중 필요한 버튼을 한 번 누르세요. 새 버전이 있는 항목만 표시됩니다.
 3. 설치 중 트레이가 종료되고 끝나면 다시 실행됩니다. **본체를 바꿨다면 Codex 설정 → Hooks에서 훅 5개를 검토하고 변경된 훅을 다시 신뢰**하세요. 트레이만 바꾸면 본체와 훅은 유지됩니다.
 
-**자동 확인은 기본으로 켜져 있습니다.** 실행 시와 실행 중에 마지막 시도에서 24시간이 지났으면 GitHub의 공개 `main` 커밋과 두 패키지의 버전 정보를 확인합니다. 대화, 프로젝트 경로, 사용량은 보내지 않습니다. 확인 결과와 시각은 `%LOCALAPPDATA%\ContextNotifier\versions.json`에 보관합니다. **하루 한 번 자동 확인**을 끄고 저장하면 직접 확인할 수 있습니다. 설치에는 항상 버튼 클릭이 필요합니다.
+**자동 확인은 기본으로 켜져 있습니다.** 실행 시와 실행 중에 마지막 시도에서 24시간이 지났으면 트레이 1.0.2부터 GitHub 최신 정식 릴리스의 태그와 해당 커밋에 있는 두 패키지의 버전을 확인합니다. 초안, 사전 릴리스, 미배포 커밋은 제외합니다. 대화, 프로젝트 경로, 사용량은 보내지 않습니다. 확인 결과와 시각은 `%LOCALAPPDATA%\ContextNotifier\versions.json`에 보관합니다. **하루 한 번 자동 확인**을 끄고 저장하면 직접 확인할 수 있습니다. 설치에는 항상 버튼 클릭이 필요합니다.
 
 **설치 조건**은 아래 안내대로 설치한 Windows 트레이와 Git입니다. 본체는 Codex CLI와 공식 GitHub 마켓플레이스 또는 해당 저장소를 복제한 로컬 마켓플레이스가 필요합니다. ZIP 설치는 수동으로 갱신하세요. 로컬 Git 원본은 `main`에서 변경 사항 없이 앞으로만 갱신할 수 있어야 합니다.
 
-확인 후 배포 커밋이 바뀌면 **지금 확인**을 다시 누르세요. 설치가 중단되면 각 버전을 먼저 확인하세요. 두 항목 중 하나만 적용됐을 수도 있습니다. 로컬 변경을 보존하고 아래 절차로 남은 항목만 적용하세요.
+#### 트레이 1.0.2부터 내장 업데이트가 보호하는 항목
+
+- 설치 직전에 태그와 커밋을 다시 대조합니다. 확인 후 배포가 바뀌면 **지금 확인**을 다시 누르세요.
+- 교체 전 `%LOCALAPPDATA%\ContextNotifier\Backups` 아래에 프로그램, 실행 파일, 테마와 로컬 DB를 백업합니다. 백업이 실패하면 설치하지 않습니다. 백업에 개인화 정보와 기록이 포함될 수 있으므로 외부에 공유하지 마세요. 오래된 백업은 직접 관리하세요.
+- 설치와 버전 검증을 거쳐 새 트레이의 준비 신호를 확인합니다. 설치 오류나 시작 직후 종료가 확인되면 이전 프로그램으로 복구하고 재시작합니다. 새 기록을 보존하기 위해 사용 중인 DB는 자동으로 덮어쓰지 않습니다.
+- 실행 여부가 불확실한 시간 초과, 동시 수정, 파일 잠금 또는 전원 차단 시 자동 복구를 보장할 수 없습니다. 재시도 전에 실행 상태와 설치 버전을 확인하세요. 백업의 `restore.json`에 이전 커밋과 대상 버전이 기록됩니다. 프로그램은 정상 종료 후 백업의 `tray`, `core`, `Runtime`을 각각 원래 위치와 대조해 복원하세요.
+
+**1.0.1 이하에서 처음 올라올 때**는 기존 업데이트 도구가 실행됩니다. 위의 [업데이트 요청문](#upgrade-v1)으로 백업하고 교체하세요. 고정 ZIP과 수동 명령은 내장 자동 복구 대상에서 제외됩니다.
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.0.1을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.1)의 **ContextNotifier-v1.0.1-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.0.2을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2)의 **ContextNotifier-v1.0.2-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.0.1-pinned.zip'
+$zip = 'ContextNotifier-v1.0.2-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.0.1'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.0.2'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -525,16 +533,23 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 GitHub `main`의 트레이 파일을 받습니다.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.0.2의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
 $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
-    git -C $dir pull --ff-only origin main
+    if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
+    git -C $dir fetch --no-tags origin refs/tags/v1.0.2
+    if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
+    git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
+    if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
+    git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch main --single-branch $repo $dir
+    git clone --sparse --branch v1.0.2 --single-branch $repo $dir
+    if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
+    git -C $dir switch -c main
 }
 if ($LASTEXITCODE -ne 0) { throw '트레이 다운로드 실패' }
 git -C $dir sparse-checkout set plugins/context-notifier-tray
@@ -549,7 +564,7 @@ if ($LASTEXITCODE -ne 0) { throw '트레이 파일 확인 실패' }
 
 ### 본체 업데이트
 
-본체 변경이 안내된 경우에만 진행하세요. 트레이가 실행 중이면 먼저 종료하세요. GitHub에서 설치했다면 아래 두 줄을 실행합니다. 로컬 설치자는 원본 폴더를 갱신한 뒤 둘째 줄만 실행하세요.
+트레이 1.0.2 이상에서는 **설정 → 업데이트**를 권장합니다. 아래 수동 명령은 등록한 마켓플레이스의 브랜치를 사용하므로 정식 태그와 커밋이 일치하는지 먼저 확인하세요. 본체 변경이 안내된 경우에만 진행하세요. 트레이가 실행 중이면 먼저 종료하세요. GitHub에서 설치했다면 아래 두 줄을 실행합니다. 로컬 설치자는 원본 폴더를 갱신한 뒤 둘째 줄만 실행하세요.
 
 ```sh
 codex plugin marketplace upgrade context-notifier-local
