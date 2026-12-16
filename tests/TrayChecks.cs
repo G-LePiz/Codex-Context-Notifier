@@ -285,6 +285,25 @@ namespace ContextNotifier {
                 time=t.current.time,compact=t.current.compact,usage=t.current.usage,
                 requestModel="Astra",requestEffort="Medium",advice="Sol Medium",
                 adviceConfidence="높음",adviceStyle="균형형",advicePolicy="Plus",adviceComparison="모델 낮추기 · 추론 일치",adviceDetail="여러 파일 변경 후속 작업"};
+            var gate=new AdviceAlerts {started=1000};
+            Action<long,string> expect=(stamp,expected)=>{
+                demo.adviceStamp=stamp;
+                if(gate.Decide(demo,stamp,"today")!=expected)throw new Exception("Alert "+stamp);
+            };
+            expect(999,null);expect(1001,"더 가벼운 설정 추천");expect(1001,null);
+            expect(1800,null);
+            demo.adviceComparison="추론 높이기";demo.advice="Astra High";
+            expect(1801,"더 높은 설정 추천");
+            demo.adviceComparison="모델 낮추기 · 추론 높이기";demo.advice="Sol High";
+            expect(1810,null);gate.muted="today";expect(2500,null);
+            gate.muted="yesterday";demo.adviceConfidence="보통";expect(2501,null);
+            gate.level=2;expect(2502,"모델·추론 조정 제안");
+            gate.level=0;expect(7000,null);
+            gate.level=1;demo.adviceConfidence="높음";demo.adviceComparison="추천과 일치";expect(7001,null);
+            demo.adviceComparison="모델 낮추기 · 추론 일치";demo.advice="Sol Medium";
+            if(gate.Decide(demo,7100,"today")!=null)throw new Exception("Old prompt");
+            expect(7101,"더 가벼운 설정 추천");
+            Console.WriteLine("Advice alert checks passed");
             t.Paint(demo,false,false);
             if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Visible ||
                t.Get<TextBlock>("AdviceHeading").Text!="추천 · Plus 정책" ||
@@ -422,14 +441,16 @@ namespace ContextNotifier {
             pick(0,2);pick(1,2);pick(2,1);pick(4,0);pick(3,1);
             if(t.picks[1]!=1 || t.picks[4]!=1)throw new Exception("Advice crossed bounds");
             pick(2,2);pick(4,2);
+            t.Press("AlertLevel");t.Press("AlertInterval");
             t.Capture(export,"preferences");
             t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
+            if(t.alertLevel!=2 || t.alertInterval!=30 || !File.Exists(t.alertPath))throw new Exception("Alert save");
             if(t.picks[0]!=2 || t.picks[1]!=1 || t.picks[3]!=1 || !t.On("SuggestOn"))throw new Exception("Advice persistence");
             t.Press("AdviceSettings");pick(0,0);t.Press("Cancel");t.Pump();
             t.Press("Settings");t.Pump();
             if(t.picks[0]!=2)throw new Exception("Advice cancel");
             t.Press("AdviceSettings");t.Press("AdviceReset");t.Press("AdviceBack");
-            if(t.picks[0]!=1 || t.picks[1]!=0 || t.picks[3]!=0)throw new Exception("Advice reset");
+            if(t.alertLevel!=1 || t.alertInterval!=10 || t.picks[0]!=1 || t.picks[1]!=0 || t.picks[3]!=0)throw new Exception("Advice reset");
             t.Press("SuggestOn"); t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
             Console.WriteLine("Recommendation style, ranges, save, cancel and reset passed");
             if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
@@ -553,7 +574,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.24.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.25.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

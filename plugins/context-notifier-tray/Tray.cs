@@ -21,6 +21,7 @@ namespace ContextNotifier {
     public long? input_tokens, output_tokens, cached_input_tokens, reasoning_output_tokens;
  }
  public sealed class Sample {
+    public long adviceStamp;
     public string sid, title, time, compact;
     public string advice, adviceConfidence, adviceStyle, advicePolicy, adviceDetail, requestModel, requestEffort, adviceComparison;
     public string Requested() {
@@ -79,6 +80,96 @@ namespace ContextNotifier {
             default: return "로컬 조회 오류";
         }
     }
+    // The hook stamps each prompt. Usage samples can change many times during one turn.
+    sealed class AdviceAlerts {
+        public int level=1, interval=10;
+        public string muted="";
+        public long started=DateTimeOffset.UtcNow.ToUnixTimeSeconds(), last;
+        readonly System.Collections.Generic.Dictionary<string,long> seen=new System.Collections.Generic.Dictionary<string,long>();
+        readonly System.Collections.Generic.Dictionary<string,long> sent=new System.Collections.Generic.Dictionary<string,long>();
+
+        public string Decide(Sample d,long now,string today) {
+            if(d==null || String.IsNullOrEmpty(d.sid) || d.adviceStamp<=started ||
+               d.adviceStamp>now || now-d.adviceStamp>90 || String.IsNullOrEmpty(d.advice) ||
+               String.IsNullOrEmpty(d.requestEffort) || String.IsNullOrEmpty(d.requestModel) ||
+               String.IsNullOrEmpty(d.adviceComparison))return null;
+            long stamp;
+            if(seen.TryGetValue(d.sid,out stamp) && d.adviceStamp<=stamp)return null;
+            if(seen.Count>=128)seen.Clear();
+            seen[d.sid]=d.adviceStamp;
+            int rank=Array.IndexOf(new[]{"높음","보통","낮음"},d.adviceConfidence);
+            string change=d.adviceComparison;
+            if(rank<0 || rank>=level || muted==today || change.Contains("미확인") || change.Contains("불가"))return null;
+            bool up=change.Contains("높이기"),down=change.Contains("낮추기");
+            if(!up && !down)return null;
+            string key=d.sid+"|"+d.Requested()+"|"+d.advice;
+            if(now-last<interval*60 || (sent.TryGetValue(key,out stamp) && now-stamp<3600))return null;
+            if(sent.Count>=256)sent.Clear();
+            last=sent[key]=now;
+            return up && down?"모델·추론 조정 제안":up?"더 높은 설정 추천":"더 가벼운 설정 추천";
+        }
+    }
+    readonly AdviceAlerts alerts=new AdviceAlerts();
+    int alertLevel, alertInterval;
+    string alertPath, alertDetails;
+    static string TodayKey() { return DateTime.Now.ToString("yyyyMMdd",CultureInfo.InvariantCulture); }
+    void SetupAlerts(Forms.ContextMenuStrip menu) {
+        var home=Environment.GetEnvironmentVariable("CODEX_HOME");
+        if(String.IsNullOrEmpty(home))home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+        alertPath=Path.Combine(home,"plugins","data","context-notifier-context-notifier-local","tray-alerts.txt");
+        try {
+            if(File.Exists(alertPath)) {
+                var rows=File.ReadAllLines(alertPath);
+                int l,i;
+                if(rows.Length>=3 && int.TryParse(rows[0],out l) && l>=0 && l<=3 &&
+                   int.TryParse(rows[1],out i) && Array.IndexOf(new[]{0,10,30,60},i)>=0) {
+                    alerts.level=l;alerts.interval=i;alerts.muted=rows[2];
+                } else alerts.level=0;
+            }
+        } catch(IOException){ alerts.level=0; }
+          catch(UnauthorizedAccessException){ alerts.level=0; }
+        var mute=new Forms.ToolStripMenuItem("오늘 추천 알림 끄기");
+        menu.Opening+=delegate {mute.Checked=alerts.muted==TodayKey();};
+        mute.Click+=delegate {
+            if(!StoreAlerts(alerts.level,alerts.interval,alerts.muted==TodayKey()?"":TodayKey()))
+                MessageBox.Show("추천 알림 설정을 저장하지 못했습니다.");
+        };
+        menu.Items.Add(mute);
+        icon.BalloonTipClicked+=delegate {
+            if(alertDetails!=null)MessageBox.Show(alertDetails,"추천 당시 설정 · Codex");
+        };
+        Click("AlertLevel",()=>{alertLevel=(alertLevel+1)%4;PaintAlerts();});
+        Click("AlertInterval",()=>{
+            alertInterval=alertInterval==0?10:alertInterval==10?30:alertInterval==30?60:0;
+            PaintAlerts();
+        });
+    }
+    bool StoreAlerts(int level,int interval,string mute) {
+        if(level==alerts.level && interval==alerts.interval && mute==alerts.muted)return true;
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(alertPath));
+            File.WriteAllLines(alertPath,new[]{level.ToString(),interval.ToString(),mute});
+            alerts.level=level;alerts.interval=interval;alerts.muted=mute;
+            alerts.started=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return true;
+        } catch(IOException){return false;}
+          catch(UnauthorizedAccessException){return false;}
+    }
+    void PaintAlerts() {
+        Get<Button>("AlertLevel").Content="추천 알림   ·   "+new[]{"끄기","높음만","보통 이상","모든 신뢰도"}[alertLevel];
+        Get<Button>("AlertInterval").Content="최소 간격   ·   "+(alertInterval==0?"제한 없음":alertInterval+"분");
+        Get<Button>("AlertInterval").IsEnabled=alertLevel!=0;
+    }
+    void NotifyAdvice(Sample d) {
+        string title=alerts.Decide(d,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),TodayKey());
+        if(title==null || disposed || !icon.Visible)return;
+        string body=d.Requested()+" → "+d.Suggested()+"\n"+d.adviceDetail+" · 신뢰도 "+d.adviceConfidence;
+        alertDetails=body+"\n"+d.adviceComparison+"\n"+d.advicePolicy+" 정책 · "+d.adviceStyle+
+            "\n\n다음 요청 전에 Codex 입력창에서 직접 변경할 수 있습니다.";
+        try {icon.ShowBalloonTip(6000,"Codex · "+title,body,Forms.ToolTipIcon.Info);}
+        catch(InvalidOperationException) {}
+        catch(System.ComponentModel.Win32Exception) {}
+    }
     void UpdateDiagnostics() {
         string last=lastSuccess==default(DateTime)?"기록 없음":lastSuccess.ToLocalTime().ToString("MM-dd HH:mm:ss");
         string issue=lastFailure==default(DateTime)?"기록 없음":
@@ -102,6 +193,7 @@ namespace ContextNotifier {
         failures=0;
         lastSuccess=DateTime.UtcNow;
         UpdateDiagnostics();
+        NotifyAdvice(result.current);
         return result.current;
     }
     bool light, modal, updating;
@@ -202,6 +294,7 @@ namespace ContextNotifier {
         icon.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) Show();};
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("컨텍스트 상세",null,delegate {Show();});
+        SetupAlerts(menu);
         menu.Items.Add("Windows 테마 따르기",null,delegate {SetTheme("system");});
         menu.Items.Add("라이트",null,delegate {SetTheme("light");});
         menu.Items.Add("다크",null,delegate {SetTheme("dark");});
@@ -585,7 +678,7 @@ namespace ContextNotifier {
         var comparison=Get<TextBlock>("AdviceComparison");
         comparison.Text=d.adviceComparison;
         comparison.Visibility=String.IsNullOrEmpty(d.adviceComparison)?Visibility.Collapsed:Visibility.Visible;
-        Get<TextBlock>("AdviceDetail").Text=String.IsNullOrEmpty(d.adviceDetail)?"":"추천 근거  "+d.adviceDetail+(String.IsNullOrEmpty(d.adviceStyle)?"":" · "+d.adviceStyle);
+        Get<TextBlock>("AdviceDetail").Text=String.IsNullOrEmpty(d.adviceDetail)?"":"추천 근거  "+d.adviceDetail+(String.IsNullOrEmpty(d.advicePolicy)?"":" · "+d.advicePolicy+" 정책")+(String.IsNullOrEmpty(d.adviceStyle)?"":" · "+d.adviceStyle);
         var confidence=Get<TextBlock>("Confidence");
         confidence.Text=String.IsNullOrEmpty(d.adviceConfidence)?"":"신뢰도 "+d.adviceConfidence;
         confidence.Visibility=confidence.Text==""?Visibility.Collapsed:Visibility.Visible;
@@ -693,6 +786,11 @@ namespace ContextNotifier {
             Get<Button>("Save").IsEnabled=true;
             if(!r.saved){Notice(r.error??"저장하지 못했습니다. 설정을 다시 열어 주세요.");return;}
             options=r.options;
+            if(r.supportsAdvice || setting.supportsAdvice) {
+                if(!StoreAlerts(alertLevel,alertInterval,alerts.muted)) {
+                    Notice("기본 설정은 저장했지만 추천 알림 설정을 저장하지 못했습니다.");return;
+                }
+            }
             if(widget!=null){ LocateWidget(); if(options.automatic)Check(true); }
             Cancel();
         },input);

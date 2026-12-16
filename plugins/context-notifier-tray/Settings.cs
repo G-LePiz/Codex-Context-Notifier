@@ -79,7 +79,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!="0.21.0"?"\n권장 본체 0.21.0 · 조합 확인 필요":"");
+            (setting!=null && setting.core!="0.22.0"?"\n권장 본체 0.22.0 · 조합 확인 필요":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
@@ -106,7 +106,7 @@ namespace ContextNotifier {
     void SetupAdvice() {
         Click("AdviceSettings",()=>Page("Advice"));
         Click("AdviceBack",()=>Page("General"));
-        Click("AdviceReset",()=>{ picks=new[]{1,0,2,0,2}; PaintChoices(); });
+        Click("AdviceReset",()=>{ picks=new[]{1,0,2,0,2}; alertLevel=1;alertInterval=10;PaintAlerts();PaintChoices(); });
         Click("SuggestOn",()=>{Toggle("SuggestOn",!On("SuggestOn"));PaintChoices();});
         for(int row=0;row<5;row++) {
             var labels=row==0?BiasLabels:row<3?ModelLabels:EffortLabels;
@@ -180,6 +180,7 @@ namespace ContextNotifier {
         var o=r.options;
         Toggle("WatchOn",o.anomaly);
         Toggle("SuggestOn",o.suggest);
+        alertLevel=alerts.level;alertInterval=alerts.interval;PaintAlerts();
         picks=new[]{o.bias,o.minModel,o.maxModel,o.minEffort,o.maxEffort};
         PaintChoices();
         Get<StackPanel>("AdviceArea").Visibility=r.supportsAdvice?Visibility.Visible:Visibility.Collapsed;

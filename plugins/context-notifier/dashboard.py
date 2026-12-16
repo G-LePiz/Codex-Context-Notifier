@@ -172,7 +172,7 @@ def model_hint(db, sid, rules, path, matched=None):
                   "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
                   else "보통")
     effort = request_effort(lines, family, stamp, matched)
-    return dict(advice=choice, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+    return dict(advice=choice, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
                 adviceComparison=comparison(source, effort, choice))
 

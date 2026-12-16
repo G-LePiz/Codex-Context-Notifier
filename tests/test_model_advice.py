@@ -336,6 +336,7 @@ class AdviceTests(unittest.TestCase):
         record("medium")
         result = self.sample("동시성 분석")
         self.assertEqual(result["requestEffort"], "Medium")
+        self.assertGreater(result["adviceStamp"], 0)
         self.assertEqual(result["adviceComparison"], "모델 일치 · 추론 높이기")
         record("high")
         self.assertEqual(self.sample()["adviceComparison"], "추천과 일치")
