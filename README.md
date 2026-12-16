@@ -179,19 +179,6 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 본체 1.0.0과 트레이 1.0.0을 일반 설치했다면 설정에서 **트레이 업데이트**만 선택하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-설치된 트레이가 **이미 1.0.1 이상**인 경우에는 설정 창을 닫고 다음 PowerShell 명령으로도 정상 종료할 수 있습니다. 기본 Git 설치 경로 기준입니다.
-
-```powershell
-$root = Join-Path $env:LOCALAPPDATA 'ContextNotifier'
-$process = @(Get-Process ContextNotifier -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -eq "$root\Runtime\ContextNotifier.exe" })
-if ($process.Count -gt 1) { throw '트레이가 여러 개 실행 중입니다.' }
-if ($process.Count -eq 1) {
-    python -I -B "$root\TraySource\plugins\context-notifier-tray\updates.py" stop $process[0].Id
-    if ($LASTEXITCODE -ne 0) { throw '종료를 확인하지 못했습니다. 업데이트를 중단하세요.' }
-}
-```
-
 #### 1. 초기 버전에서 v1.0.1으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
@@ -262,6 +249,24 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 꺼져 있는 기능은 임의로 켜지 말고 활성화 방법을 안내해 줘.
 실제 기록으로 확인한 결과와 추가 확인이 필요한 항목을 구분해 줘.
 ```
+
+<details>
+<summary>선택 사항 · 트레이 1.0.1 이상에서 PowerShell로 정상 종료하기</summary>
+
+설치된 트레이가 **이미 1.0.1 이상**인 경우에는 설정 창을 닫고 다음 PowerShell 명령으로도 정상 종료할 수 있습니다. 기본 Git 설치 경로 기준입니다.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'ContextNotifier'
+$process = @(Get-Process ContextNotifier -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq "$root\Runtime\ContextNotifier.exe" })
+if ($process.Count -gt 1) { throw '트레이가 여러 개 실행 중입니다.' }
+if ($process.Count -eq 1) {
+    python -I -B "$root\TraySource\plugins\context-notifier-tray\updates.py" stop $process[0].Id
+    if ($LASTEXITCODE -ne 0) { throw '종료를 확인하지 못했습니다. 업데이트를 중단하세요.' }
+}
+```
+
+</details>
 
 <details>
 <summary>선택 사항 · 모델 추천을 처음 사용할 때 권장하는 설정</summary>
