@@ -16,6 +16,7 @@ import tomllib
 HOOKS = Path(__file__).resolve().parent / "hooks"
 notify = runpy.run_path(str(HOOKS / "notify.py"))
 archive = runpy.run_path(str(HOOKS / "archive_policy.py"))
+personal = runpy.run_path(str(HOOKS / "personal.py"))
 KEY = "model_auto_compact_token_limit"
 
 
@@ -160,6 +161,10 @@ def model_hint(db, sid, rules, path, matched=None):
     lines = request_records(path)
     bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
     choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
+    try:
+        choice, details = personal["profile"](db, sid, choice, bounds)
+    except (sqlite3.Error, ValueError, TypeError, IndexError):
+        details = {}
     source = family.title() if family in ("sol", "terra", "astra", "luna") else None
     reason = {"simple":"간단한 용어 설명", "edit":"요약·문장 편집", "risk":"복잡한 기술 작업", "check":"결과 확인·검증",
               "reason":"분석·개선 작업", "retry":"반복 오류 해결", "resume":"앞선 작업 재개",
@@ -174,7 +179,7 @@ def model_hint(db, sid, rules, path, matched=None):
     effort = request_effort(lines, family, stamp, matched)
     return dict(advice=choice, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
-                adviceComparison=comparison(source, effort, choice))
+                adviceComparison=comparison(source, effort, choice), **details)
 
 
 def turn_key(sid, turn):
@@ -201,7 +206,12 @@ def record_recommendation(db, home, event, rules):
         db.execute("""CREATE TABLE IF NOT EXISTS recommendation_log(
             turn_hash TEXT PRIMARY KEY, stamp INTEGER NOT NULL, choice TEXT NOT NULL)""")
         db.execute("DELETE FROM recommendation_log WHERE stamp < ?", (now-31*86400,))
-        db.execute("INSERT OR IGNORE INTO recommendation_log VALUES(?,?,?)", (key, now, hint["advice"]))
+        inserted = db.execute("INSERT OR IGNORE INTO recommendation_log VALUES(?,?,?)", (key, now, hint["advice"]))
+        if inserted.rowcount:
+            try:
+                personal["record"](db, hint)
+            except sqlite3.Error:
+                pass
 
 
 SCREEN = "@screen"

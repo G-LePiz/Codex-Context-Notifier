@@ -297,7 +297,7 @@ namespace ContextNotifier {
             expect(1801,"더 높은 설정 추천");
             demo.adviceComparison="모델 낮추기 · 추론 높이기";demo.advice="Sol High";
             expect(1810,null);gate.muted="today";expect(2500,null);
-            gate.muted="yesterday";demo.adviceConfidence="보통";expect(2501,null);
+            gate.level=1;gate.muted="yesterday";demo.adviceConfidence="보통";expect(2501,null);
             gate.level=2;expect(2502,"모델·추론 조정 제안");
             gate.level=0;expect(7000,null);
             gate.level=1;demo.adviceConfidence="높음";demo.adviceComparison="추천과 일치";expect(7001,null);
@@ -324,7 +324,16 @@ namespace ContextNotifier {
                t.Get<TextBlock>("Confidence").Text!="신뢰도 높음" ||
                t.Get<TextBlock>("AdviceComparison").Text!=demo.adviceComparison ||
                t.Get<TextBlock>("Advice").Text!="Sol · Medium")throw new Exception("Advice display");
+            demo.personalToken="preview";demo.personalTask="검증";demo.personalBias=0;
+            demo.personalModel=1;demo.personalVote=-1;demo.projectName="샘플 프로젝트";
+            demo.personalUsage="최근 6건 · 최다 Astra Medium 4건 · 불일치 2건";
+            demo.personalVotes="최근 평가 3건 · 가볍게 2 · 적절 1 · 높게 0";
+            demo.personalNote="기본 Astra High → Sol Medium";
+            t.Paint(demo,false,false);t.Press("PersonalShow");
+            if(t.Get<StackPanel>("PersonalBody").Visibility!=Visibility.Visible)throw new Exception("Personal open");
             t.Capture(export,"model-comparison");
+            demo.personalToken=null;t.Paint(demo,false,false);
+            if(t.Get<StackPanel>("PersonalCard").Visibility!=Visibility.Collapsed)throw new Exception("Profile isolation");
             var originalReading=t.reading;
             t.reading=demo; t.PaintMini();
             if(!t.Label("MiniAdvice").Text.Contains("Plus 정책") || !t.Label("MiniAdvice").Text.Contains("Sol · Medium") ||
@@ -456,6 +465,12 @@ namespace ContextNotifier {
             pick(0,2);pick(1,2);pick(2,1);pick(4,0);pick(3,1);
             if(t.picks[1]!=1 || t.picks[4]!=1)throw new Exception("Advice crossed bounds");
             pick(2,2);pick(4,2);
+            if(!t.setting.supportsPersonal || t.setting.personalEnabled)throw new Exception("Personal defaults");
+            t.Press("PersonalSwitch");t.Pump();
+            if(!t.setting.personalEnabled)throw new Exception("Personal enable");
+            t.Press("PersonalSwitch");t.Pump();
+            if(t.setting.personalEnabled)throw new Exception("Personal disable");
+            if(t.alertLevel!=2 || t.alertInterval!=10)throw new Exception("Alert defaults");
             t.Press("AlertLevel");t.Press("AlertInterval");
             t.Press("AlertLog");
             if(t.Get<TextBox>("AlertHistory").Visibility!=Visibility.Visible)throw new Exception("Alert history");
@@ -468,13 +483,13 @@ namespace ContextNotifier {
             t.Capture(export,"preferences");
             t.Press("AlertLog");
             t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
-            if(t.alertLevel!=2 || t.alertInterval!=30 || !File.Exists(t.alertPath))throw new Exception("Alert save");
+            if(t.alertLevel!=3 || t.alertInterval!=30 || !File.Exists(t.alertPath))throw new Exception("Alert save");
             if(t.picks[0]!=2 || t.picks[1]!=1 || t.picks[3]!=1 || !t.On("SuggestOn"))throw new Exception("Advice persistence");
             t.Press("AdviceSettings");pick(0,0);t.Press("Cancel");t.Pump();
             t.Press("Settings");t.Pump();
             if(t.picks[0]!=2)throw new Exception("Advice cancel");
             t.Press("AdviceSettings");t.Press("AdviceReset");t.Press("AdviceBack");
-            if(t.alertLevel!=1 || t.alertInterval!=10 || t.picks[0]!=1 || t.picks[1]!=0 || t.picks[3]!=0)throw new Exception("Advice reset");
+            if(t.alertLevel!=2 || t.alertInterval!=10 || t.picks[0]!=1 || t.picks[1]!=0 || t.picks[3]!=0)throw new Exception("Advice reset");
             t.Press("SuggestOn"); t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
             Console.WriteLine("Recommendation style, ranges, save, cancel and reset passed");
             if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
@@ -598,7 +613,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.25.1"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.26.0"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

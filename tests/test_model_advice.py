@@ -266,6 +266,66 @@ class AdviceTests(unittest.TestCase):
         for db in self.data.glob("*.sqlite3"):
             self.assertNotIn(b"PRIVATE_CMD_8482",db.read_bytes())
 
+    def personal(self,op,sample=None,value=0):
+        s=sample or {}
+        return manager["manage"](self.home,PLUGINS/"context-notifier/dashboard.py","personal",
+            dict(op=op,sid=s.get("sid"),token=s.get("personalToken"),value=value))
+
+    def test_personal_feedback_and_reset(self):
+        self.options(suggest=True)
+        self.assertFalse(self.sample("세 줄 요약")["personalEnabled"])
+        self.personal("enable")
+        one=self.sample("세 줄 요약")
+        self.assertEqual(one["personalTask"],"요약·편집")
+        for vote in (-1,1,1):
+            self.assertTrue(self.personal("vote",one,vote)["saved"])
+        self.assertIn("평가 1건",self.sample()["personalVotes"])
+        two=self.sample("세 줄 요약")
+        self.assertEqual(two["advice"],"Terra Low")
+        self.assertIn("error",self.personal("vote",one,1))
+        self.personal("vote",two,1)
+        self.assertEqual(self.sample()["advice"],"Terra Low")
+        three=self.sample("세 줄 요약",1)
+        self.assertEqual(three["advice"],"Sol Medium")
+        self.personal("model",three,2)
+        self.personal("bias",three,1)
+        self.assertEqual(self.sample(index=1)["advice"],"Sol Medium")
+        self.assertEqual(self.sample("세 줄 요약")["advice"],"Astra High")
+        other=self.sample("API 뜻이 뭐야?")
+        self.assertEqual(other["personalModel"],-1)
+        self.assertEqual(other["personalBias"],1)
+        self.assertIn("평가 0건",other["personalVotes"])
+        self.options(maxModel=1,maxEffort=1)
+        self.assertEqual(self.sample("세 줄 요약")["advice"],"Sol Medium")
+        self.personal("disable")
+        self.assertNotIn("personalToken",self.sample("세 줄 요약"))
+        self.personal("enable")
+        self.assertEqual(self.sample("세 줄 요약")["personalModel"],2)
+        self.personal("reset")
+        self.personal("enable")
+        fresh=self.sample("세 줄 요약")
+        self.assertEqual(fresh["advice"],"Terra Low")
+        self.assertEqual(fresh["personalModel"],-1)
+        self.assertIn("평가 0건",fresh["personalVotes"])
+
+    def test_personal_scopes_and_caps(self):
+        self.options(suggest=True)
+        self.personal("enable")
+        for i in range(22):
+            s=self.sample("세 줄 요약")
+            self.personal("vote",s,0)
+            with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+                core["personal"]["record"](db,dict(s,requestModel="Astra",requestEffort="High"))
+        result=self.sample()
+        self.assertIn("평가 5건",result["personalVotes"])
+        self.assertIn("최근 20건",result["personalUsage"])
+        self.assertIn("반복 불일치",result["personalUsage"])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            core["personal"]["capture"](db,self.ids[0],"other-project")
+        result=self.sample()
+        self.assertIn("평가 0건",result["personalVotes"])
+        self.assertIn("기록 없음",result["personalUsage"])
+
     def test_stop_records_verified_recommendation_only_once(self):
         from datetime import datetime, timezone
         self.options(suggest=True)
@@ -274,6 +334,7 @@ class AdviceTests(unittest.TestCase):
         now=datetime.now(timezone.utc).isoformat()
         path.write_text(json.dumps(dict(timestamp=now,type="turn_context",
             payload=dict(turn_id="turn-private",model="gpt-6.3-astra",effort="high")))+"\n")
+        self.personal("enable")
         self.sample("PRIVATE_REQUEST 일반 작업")
         with path.open("a") as f:
             f.write(json.dumps(dict(timestamp=now,type="event_msg",payload=dict(type="token_count",
@@ -285,9 +346,11 @@ class AdviceTests(unittest.TestCase):
         stop("turn-private")
         stop("turn-private")
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)
+        self.personal("reset")
         path.write_text(path.read_text().replace("turn-private","another-turn"))
         stop("another-turn")
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:

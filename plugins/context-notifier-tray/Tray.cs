@@ -22,6 +22,10 @@ namespace ContextNotifier {
  }
  public sealed class Sample {
     public long adviceStamp;
+    public bool personalEnabled;
+    public string personalToken, personalTask, personalUsage, personalVotes, personalNote, projectName;
+    public int personalBias, personalModel;
+    public int? personalVote;
     public string sid, title, time, compact;
     public string advice, adviceConfidence, adviceStyle, advicePolicy, adviceDetail, requestModel, requestEffort, adviceComparison;
     public string Requested() {
@@ -83,7 +87,7 @@ namespace ContextNotifier {
     }
     // The hook stamps each prompt. Usage samples can change many times during one turn.
     sealed class AdviceAlerts {
-        public int level=1, interval=10;
+        public int level=2, interval=10;
         public string muted="";
         public long started=DateTimeOffset.UtcNow.ToUnixTimeSeconds(), last;
         readonly System.Collections.Generic.Dictionary<string,long> seen=new System.Collections.Generic.Dictionary<string,long>();
@@ -789,6 +793,7 @@ namespace ContextNotifier {
         comparison.Text=d.adviceComparison;
         comparison.Visibility=String.IsNullOrEmpty(d.adviceComparison)?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("AdviceDetail").Text=String.IsNullOrEmpty(d.adviceDetail)?"":"추천 근거  "+d.adviceDetail+(String.IsNullOrEmpty(d.advicePolicy)?"":" · "+d.advicePolicy+" 정책")+(String.IsNullOrEmpty(d.adviceStyle)?"":" · "+d.adviceStyle);
+        PaintPersonal(d);
         var confidence=Get<TextBlock>("Confidence");
         confidence.Text=String.IsNullOrEmpty(d.adviceConfidence)?"":"신뢰도 "+d.adviceConfidence;
         confidence.Visibility=confidence.Text==""?Visibility.Collapsed:Visibility.Visible;

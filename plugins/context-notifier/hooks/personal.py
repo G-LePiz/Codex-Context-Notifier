@@ -1,0 +1,139 @@
+"""Local recommendation preferences. No prompts, titles or paths in personal tables."""
+import sqlite3
+from contextlib import closing
+
+MODELS = ("Terra", "Sol", "Astra")
+EFFORTS = ("Low", "Medium", "High")
+TASKS = {
+    "요약·편집": ("edit",),
+    "설명": ("simple", "explain"),
+    "검증": ("check", "task_check", "verify_result", "wide_test"),
+    "개발": ("implement", "delivery", "wide", "changed_files"),
+    "오류 해결": ("retry", "failed_runs"),
+    "분석": ("risk", "reason"),
+}
+
+
+def schema(db):
+    for spec in (
+        "personal_state(id INTEGER PRIMARY KEY, enabled INTEGER)",
+        "personal_rules(project TEXT, task TEXT, value INTEGER, PRIMARY KEY(project,task))",
+        "personal_current(sid TEXT PRIMARY KEY, token TEXT UNIQUE, project TEXT, task TEXT, shift INTEGER, preferred INTEGER)",
+        "personal_votes(token TEXT UNIQUE, project TEXT, task TEXT, vote INTEGER)",
+        "personal_use(token TEXT UNIQUE, project TEXT, task TEXT, model TEXT, effort TEXT, matched INTEGER)",
+    ):
+        db.execute("CREATE TABLE IF NOT EXISTS "+spec)
+
+
+def enabled(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_state'").fetchone():
+        return False
+    return bool(db.execute("SELECT 1 FROM personal_state WHERE id=1 AND enabled=1").fetchone())
+
+
+def rule(db, project, task, default):
+    row = db.execute("SELECT value FROM personal_rules WHERE project=? AND task=?", (project, task)).fetchone()
+    return row[0] if row else default
+
+
+def capture(db, sid, project):
+    # Called inside the prompt transaction. Keep this turn stable across feedback edits.
+    if not enabled(db):
+        return
+    db.execute("DELETE FROM personal_current WHERE sid=? OR sid NOT IN (SELECT session FROM tray_recent)", (sid,))
+    if not project:
+        return
+    intent = db.execute("SELECT reason FROM advice_context WHERE session=?", (sid,)).fetchone()[0]
+    task = next((label for label, codes in TASKS.items() if intent in codes), "일반")
+    score = sum(row[0] for row in db.execute(
+        "SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5", (project, task)))
+    db.execute("INSERT INTO personal_current VALUES(?,hex(randomblob(16)),?,?,?,?)",
+               (sid, project, task, rule(db, project, "", 0) + (score >= 2) - (score <= -2),
+                rule(db, project, task, -1)))
+
+
+def profile(db, sid, choice, bounds):
+    if not enabled(db):
+        return choice, dict(personalEnabled=False)
+    row = db.execute("SELECT token,project,task,shift,preferred FROM personal_current WHERE sid=?", (sid,)).fetchone()
+    if not row:
+        return choice, dict(personalEnabled=True)
+    token, project, task, shift, preferred = row
+    _, lo, hi, low, high = bounds
+    model, effort = choice.split()
+    model_index = preferred if preferred >= 0 else MODELS.index(model)+shift
+    model = MODELS[max(lo, min(hi, model_index))]
+    effort = EFFORTS[max(low, min(high, EFFORTS.index(effort)+shift))]
+    vote = db.execute("SELECT vote FROM personal_votes WHERE token=?", (token,)).fetchone()
+    votes = [v for v, in db.execute("SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5",
+                                   (project, task))]
+    usage = db.execute("""SELECT model, effort, matched FROM personal_use
+        WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 20""", (project, task)).fetchall()
+    summary = "완료된 비교 기록 없음"
+    if usage:
+        from collections import Counter
+        (name, effort_used), count = Counter((m, e) for m, e, _ in usage).most_common(1)[0]
+        misses = sum(not item[2] for item in usage)
+        summary = f"최근 {len(usage)}건 · 최다 {name} {effort_used} {count}건 · 불일치 {misses}건"
+        if misses >= 3 and misses*2 >= len(usage):
+            summary += "\n반복 불일치 · 선호 모델과 추천 범위를 확인하세요."
+    adjusted = model+" "+effort
+    note = ""
+    if shift or preferred >= 0:
+        note = "기본 "+choice+" → "+adjusted if adjusted != choice else "개인화 적용 · 기본 추천과 동일"
+    return adjusted, dict(personalEnabled=True, personalToken=token, personalTask=task, personalNote=note,
+                          personalVote=vote[0] if vote else None, personalUsage=summary,
+                          personalBias=rule(db, project, "", 0), personalModel=rule(db, project, task, -1),
+                          personalVotes=f"최근 평가 {len(votes)}건 · 가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}")
+
+
+def record(db, hint):
+    token = hint.get("personalToken")
+    model, effort = hint.get("requestModel"), hint.get("requestEffort")
+    if not token or model not in MODELS or not effort or not enabled(db):
+        return
+    db.execute("""INSERT OR IGNORE INTO personal_use
+        SELECT token,project,task,?,?,? FROM personal_current WHERE token=?""",
+        (model, effort, hint["advice"] == model+" "+effort, token))
+    trim(db, "personal_use", token, 20)
+
+
+def trim(db, table, token, limit):
+    db.execute(f"""DELETE FROM {table} WHERE (project,task)=(SELECT project,task FROM {table} WHERE token=?)
+        AND rowid NOT IN (SELECT rowid FROM {table} WHERE (project,task)=
+        (SELECT project,task FROM {table} WHERE token=?) ORDER BY rowid DESC LIMIT ?)""",(token,token,limit))
+
+
+def change(data, payload):
+    action, value = payload.get("op"), payload.get("value")
+    with closing(sqlite3.connect(data/"notifications.sqlite3", timeout=2)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        schema(db)
+        if action in ("enable", "disable", "reset"):
+            if action == "reset":
+                for table in ("personal_rules", "personal_votes", "personal_use"):
+                    db.execute("DELETE FROM "+table)
+            if action != "enable" or not enabled(db):
+                db.execute("DELETE FROM personal_current")
+            db.execute("INSERT OR REPLACE INTO personal_state VALUES(1,?)", (action=="enable",))
+            return {"saved":True, "personalEnabled":action=="enable"}
+        if not enabled(db):
+            return {"error":"먼저 개인화를 켜세요."}
+        row = db.execute("SELECT token,project,task FROM personal_current WHERE sid=? AND token=?",
+                         (payload.get("sid"),payload.get("token"))).fetchone()
+        if not row:
+            return {"error":"요청이 변경됐습니다. 최신 추천을 확인하세요."}
+        token, project, task = row
+        if type(value) is not int or value not in (-1,0,1):
+            if action!="model" or type(value) is not int or value!=2:
+                raise ValueError("invalid preference")
+        if action == "vote":
+            db.execute("""INSERT INTO personal_votes VALUES(?,?,?,?)
+                ON CONFLICT(token) DO UPDATE SET vote=excluded.vote""",(token,project,task,value))
+            trim(db, "personal_votes", token, 5)
+        elif action in ("model", "bias"):
+            db.execute("INSERT OR REPLACE INTO personal_rules VALUES(?,?,?)",
+                       (project,task if action=="model" else "",value))
+        else:
+            raise ValueError("unknown preference")
+        return {"saved":True, "personalEnabled":True}

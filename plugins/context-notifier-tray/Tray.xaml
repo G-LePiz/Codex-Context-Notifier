@@ -202,6 +202,20 @@
          <TextBlock Name="AdviceComparison" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </DockPanel>
         <TextBlock Name="AdviceDetail" Style="{StaticResource Quiet}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+        <StackPanel Name="PersonalCard" Visibility="Collapsed" Margin="0,7,0,0">
+         <TextBlock Name="PersonalNote" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,0,0,5"/>
+         <Button Name="PersonalShow" Background="{DynamicResource Back}" Padding="6,9"/>
+         <StackPanel Name="PersonalBody" Visibility="Collapsed">
+          <TextBlock Text="이번 추천은 어땠나요?" FontWeight="SemiBold" Margin="2,12,0,6"/>
+          <UniformGrid Name="VoteRow" Columns="3"/>
+          <TextBlock Name="PersonalProject" TextTrimming="CharacterEllipsis" Margin="2,12,0,6"/>
+          <UniformGrid Name="BiasRow" Columns="3"/>
+          <TextBlock Name="PersonalTask" Margin="2,12,0,6"/>
+          <UniformGrid Name="ModelRow" Columns="4"/>
+          <TextBlock Name="PersonalSummary" Style="{StaticResource Quiet}" Margin="2,10,0,4" TextWrapping="Wrap" LineHeight="20"/>
+          <TextBlock Text="누르면 바로 저장되며 다음 요청부터 반영됩니다. 선호 모델도 설정한 범위 안에서만 추천합니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="19"/>
+         </StackPanel>
+        </StackPanel>
        </StackPanel>
       </StackPanel>
      </Border>
@@ -373,7 +387,7 @@
         <TextBlock Text="Windows 추천 알림" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,5"/>
         <Button Name="AlertLevel" Padding="4,8" Margin="0,2"/>
         <Button Name="AlertInterval" Padding="4,8" Margin="0,2"/>
-        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="눌러서 변경하세요. 최근 입력한 채팅에서 설정이 다를 때 알립니다. 같은 변경은 1시간 동안 한 번만 알립니다. 본체 0.22.1 이상이 필요합니다."/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="눌러서 변경하세요. 최근 입력한 채팅에서 설정이 다를 때 알립니다. 같은 변경은 1시간 동안 한 번만 알립니다. 본체 0.23.0 이상이 필요합니다."/>
        </StackPanel>
       </Border>
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
@@ -386,6 +400,18 @@
         </UniformGrid>
         <TextBox Name="AlertHistory" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Height="155" VerticalScrollBarVisibility="Auto" FontSize="12" Margin="0,6,0,0" Background="{DynamicResource Back}" Foreground="{DynamicResource Ink}"/>
         <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="전송 후에도 팝업이 보이지 않으면 Windows 설정의 알림 및 방해 금지를 확인하세요."/>
+       </StackPanel>
+      </Border>
+      <Border Name="PersonalSettings" Style="{StaticResource PanelStyle}" Margin="0,8,0,0" Visibility="Collapsed">
+       <StackPanel>
+        <TextBlock Text="개인화 추천" FontWeight="SemiBold" FontSize="15"/>
+        <TextBlock Name="PersonalStatus" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,5"/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="20" Text="이 PC에 프로젝트·작업별 최근 평가 5건과 사용 비교 20건을 저장합니다. 높게와 가볍게의 차이가 2건 이상이면 한 단계 조정합니다. 모델 추천이 켜져 있어야 합니다."/>
+        <UniformGrid Columns="2" Margin="0,8,0,0">
+         <Button Name="PersonalSwitch" Background="{DynamicResource Back}" Margin="0,0,3,0" Padding="3,8"/>
+         <Button Name="PersonalReset" Content="개인화 초기화" Background="{DynamicResource Back}" Margin="3,0,0,0" Padding="3,8"/>
+        </UniformGrid>
+        <TextBlock Text="켜기, 끄기, 초기화는 즉시 적용됩니다." Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
        </StackPanel>
       </Border>
       <TextBlock Name="BoundsInfo" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="6,10,6,4" LineHeight="20"/>

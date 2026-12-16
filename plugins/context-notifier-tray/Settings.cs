@@ -18,7 +18,7 @@ namespace ContextNotifier {
     public NotificationRule[] profiles;
     public string sid, ruleRevision, project;
     public Preferences options;
-    public bool supportsWatch, supportsAdvice;
+    public bool supportsWatch, supportsAdvice, supportsPersonal, personalEnabled;
     public string optionsRevision, core, latestCore, latestTray, sha;
     public bool supportsOptions, coreNew, trayNew;
  }
@@ -79,7 +79,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!="0.22.1"?"\n권장 본체 0.22.1 · 조합 확인 필요":"");
+            (setting!=null && setting.core!="0.23.0"?"\n권장 본체 0.23.0 · 조합 확인 필요":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
@@ -103,10 +103,85 @@ namespace ContextNotifier {
     static readonly string[] EffortLabels={"Low","Medium","High"};
     static readonly string[] ChoiceNames={"추천 성향","최소 모델","최대 모델","최소 추론 수준","최대 추론 수준"};
     int[] picks={1,0,2,0,2};
+    string shownToken;
+    void PersonalAction(string op,int value=0) {
+        if(modal)return;
+        var d=current;
+        bool global=op=="enable" || op=="disable" || op=="reset";
+        if(!global && (d==null || delayed || d.personalToken==null || d.personalToken!=shownToken)) {
+            Notice("최신 추천을 확인한 후 다시 시도하세요.");return;
+        }
+        modal=true;
+        if(op=="reset" && MessageBox.Show(win,"이 PC의 모든 프로젝트에서 평가, 선호 설정과 개인화 사용 기록을 지우고 개인화를 끌까요? 기존 사용 통계는 유지됩니다.",
+            "개인화 초기화",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) {
+            modal=false;return;
+        }
+        Request("personal",r=>{
+            modal=false;
+            if(!r.saved){Notice(r.error??"개인화 설정을 저장하지 못했습니다.");return;}
+            if(global && setting!=null) {
+                setting.personalEnabled=r.personalEnabled;
+                PaintPersonalSwitch();
+                Get<TextBlock>("PersonalStatus").Text=r.personalEnabled?"켜짐 · 다음 요청부터 평가할 수 있습니다.":
+                    op=="reset"?"초기화 완료 · 개인화 꺼짐":"꺼짐 · 기존 평가와 선호 설정은 유지됩니다.";
+            } else Refresh();
+        },new {op=op,value=value,sid=d==null?null:d.sid,token=shownToken});
+    }
+    void PaintPersonalSwitch() {
+        Get<Border>("PersonalSettings").Visibility=setting.supportsPersonal?Visibility.Visible:Visibility.Collapsed;
+        Get<Button>("PersonalSwitch").Content=setting.personalEnabled?"개인화 끄기":"개인화 켜기";
+        Get<TextBlock>("PersonalStatus").Text=setting.personalEnabled?"켜짐 · 추천 카드에서 평가할 수 있습니다.":"꺼짐 · 기본 추천 정책을 사용합니다.";
+    }
+    void SetupPersonal() {
+        Click("PersonalSwitch",()=>{if(setting!=null)PersonalAction(setting.personalEnabled?"disable":"enable");});
+        Click("PersonalReset",()=>PersonalAction("reset"));
+        Click("PersonalShow",()=>{
+            var panel=Get<StackPanel>("PersonalBody");
+            panel.Visibility=panel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+        });
+        PersonalButtons("VoteRow","vote",new[]{"더 가볍게","적절해요","더 높게"});
+        PersonalButtons("BiasRow","bias",new[]{"절약 우선","기본 유지","성능 우선"});
+        PersonalButtons("ModelRow","model",new[]{"자동","Terra","Sol","Astra"});
+    }
+    void PersonalButtons(string id,string op,string[] names) {
+        for(int i=0;i<names.Length;i++) {
+            int value=i-1;
+            var b=new Button {Content=names[i],Padding=new Thickness(1,8,1,8),Margin=new Thickness(2,0,2,0)};
+            WireHover(b);
+            b.Click+=delegate{PersonalAction(op,value);};
+            Get<Panel>(id).Children.Add(b);
+        }
+    }
+    void MarkPersonal(string id,int? value) {
+        int i=-1;
+        foreach(Button b in Get<Panel>(id).Children) {
+            bool selected=value==i++;
+            b.SetResourceReference(Control.BackgroundProperty,selected?"Accent":"Back");
+            b.SetResourceReference(Control.ForegroundProperty,selected?"SelectedInk":"Ink");
+            System.Windows.Automation.AutomationProperties.SetName(b,b.Content+(selected?" 선택됨":""));
+        }
+    }
+    void PaintPersonal(Sample d) {
+        bool ready=!String.IsNullOrEmpty(d.personalToken);
+        Get<StackPanel>("PersonalCard").Visibility=ready?Visibility.Visible:Visibility.Collapsed;
+        if(shownToken!=d.personalToken)Get<StackPanel>("PersonalBody").Visibility=Visibility.Collapsed;
+        shownToken=d.personalToken;
+        if(!ready)return;
+        Get<Button>("PersonalShow").Content=d.personalTask+" · 추천 평가 및 선호 설정";
+        Get<TextBlock>("PersonalNote").Text=d.personalNote;
+        Get<TextBlock>("PersonalNote").Visibility=String.IsNullOrEmpty(d.personalNote)?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("PersonalProject").Text="프로젝트 · "+d.projectName;
+        Get<TextBlock>("PersonalTask").Text=d.personalTask+" 작업의 선호 모델";
+        Get<TextBlock>("PersonalSummary").Text=d.personalVotes+"\n"+d.personalUsage;
+        MarkPersonal("VoteRow",d.personalVote);
+        MarkPersonal("BiasRow",d.personalBias);
+        MarkPersonal("ModelRow",d.personalModel);
+    }
     void SetupAdvice() {
+        SetupPersonal();
         Click("AdviceSettings",()=>Page("Advice"));
         Click("AdviceBack",()=>Page("General"));
-        Click("AdviceReset",()=>{ picks=new[]{1,0,2,0,2}; alertLevel=1;alertInterval=10;PaintAlerts();PaintChoices(); });
+        Click("AdviceReset",()=>{ picks=new[]{1,0,2,0,2}; alertLevel=2;alertInterval=10;PaintAlerts();PaintChoices(); });
         Click("SuggestOn",()=>{Toggle("SuggestOn",!On("SuggestOn"));PaintChoices();});
         for(int row=0;row<5;row++) {
             var labels=row==0?BiasLabels:row<3?ModelLabels:EffortLabels;
@@ -180,6 +255,7 @@ namespace ContextNotifier {
         var o=r.options;
         Toggle("WatchOn",o.anomaly);
         Toggle("SuggestOn",o.suggest);
+        PaintPersonalSwitch();
         PaintHistory();
         alertLevel=alerts.level;alertInterval=alerts.interval;PaintAlerts();
         picks=new[]{o.bias,o.minModel,o.maxModel,o.minEffort,o.maxEffort};

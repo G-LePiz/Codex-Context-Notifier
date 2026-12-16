@@ -1,4 +1,4 @@
-"""Tray settings bridge. Only the explicit save operation changes user settings."""
+"""Tray settings bridge. Changes require an explicit save or personalization action."""
 from contextlib import closing
 from datetime import date
 import hashlib
@@ -216,6 +216,16 @@ def manage(home, dashboard, action, payload):
     if action == "boot":
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
+    if action=="personal":
+        if "personal" not in core:
+            return {"error":"본체를 업데이트하세요."}
+        if payload.get("op") not in ("enable","disable","reset"):
+            sid = payload.get("sid")
+            current = core["dashboard"](home,data,sid)[1]
+            if not sid or current.get("sid")!=sid or current.get("personalToken")!=payload.get("token"):
+                return {"error":"요청이 변경됐습니다. 최신 추천을 확인하세요."}
+        data.mkdir(parents=True,exist_ok=True)
+        return core["personal"]["change"](data,payload)
     if action=="statistics":
         engine = dashboard.parent/"hooks/usage_stats.py"
         # Keep the original five periods available with older core installations.
@@ -232,6 +242,12 @@ def manage(home, dashboard, action, payload):
         if context:
             result.update(profiles=context["profiles"],ruleRevision=context["ruleRevision"],
                           project=context["project"],sid=payload.get("sid"))
+        if "personal" in core:
+            result.update(supportsPersonal=True,personalEnabled=False)
+            log = data/"notifications.sqlite3"
+            if log.is_file():
+                with closing(core["archive"]["readonly"](log)) as db:
+                    result["personalEnabled"] = core["personal"]["enabled"](db)
         return dict(result, supportsAdvice="custom_recommendation" in core, supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
                     core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
     if action != "save":

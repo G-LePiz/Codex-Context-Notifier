@@ -424,6 +424,13 @@ def handle(event, data_dir, home, delivery=None):
                     if advisor:
                         try:
                             advisor(db, session, parsed, event.get("model"), prefs["advice"][0])
+                            if db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_state'").fetchone():
+                                try:
+                                    keys = policy["scope_keys"](event.get("cwd"), session)
+                                    personal = runpy.run_path(str(Path(__file__).with_name("personal.py")))
+                                    personal["capture"](db, session, keys[1] if len(keys)==3 else None)
+                                except (OSError, ValueError, TypeError, ImportError, KeyError, SyntaxError):
+                                    pass
                         except sqlite3.Error:
                             pass  # Optional hints must not suppress normal notifications.
                 if change is not None:
