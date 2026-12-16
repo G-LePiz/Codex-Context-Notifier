@@ -168,17 +168,52 @@ def install(scope, sha):
             raise ValueError("tray version")
 
 
+def wait_for_exit(pid, *, request=False, timeout=15000):
+    """Wait on the exact process handle. Never terminate a process on timeout."""
+    from ctypes import wintypes as w
+    pid = int(pid)
+    if not 0 < pid < 2**32:
+        raise ValueError("invalid pid")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.OpenEventW.argtypes = [w.DWORD, w.BOOL, w.LPCWSTR]
+    kernel.OpenEventW.restype = w.HANDLE
+    kernel.SetEvent.argtypes = kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    handle = kernel.OpenProcess(0x100000 | 0x1000, False, pid)  # synchronize + limited query
+    if not handle:
+        # The internal updater may start after its parent has exited.
+        return not request and ctypes.get_last_error() == 87
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        size = w.DWORD(len(buf))
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return False
+        if Path(buf.value).resolve() != (APP/"Runtime"/"ContextNotifier.exe").resolve():
+            return False
+        if request:
+            event = kernel.OpenEventW(2, False, "Local\\ContextNotifier.WPF.Stop."+str(pid))
+            if not event:
+                return False
+            try:
+                if not kernel.SetEvent(event):
+                    return False
+            finally:
+                kernel.CloseHandle(event)
+        code = w.DWORD()
+        return (kernel.WaitForSingleObject(handle, timeout) == 0 and
+                bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 0)
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def worker(scope, sha, pid):
-    kernel = ctypes.windll.kernel32
-    kernel.OpenProcess.restype = ctypes.c_void_p
-    handle = kernel.OpenProcess(0x100000,False,int(pid))
-    if handle:
-        try:
-            if kernel.WaitForSingleObject(ctypes.c_void_p(handle),15000)!=0:
-                ctypes.windll.user32.MessageBoxW(None,"트레이가 종료되지 않아 설치를 취소했습니다.","컨텍스트 알림",0x10000)
-                return
-        finally:
-            kernel.CloseHandle(ctypes.c_void_p(handle))
+    if not wait_for_exit(pid):
+        ctypes.windll.user32.MessageBoxW(None,"트레이 정상 종료를 확인할 수 없어 설치를 취소했습니다. 설정을 저장하고 트레이를 종료한 뒤 다시 시도하세요.","컨텍스트 알림",0x10000)
+        return
     msg = "트레이를 업데이트했습니다." if scope=="tray" else "업데이트했습니다. Codex에서 훅 5개를 검토하고 변경된 훅을 다시 신뢰하세요."
     try:
         install(scope,sha)
@@ -193,7 +228,13 @@ def worker(scope, sha, pid):
 
 
 if __name__=="__main__":
-    if sys.argv[1]=="install":
+    if sys.argv[1:2]==["stop"]:
+        if len(sys.argv)!=3 or not sys.argv[2].isascii() or not sys.argv[2].isdigit() or not 0<int(sys.argv[2])<2**32:
+            raise SystemExit("Usage: updates.py stop <tray-pid>")
+        if not wait_for_exit(sys.argv[2],request=True):
+            raise SystemExit("Tray exit not confirmed. Save settings and exit from the tray menu.")
+        print("Tray exited normally.")
+    elif sys.argv[1]=="install":
         worker(*sys.argv[2:])
     else:
         try:

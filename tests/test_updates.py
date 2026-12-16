@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 PLUGINS = Path(__file__).resolve().parents[1]/"plugins"
 TRAY = PLUGINS/"context-notifier-tray"
@@ -24,6 +24,25 @@ class UpdateTests(unittest.TestCase):
             return f"{prefix}.{int(patch)+1}"
         self.release = dict(sha="a"*40, latestCore=next_patch(CORE), latestTray=next_patch(TRAY))
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
+
+    def test_update_refuses_unconfirmed_exit(self):
+        dialog = Mock()
+        fake = Mock()
+        fake.windll.user32.MessageBoxW = dialog
+        with patch.dict(self.u, wait_for_exit=Mock(return_value=False), ctypes=fake,
+                        install=Mock(), subprocess=Mock()):
+            self.u["worker"]("tray","a"*40,123)
+            self.u["install"].assert_not_called()
+            self.u["subprocess"].Popen.assert_not_called()
+            dialog.assert_called_once()
+
+    def test_launcher_preserves_crashes_and_omits_private_paths(self):
+        launcher=runpy.run_path(str(TRAY/"tray.pyw"))
+        for code in (4294967295, -1, 3221225477):
+            detail=launcher["launch_error"](subprocess.CalledProcessError(code,["private-path"]))
+            self.assertIn(f"0x{code & 0xffffffff:08X}",detail)
+            self.assertNotIn("private-path",detail)
+        self.assertNotIn("private-path",launcher["launch_error"](OSError("private-path")))
 
     def test_pin_stops_check_and_install_before_network(self):
         (self.home/"PINNED.json").write_text("{}")

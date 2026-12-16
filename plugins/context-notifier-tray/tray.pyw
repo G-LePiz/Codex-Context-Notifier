@@ -92,8 +92,19 @@ def run(checks=None, export=None):
         subprocess.run(command, cwd=folder or temp, check=True)
 
 
+def launch_error(error):
+    if isinstance(error, subprocess.CalledProcessError):
+        code = error.returncode & 0xffffffff
+        return (f"트레이가 예기치 않게 종료됐습니다. (코드 0x{code:08X})\n"
+                "업데이트 중이라면 새 버전이 실행 중인지 확인하세요. 다음에는 트레이 메뉴에서 종료하세요.")
+    if isinstance(error, RuntimeError) and str(error).startswith(("Python ", "Windows ", "컨텍스트 알림")):
+        return str(error)
+    return "트레이를 시작할 수 없습니다. 설치 경로와 Python 및 .NET Framework 환경을 확인하세요."
+
+
 if __name__ == "__main__":
     try:
         run()
     except Exception as error:
-        ctypes.windll.user32.MessageBoxW(None, str(error), "컨텍스트 알림 실행 오류", 16)
+        ctypes.windll.user32.MessageBoxW(None, launch_error(error), "컨텍스트 알림 실행 오류", 16)
+        sys.exit(1)

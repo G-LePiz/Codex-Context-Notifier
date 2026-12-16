@@ -984,6 +984,11 @@ namespace ContextNotifier {
         icon.Dispose();
         win.Close();
     }
+    void ExitForUpdate() {
+        // Never discard an open settings form or interrupt a modal operation.
+        if(disposed || modal || Editing || win.Dispatcher.HasShutdownStarted)return;
+        win.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+    }
     [STAThread]
     public static void Main(string[] args) {
         try { Run(args[0],args[1],args[2],args.Length>3 && args[3]=="--background"); }
@@ -993,10 +998,14 @@ namespace ContextNotifier {
         bool owner;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ContextNotifier.WPF.Open",out owner)) {
             if(!owner){signal.Set();return;}
+            using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,
+                @"Local\ContextNotifier.WPF.Stop."+Process.GetCurrentProcess().Id))
             using(var tray=new Tray(dir,python,dashboard)) {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
+                var shutdown=ThreadPool.RegisterWaitForSingleObject(stop,(s,b)=>
+                    tray.win.Dispatcher.BeginInvoke(new Action(tray.ExitForUpdate)),null,-1,false);
                 try { tray.Boot(); if(!hidden)tray.Show(); Dispatcher.Run(); }
-                finally { waiter.Unregister(null); }
+                finally { shutdown.Unregister(null); waiter.Unregister(null); }
             }
         }
     }
