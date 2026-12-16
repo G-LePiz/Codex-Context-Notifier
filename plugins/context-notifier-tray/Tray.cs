@@ -41,6 +41,7 @@ namespace ContextNotifier {
     public long? value;
     public bool missing, saved;
     public Sample current;
+    public Sample[] pending;
  }
  public partial class Tray : IDisposable {
     readonly Window win;
@@ -88,10 +89,21 @@ namespace ContextNotifier {
         readonly System.Collections.Generic.Dictionary<string,long> seen=new System.Collections.Generic.Dictionary<string,long>();
         readonly System.Collections.Generic.Dictionary<string,long> sent=new System.Collections.Generic.Dictionary<string,long>();
 
+        public string reason;
+        long previous;
+        string sentKey;
+        public void Failed() {
+            if(sentKey==null)return;
+            last=previous;
+            sent.Remove(sentKey);
+            sentKey=null;
+        }
+        string Skip(string why) {reason=why;return null;}
         public string Decide(Sample d,long now,string today) {
+            reason=null;
             if(d==null || String.IsNullOrEmpty(d.sid) || d.adviceStamp<=started ||
                d.adviceStamp>now || now-d.adviceStamp>90 || String.IsNullOrEmpty(d.advice) ||
-               String.IsNullOrEmpty(d.requestEffort) || String.IsNullOrEmpty(d.requestModel) ||
+               ((String.IsNullOrEmpty(d.requestEffort) || String.IsNullOrEmpty(d.requestModel)) && now-d.adviceStamp<30) ||
                String.IsNullOrEmpty(d.adviceComparison))return null;
             long stamp;
             if(seen.TryGetValue(d.sid,out stamp) && d.adviceStamp<=stamp)return null;
@@ -99,12 +111,18 @@ namespace ContextNotifier {
             seen[d.sid]=d.adviceStamp;
             int rank=Array.IndexOf(new[]{"높음","보통","낮음"},d.adviceConfidence);
             string change=d.adviceComparison;
-            if(rank<0 || rank>=level || muted==today || change.Contains("미확인") || change.Contains("불가"))return null;
+            if(level==0)return Skip("추천 알림 꺼짐");
+            if(muted==today)return Skip("오늘 일시 중지");
+            if(change.Contains("미확인") || change.Contains("불가") || String.IsNullOrEmpty(d.requestEffort) ||
+               String.IsNullOrEmpty(d.requestModel))return Skip("사용 설정 확인 불가");
+            if(rank<0 || rank>=level)return Skip("신뢰도 기준 미달");
             bool up=change.Contains("높이기"),down=change.Contains("낮추기");
-            if(!up && !down)return null;
+            if(!up && !down)return Skip("추천과 일치");
             string key=d.sid+"|"+d.Requested()+"|"+d.advice;
-            if(now-last<interval*60 || (sent.TryGetValue(key,out stamp) && now-stamp<3600))return null;
+            if(sent.TryGetValue(key,out stamp) && now-stamp<3600)return Skip("같은 변경 1시간 이내");
+            if(last>0 && now-last<interval*60)return Skip("최소 간격 이내");
             if(sent.Count>=256)sent.Clear();
+            previous=last;sentKey=key;
             last=sent[key]=now;
             return up && down?"모델·추론 조정 제안":up?"더 높은 설정 추천":"더 가벼운 설정 추천";
         }
@@ -128,6 +146,7 @@ namespace ContextNotifier {
             }
         } catch(IOException){ alerts.level=0; }
           catch(UnauthorizedAccessException){ alerts.level=0; }
+        SetupHistory();
         var mute=new Forms.ToolStripMenuItem("오늘 추천 알림 끄기");
         menu.Opening+=delegate {mute.Checked=alerts.muted==TodayKey();};
         mute.Click+=delegate {
@@ -160,15 +179,89 @@ namespace ContextNotifier {
         Get<Button>("AlertInterval").Content="최소 간격   ·   "+(alertInterval==0?"제한 없음":alertInterval+"분");
         Get<Button>("AlertInterval").IsEnabled=alertLevel!=0;
     }
+    [DllImport("shell32.dll")]
+    static extern int SHQueryUserNotificationState(out int state);
+    static string NotificationState() {
+        try {
+            if(Object.Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\PushNotifications","ToastEnabled",null),0))
+                return "Windows 알림 꺼짐";
+            if(Object.Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced","EnableBalloonTips",null),0))
+                return "풍선 알림 꺼짐";
+            int state;
+            if(SHQueryUserNotificationState(out state)==0 && state>=1 && state<=7)
+                return new[]{"","자리 비움 또는 잠금","다른 작업 중","전체 화면","발표 모드","수신 가능","조용한 시간","앱 실행 중"}[state];
+        } catch(EntryPointNotFoundException) {}
+          catch(System.Security.SecurityException) {}
+          catch(UnauthorizedAccessException) {}
+          catch(IOException) {}
+        return "상태 미확인";
+    }
+    readonly System.Collections.Generic.List<string> historyLines=new System.Collections.Generic.List<string>();
+    string logPath;
+    void PaintHistory() {
+        Get<TextBlock>("AlertHealth").Text="Windows · "+NotificationState()+"\n"+
+            (historyLines.Count==0?"아직 알림 기록이 없습니다.":historyLines[0]);
+        Get<TextBox>("AlertHistory").Text=String.Join("\r\n",historyLines.ToArray());
+    }
+    void LogAlert(string message) {
+        if(disposed)return;
+        historyLines.Insert(0,DateTime.Now.ToString("MM-dd HH:mm:ss")+"  "+message);
+        if(historyLines.Count>50)historyLines.RemoveRange(50,historyLines.Count-50);
+        PaintHistory();
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath));
+            File.WriteAllLines(logPath,historyLines.ToArray());
+            return;
+        } catch(IOException) {}
+          catch(UnauthorizedAccessException) {}
+        Get<TextBlock>("AlertHealth").Text+="\n기록 저장 실패";
+    }
+    void SetupHistory() {
+        logPath=Path.Combine(Path.GetDirectoryName(alertPath),"tray-alert-history.txt");
+        try {
+            if(File.Exists(logPath)) {
+                foreach(string line in File.ReadLines(logPath)) {
+                    if(historyLines.Count>=50)break;
+                    historyLines.Add(line);
+                }
+            }
+        } catch(IOException) {}
+          catch(UnauthorizedAccessException) {}
+        icon.BalloonTipShown+=delegate { LogAlert("Windows 표시 신호 수신"); };
+        Click("AlertTest",()=>SendAlert("테스트","Windows 추천 알림 테스트","이 테스트는 추천 이력과 알림 간격에 영향을 주지 않습니다."));
+        Click("AlertLog",()=>{
+            var box=Get<TextBox>("AlertHistory");
+            box.Visibility=box.IsVisible?Visibility.Collapsed:Visibility.Visible;
+            PaintHistory();
+        });
+        PaintHistory();
+    }
+    bool SendAlert(string label,string title,string body) {
+        string state=NotificationState();
+        if(!icon.Visible){LogAlert(label+" · 실패 · 트레이 비활성");return false;}
+        if(label=="테스트")alertDetails=body;
+        try {
+            icon.ShowBalloonTip(6000,"Codex · "+title,body,Forms.ToolTipIcon.Info);
+            LogAlert(label+" · 전송 요청 완료 · "+state);
+            return true;
+        } catch(InvalidOperationException) {LogAlert(label+" · 실패 · 트레이 준비 안 됨");}
+          catch(System.ComponentModel.Win32Exception e) {LogAlert(label+" · 실패 · Windows "+e.NativeErrorCode);}
+        return false;
+    }
+    void ReviewPending(Reply result) {
+        if(result.pending==null){NotifyAdvice(result.current);return;}
+        foreach(var sample in result.pending)NotifyAdvice(sample);
+    }
     void NotifyAdvice(Sample d) {
         string title=alerts.Decide(d,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),TodayKey());
-        if(title==null || disposed || !icon.Visible)return;
+        if(title==null) {
+            if(alerts.reason!=null)LogAlert("생략 · "+alerts.reason);
+            return;
+        }
         string body=d.Requested()+" → "+d.Suggested()+"\n"+d.adviceDetail+" · 신뢰도 "+d.adviceConfidence;
         alertDetails=body+"\n"+d.adviceComparison+"\n"+d.advicePolicy+" 정책 · "+d.adviceStyle+
             "\n\n다음 요청 전에 Codex 입력창에서 직접 변경할 수 있습니다.";
-        try {icon.ShowBalloonTip(6000,"Codex · "+title,body,Forms.ToolTipIcon.Info);}
-        catch(InvalidOperationException) {}
-        catch(System.ComponentModel.Win32Exception) {}
+        if(!SendAlert(title,title,body))alerts.Failed();
     }
     void UpdateDiagnostics() {
         string last=lastSuccess==default(DateTime)?"기록 없음":lastSuccess.ToLocalTime().ToString("MM-dd HH:mm:ss");
@@ -193,7 +286,7 @@ namespace ContextNotifier {
         failures=0;
         lastSuccess=DateTime.UtcNow;
         UpdateDiagnostics();
-        NotifyAdvice(result.current);
+        ReviewPending(result);
         return result.current;
     }
     bool light, modal, updating;
@@ -307,6 +400,8 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
+            if(win.IsVisible && (StatsOpen || Editing || pickerOpen) && !updating && !modal && !DeferSnapshot())
+                PollAlerts();
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
             if(Editing) { ProjectTick(); return; }
             if(DeferSnapshot())return;
@@ -625,6 +720,21 @@ namespace ContextNotifier {
                 if(version!=generation || disposed)return;
                 updating=false;
                 done(result);
+            }));
+        });
+    }
+    bool polling;
+    void PollAlerts() {
+        if(polling || disposed)return;
+        polling=true;
+        string key=SelectionKey;
+        Task.Run(()=>Snapshot(key)).ContinueWith(task=>{
+            var failure=task.Exception;
+            var reply=failure==null?task.Result:null;
+            if(failure!=null)Debug.WriteLine(failure.GetBaseException().GetType().Name);
+            if(!disposed)win.Dispatcher.BeginInvoke(new Action(()=>{
+                polling=false;
+                if(!disposed && reply!=null && reply.error==null)ReviewPending(reply);
             }));
         });
     }

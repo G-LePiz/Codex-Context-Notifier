@@ -241,7 +241,27 @@ def matches_session(home, path, sid):
         return False
 
 
-def dashboard(home, data, selected=None):
+def recent_advice(db, data, chats, pending):
+    """Use only the validated chat list, independent of the current screen or pin."""
+    try:
+        fresh = {sid for sid, in db.execute(
+            "SELECT session FROM advice_context WHERE stamp BETWEEN ? AND ?",
+            (int(time.time())-90, int(time.time())))}
+    except sqlite3.OperationalError:
+        return
+    for sid, _, path, cwd, _ in chats:
+        if sid not in fresh:
+            continue
+        try:
+            hint = model_hint(db, sid, archive["preferences"](data, cwd, sid), path)
+            if hint:
+                pending.append(dict(sid=sid, **hint))
+        except (OSError, ValueError, TypeError, sqlite3.Error):
+            continue
+    pending.sort(key=lambda h: h["adviceStamp"], reverse=True)
+
+
+def dashboard(home, data, selected=None, pending=None):
     logdb = data / "notifications.sqlite3"
     if not logdb.exists():
         return [], {}
@@ -285,6 +305,8 @@ def dashboard(home, data, selected=None):
                     continue
                 title = " ".join((row[3] or row[4] or "제목 없음").split())[:22]
                 chats.append((sid, f"{title} · {sid[-6:]}", path, row[6], row[7]))
+        if pending is not None:
+            recent_advice(db, data, chats, pending)
         chat = next((c for c in chats if c[0] == target), None)
         matched = follow and chat is not None
         if chat is not None and extra:
@@ -369,15 +391,16 @@ def request(home, action, args):
     """The WPF client receives numeric settings and a revision, never config contents."""
     import hashlib
     if action == "snapshot":
+        pending = []
         choices, current = dashboard(home, home / "plugins/data/context-notifier-context-notifier-local",
-                                     args[0] if args else None)
+                                     args[0] if args else None, pending)
         if args and args[0] != SCREEN and not current:
-            return {"choices": choices, "missing": True}
+            return {"choices": choices, "missing": True, "pending": pending}
         if current:
             current["usage"] = {key: value for key, value in current["usage"].items()
                                 if key in ("input_tokens", "cached_input_tokens", "output_tokens",
                                            "reasoning_output_tokens") and type(value) is int and value >= 0}
-        return {"choices": choices, "current": current or None}
+        return {"choices": choices, "current": current or None, "pending": pending}
     if action not in ("settings", "save"):
         raise ValueError("unknown action")
     raw, old = read_setting(home)

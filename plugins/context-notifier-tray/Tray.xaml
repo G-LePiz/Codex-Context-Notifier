@@ -373,7 +373,19 @@
         <TextBlock Text="Windows 추천 알림" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,5"/>
         <Button Name="AlertLevel" Padding="4,8" Margin="0,2"/>
         <Button Name="AlertInterval" Padding="4,8" Margin="0,2"/>
-        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="눌러서 변경하세요. 선택한 채팅의 새 요청에서 설정이 다를 때 알립니다. 같은 변경은 1시간 동안 한 번만 알립니다. 본체 0.22.0 이상이 필요합니다."/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="눌러서 변경하세요. 최근 입력한 채팅에서 설정이 다를 때 알립니다. 같은 변경은 1시간 동안 한 번만 알립니다. 본체 0.22.1 이상이 필요합니다."/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Text="알림 진단" FontWeight="SemiBold" FontSize="15"/>
+        <TextBlock Name="AlertHealth" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,6" LineHeight="20"/>
+        <UniformGrid Columns="2">
+         <Button Name="AlertTest" Content="테스트 알림" Background="{DynamicResource Back}" Margin="0,2,3,2" Padding="4,8"/>
+         <Button Name="AlertLog" Content="최근 기록 보기 / 닫기" Background="{DynamicResource Back}" Margin="3,2,0,2" Padding="4,8"/>
+        </UniformGrid>
+        <TextBox Name="AlertHistory" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" Height="155" VerticalScrollBarVisibility="Auto" FontSize="12" Margin="0,6,0,0" Background="{DynamicResource Back}" Foreground="{DynamicResource Ink}"/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="전송 후에도 팝업이 보이지 않으면 Windows 설정의 알림 및 방해 금지를 확인하세요."/>
        </StackPanel>
       </Border>
       <TextBlock Name="BoundsInfo" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="6,10,6,4" LineHeight="20"/>

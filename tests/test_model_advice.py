@@ -53,6 +53,28 @@ class AdviceTests(unittest.TestCase):
     def screen(self):
         return core["request"](self.home, "snapshot", ["@screen"])["current"]
 
+    def test_alerts_follow_prompt_across_screen_and_pin(self):
+        self.options(suggest=True)
+        self.sample("세 줄로 요약해 줘", 1)
+        self.route("/local/"+self.ids[0])
+        for target in ("@screen",self.ids[0],str(uuid4())):
+            result = core["request"](self.home,"snapshot",[target])
+            self.assertEqual([i["sid"] for i in result["pending"]],[self.ids[1]])
+            self.assertNotIn("title",result["pending"][0])
+            if not result.get("missing"):
+                self.assertEqual(result["current"]["sid"],self.ids[0])
+        self.sample("정상 동작하는지 확인해 줘")
+        snapshot = lambda: core["request"](self.home,"snapshot",[])["pending"]
+        self.assertEqual({i["sid"] for i in snapshot()},set(self.ids))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db, db:
+            db.execute("UPDATE threads SET creator_user_id=2 WHERE id=?",(self.ids[1],))
+        self.assertEqual([i["sid"] for i in snapshot()],[self.ids[0]])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            db.execute("UPDATE advice_context SET stamp=stamp-100")
+        self.assertFalse(snapshot())
+        self.options(suggest=False)
+        self.assertFalse(snapshot())
+
     def test_screen_switch_without_prompt(self):
         self.sample("test", 1)
         self.assertFalse(self.screen()["screenMatched"])

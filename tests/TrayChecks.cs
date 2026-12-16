@@ -232,6 +232,7 @@ namespace ContextNotifier {
         var middle=ink.Color;
         Pump();
         if(Motion && middle==ink.Color)throw new Exception("Theme did not transition");
+        timer.Start();
         Hide(); Show(); Pump();
         if(!win.IsVisible || closing || !timer.IsEnabled)throw new Exception("Reopen during close");
     }
@@ -303,6 +304,18 @@ namespace ContextNotifier {
             demo.adviceComparison="모델 낮추기 · 추론 일치";demo.advice="Sol Medium";
             if(gate.Decide(demo,7100,"today")!=null)throw new Exception("Old prompt");
             expect(7101,"더 가벼운 설정 추천");
+            gate.Failed();expect(7102,"더 가벼운 설정 추천");
+            expect(7103,null);
+            if(gate.reason!="같은 변경 1시간 이내")throw new Exception("Duplicate reason");
+            var other=new Sample {sid="another-chat",adviceStamp=t.alerts.started+1,
+                requestModel="Sol",requestEffort="Medium",advice="Sol Medium",
+                adviceConfidence="높음",adviceComparison="추천과 일치"};
+            t.alerts.started-=2;other.adviceStamp=t.alerts.started+1;
+            var result=new Reply {current=demo,pending=new[]{other}};
+            t.ReviewPending(result);
+            t.ReviewPending(result);
+            if(t.historyLines.Count!=1 || !t.historyLines[0].Contains("추천과 일치") ||
+               File.ReadAllText(t.logPath).Contains(other.sid))throw new Exception("Pending log");
             Console.WriteLine("Advice alert checks passed");
             t.Paint(demo,false,false);
             if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Visible ||
@@ -341,7 +354,9 @@ namespace ContextNotifier {
                 throw new Exception("In-flight EOF recovery");
             Console.WriteLine("Snapshot reuse / EOF / restart / in-flight recovery passed");
             t.CheckWidget(); t.CheckRecovery(); t.CheckMeter();
-            t.CheckMotion();
+            // Do not let the periodic snapshot replace the synthetic animation targets.
+            t.timer.Stop();
+            try {t.CheckMotion();} finally {t.timer.Start();}
             t.theme="dark";t.ApplyTheme();
             t.Press("OpenStats");t.Pump();
             if(!t.StatsOpen || t.statistics==null || t.statistics.reports[1].overall.chats!=5)
@@ -442,7 +457,16 @@ namespace ContextNotifier {
             if(t.picks[1]!=1 || t.picks[4]!=1)throw new Exception("Advice crossed bounds");
             pick(2,2);pick(4,2);
             t.Press("AlertLevel");t.Press("AlertInterval");
+            t.Press("AlertLog");
+            if(t.Get<TextBox>("AlertHistory").Visibility!=Visibility.Visible)throw new Exception("Alert history");
+            if(Environment.GetEnvironmentVariable("TRAY_TEST_ALERT")=="1") {
+                t.Press("AlertTest");t.Pump(2200);
+                if(!File.ReadAllText(t.logPath).Contains("테스트 · 전송 요청 완료"))throw new Exception("Test notification");
+                Console.WriteLine("Test notification: "+String.Join(" | ",t.historyLines.ToArray()));
+            }
+            t.Get<TextBox>("AlertHistory").BringIntoView();t.Pump();
             t.Capture(export,"preferences");
+            t.Press("AlertLog");
             t.Press("Save"); t.Pump(); t.Press("Settings"); t.Pump();
             if(t.alertLevel!=2 || t.alertInterval!=30 || !File.Exists(t.alertPath))throw new Exception("Alert save");
             if(t.picks[0]!=2 || t.picks[1]!=1 || t.picks[3]!=1 || !t.On("SuggestOn"))throw new Exception("Advice persistence");
@@ -574,7 +598,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.25.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.25.1"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
