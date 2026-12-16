@@ -211,8 +211,56 @@ def chats(core,home,data,dashboard,payload):
     return result
 
 
+def diagnostics(data):
+    """Local read-only checks. Only allowlisted labels and counts leave this process."""
+    import time
+    hooks = ("UserPromptSubmit","PreToolUse","Stop","PreCompact","PostCompact")
+    names = ("archive","notifications","health","handoff","recovery")
+    status = {}
+    outcomes = {}
+    personal = "미확인"
+    deadline = time.monotonic()+4
+    for name in names:
+        path = data/(name+".sqlite3")
+        if not path.is_file():
+            status[name] = "기록 없음"
+            continue
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=.1)) as db:
+                db.set_progress_handler(lambda: int(time.monotonic()>deadline), 5000)
+                result = db.execute("PRAGMA quick_check(1)").fetchone()
+                if result != ("ok",):
+                    status[name] = "오류"
+                    continue
+                status[name] = "정상"
+                if name=="health":
+                    for hook,ok,issue in db.execute("SELECT hook,last_ok,last_issue FROM outcomes LIMIT 6"):
+                        if hook in hooks:
+                            outcomes[hook] = "문제" if issue and (not ok or str(issue)>=str(ok)) else ("성공" if ok else "미확인")
+                if name=="notifications":
+                    enabled = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_state'").fetchone()
+                    if enabled:
+                        enabled = db.execute("SELECT 1 FROM personal_state WHERE id=1 AND enabled=1").fetchone()
+                    personal = "켜짐" if enabled else "꺼짐"
+        except (sqlite3.Error,OSError) as error:
+            code = getattr(error,"sqlite_errorcode",0) or 0
+            status[name] = {5:"사용 중",6:"사용 중",9:"시간 초과"}.get(code & 255,"읽기 실패")
+    lines = ["DB 검사  %d/%d 정상" % (sum(v=="정상" for v in status.values()),len(names))]
+    lines.extend(name+" · "+value for name,value in status.items() if value!="정상")
+    lines.append("개인화  "+personal)
+    if os.environ.get("CONTEXT_NOTIFIER_HEALTH")=="0":
+        lines.append("훅 기록 꺼짐")
+    else:
+        lines.append("훅 마지막 처리  %d/5 성공" % sum(v=="성공" for v in outcomes.values()))
+        lines.extend(name+" · "+outcomes.get(name,"미확인") for name in hooks if outcomes.get(name)!="성공")
+    lines.append("훅 신뢰 여부는 Codex에서 확인하세요.")
+    return {"diagnosis":"\n".join(lines)}
+
+
 def manage(home, dashboard, action, payload):
     data = home / "plugins/data/context-notifier-context-notifier-local"
+    if action == "diagnose":
+        return diagnostics(data)
     if action == "boot":
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))

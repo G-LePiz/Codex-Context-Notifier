@@ -96,6 +96,49 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(self.screen()["sid"],self.ids[1])
         self.assertFalse(self.screen()["inputPreferred"])
 
+    def test_worker_missing_route_does_not_release_new_input(self):
+        select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
+        self.sample("first",1)
+        self.route("/local/"+self.ids[1])
+        self.sample("new",0)
+        def read():
+            return select(core["request"],self.home,"@screen")["current"]
+        self.assertTrue(read()["inputPreferred"])
+        self.route("/")
+        self.assertEqual(read()["sid"],self.ids[0])
+        self.route("/local/"+self.ids[1])
+        self.assertTrue(read()["inputPreferred"])
+        self.route("/local/"+self.ids[0])
+        self.assertTrue(read()["screenMatched"])
+        self.route("/local/"+self.ids[1])
+        self.assertEqual(read()["sid"],self.ids[1])
+        self.assertEqual(select(core["request"],self.home,self.ids[0])["current"]["sid"],self.ids[0])
+
+    def test_worker_navigation_during_read_retries_once(self):
+        select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
+        self.sample("first",0)
+        self.route("/local/"+self.ids[0])
+        probe = unittest.mock.Mock(side_effect=[self.ids[0],self.ids[0],self.ids[1],self.ids[1]])
+        with patch.dict(core["request"].__globals__,screen_thread=probe):
+            result = select(core["request"],self.home,"@screen")
+        self.assertEqual(probe.call_count,4)
+        self.assertEqual(result["current"]["sid"],self.ids[1])
+
+    def test_diagnose_read_only_and_private(self):
+        run = manager["diagnostics"]
+        self.assertIn("미확인",run(self.data)["diagnosis"])
+        self.assertFalse(list(self.data.iterdir()))
+        with closing(sqlite3.connect(self.data/"health.sqlite3")) as db, db:
+            db.execute("CREATE TABLE outcomes(hook,last_ok,last_issue)")
+            db.execute("INSERT INTO outcomes VALUES('Stop','2025','2026')")
+            db.execute("INSERT INTO outcomes VALUES('private-name',NULL,'private-details')")
+        (self.data/"notifications.sqlite3").write_bytes(b"private-broken-file")
+        text = run(self.data)["diagnosis"]
+        self.assertIn("Stop · 문제",text)
+        self.assertIn("notifications · 읽기 실패",text)
+        self.assertNotIn("private",text)
+        self.assertNotIn(str(self.home),text)
+
     def test_input_guard_never_selects_archived_or_other_account(self):
         self.sample("first",1)
         self.route("/local/"+self.ids[1])

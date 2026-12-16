@@ -458,6 +458,7 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
+            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? 2 : 5);
             if(win.IsVisible && (StatsOpen || Editing || pickerOpen) && !updating && !modal && !DeferSnapshot())
                 PollAlerts();
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
@@ -467,7 +468,10 @@ namespace ContextNotifier {
             Refresh();
         };
         win.IsVisibleChanged+=delegate {
-            if(win.IsVisible)timer.Start(); else timer.Stop();
+            if(win.IsVisible) {
+                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?2:5);
+                timer.Start();
+            } else timer.Stop();
         };
         Get<Border>("Track").SizeChanged+=delegate {
             if(current!=null && current.used.HasValue && current.window>0)

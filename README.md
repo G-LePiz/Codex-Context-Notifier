@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.0.2 · 본체 1.0.0 / Windows 트레이 1.0.2** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.0.3 · 본체 1.0.0 / Windows 트레이 1.0.3** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.0.2 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.0.2 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.0.3 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.0.3 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.3) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 | 요청별 추천과 개인화 | 모델별 사용량과 추천 일치율 |
 | --- | --- |
@@ -134,6 +134,19 @@ Business 계정 중 `self_serve_business_prolite`에는 Pro와 같은 추천표�
 > [!IMPORTANT]
 > **0.3.0부터 채팅 자동 보관이 기본으로 켜집니다.** 첫날은 안내만 하고 다음 날부터 30일 이상 사용하지 않은 채팅을 확인합니다. 원하지 않으면 채팅창에 `자동 보관 끄기`를 보내세요.
 
+### v1.0.3 통합 상태 진단
+
+Windows 트레이에서 **설정 → 업데이트 → 상태 검사**를 누르세요. **결과 복사**로 버전, 마지막 대화 선택 방식, 조회 오류와 재시작 횟수, Windows 알림 상태, DB 검사 결과, 개인화와 훅의 마지막 처리 결과를 복사할 수 있습니다. 채팅 본문, 제목, ID와 경로는 보고서에 포함하지 않습니다.
+
+- **훅 마지막 처리**는 로컬에 남은 실행 기록입니다. 아직 압축이 없으면 일부 훅은 미확인으로 표시됩니다. 현재 신뢰 여부는 Codex 설정에서 확인하세요.
+- **DB 검사**는 5개 로컬 DB를 읽기 전용으로 검사합니다. 기록 없음, 사용 중, 시간 초과와 읽기 실패는 구분해 표시합니다. 결과가 불확실하면 잠시 후 다시 검사하세요.
+- **Windows 알림**은 검사 당시 수신 환경을 표시합니다. 실제 전달 기록은 알림 진단에서 확인하세요. 정식 버전 정보는 마지막 확인 결과입니다. 갱신하려면 **지금 확인** 후 다시 검사하세요.
+- **현재 화면 자동 선택**은 Codex가 기록한 로컬 경로를 사용합니다. 조회 중 전환이 감지되면 한 번 다시 읽습니다. 화면 기록을 읽지 못하면 최근 입력으로 대체하고, 기존 입력 우선 판단을 유지합니다. 여러 창에서 실제로 보고 있는 탭과 마지막 기록이 다를 수 있습니다.
+
+[통합 진단 화면 예시](docs/diagnostics-v103.png) · 합성 데이터로 일부 기록이 없는 경우를 표시한 화면입니다.
+
+**v1.0.3 검증 결과** · Windows 임시 프로필에서 실제 훅과 트레이 조회 프로세스를 절전 제외 8시간 5초 동안 실행했습니다. 합성 채팅 6개를 2,554회 전환했고 자동 선택 2,556회에서 채팅과 사용량이 모두 일치했습니다. 압축 알림 33주기를 통과했습니다. 화면 기록 쓰기부터 조회 결과 수신까지 평균 23.20ms, 95백분위 31.78ms였습니다. 이 수치는 화면 갱신 주기나 실제 Codex 앱의 기록 지연을 포함하지 않습니다. Windows UI와 시작·종료는 별도로 검증했습니다.
+
 ### v1.0.0에서 달라진 점
 
 본체와 Windows 트레이의 버전을 1.0.0으로 통일했습니다. 본체 0.24.0과 트레이 0.27.1에서 사용하던 설정을 유지합니다. 이전 설치본의 훅을 다시 검토하라는 메시지가 표시되면 변경 내용을 확인하세요.
@@ -149,7 +162,7 @@ Business 계정 중 `self_serve_business_prolite`에는 Pro와 같은 추천표�
 <details>
 <summary>시험 범위와 남은 한계</summary>
 
-Python 테스트 117개, 데스크톱 보관 테스트, Windows 트레이와 위젯 알림, 임시 프로필 설치·제거를 검증했습니다. 합성 대화 6개를 사용한 연속 실행 검증은 2시간 26분 3초 동안 대화 전환 861회 및 압축 알림 주기 10회를 오류 없이 기록하고 종료했습니다. 8시간 연속 실행은 검증하지 않았습니다. 실제 Codex Desktop 본문 공백 현상은 별도 검증이 필요합니다.
+Python 테스트 117개, 데스크톱 보관 테스트, Windows 트레이와 위젯 알림, 임시 프로필 설치·제거를 검증했습니다. 합성 대화 6개를 사용한 연속 실행 검증은 2시간 26분 3초 동안 대화 전환 861회 및 압축 알림 주기 10회를 오류 없이 기록하고 종료했습니다. v1.0.0에서는 8시간 연속 실행을 검증하지 않았습니다. 실제 Codex Desktop 본문 공백 현상은 별도 검증이 필요합니다.
 
 </details>
 
@@ -179,19 +192,19 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 본체 1.0.0과 트레이 1.0.0을 일반 설치했다면 설정에서 **트레이 업데이트**만 선택하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.0.2으로 업데이트하기
+#### 1. 초기 버전에서 v1.0.3으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.0.2으로 업데이트해 줘.
+정식 버전 v1.0.3으로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.3
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -211,13 +224,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.0.0과 트레이 1.0.2 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.0.0과 트레이 1.0.3 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.0.0과 트레이 1.0.2로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.0.0과 트레이 1.0.3으로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -237,7 +250,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.0.2 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.0.3 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -451,15 +464,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.0.2을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.2)의 **ContextNotifier-v1.0.2-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.0.3을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.0.3)의 **ContextNotifier-v1.0.3-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.0.2-pinned.zip'
+$zip = 'ContextNotifier-v1.0.3-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.0.2'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.0.3'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -533,7 +546,7 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.0.2의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.0.3의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
@@ -541,13 +554,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
     if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
-    git -C $dir fetch --no-tags origin refs/tags/v1.0.2
+    git -C $dir fetch --no-tags origin refs/tags/v1.0.3
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
     if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
     git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch v1.0.2 --single-branch $repo $dir
+    git clone --sparse --branch v1.0.3 --single-branch $repo $dir
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir switch -c main
 }
@@ -885,7 +898,7 @@ Windows의 .NET Framework 4.8과 WPF가 필요합니다. 실행할 때 Python이
 | 상단 선택 목록 | 최근 12개 기록 중 보관되지 않은 채팅을 골라 고정합니다. 같은 제목은 ID 끝자리로 구분하세요. |
 | 사용률 막대 | 최근 요청 기준입니다. 70%부터 주황색, 사전 알림 경고선에 도달하면 빨간색입니다. |
 | 실측 내역 보기 | 입력·출력과 캐시 입력·추론 출력을 펼쳐 봅니다. 기록이 없는 수치는 —로 표시됩니다. |
-| 새로고침 | 열린 동안 5초마다 갱신하며, 버튼을 눌러 즉시 다시 읽을 수도 있습니다. |
+| 새로고침 | 상세 창의 현재 화면 자동 선택 모드에서는 2초마다, 고정 또는 최근 입력 모드에서는 5초마다 갱신하며, 버튼을 눌러 즉시 다시 읽을 수도 있습니다. |
 
 채팅을 전환만 했다면 목록에 나타나지 않을 수 있습니다. 해당 방에서 한 번 대화한 뒤 새로고침하세요. 트레이는 로컬 기록을 읽으며 조회 자체로 모델을 호출하지 않습니다. [실측·계산·추정의 차이](#컨텍스트-상세)
 

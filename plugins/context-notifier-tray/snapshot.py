@@ -19,6 +19,23 @@ def failure(exc):
     return "local"
 
 
+def read_selection(request, home, sid):
+    if sid != "@screen":
+        return request(home, "snapshot", [sid] if sid else [])
+    route = request.__globals__.get("screen_thread")
+    if not callable(route):
+        return request(home, "snapshot", [sid] if "SCREEN" in request.__globals__ else [])
+    # A transient locked/missing Desktop record must not release the input guard.
+    # Use the core's validated recent list, never a cached title or an unchecked ID.
+    before = route(home)
+    result = request(home, "snapshot", [sid] if before else [])
+    after = route(home)
+    if after != before:
+        # Navigation during a slow snapshot: retry once, without an unbounded loop.
+        result = request(home, "snapshot", [sid] if after else [])
+    return result
+
+
 def serve(dashboard, home):
     sources = [dashboard, dashboard.parent / "hooks/notify.py",
                dashboard.parent / "hooks/archive_policy.py"]
@@ -40,9 +57,7 @@ def serve(dashboard, home):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
-            if sid == "@screen" and "SCREEN" not in request.__globals__:
-                sid = ""  # Older core supports recent input only.
-            result = request(home, "snapshot", [sid] if sid else [])
+            result = read_selection(request, home, sid)
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,

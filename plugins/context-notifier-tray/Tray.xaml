@@ -588,6 +588,16 @@
      <StackPanel Name="UpdatePage" Visibility="Collapsed">
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
        <StackPanel>
+        <TextBlock Text="통합 상태 진단" FontSize="15" FontWeight="SemiBold"/>
+        <TextBlock Name="Diagnosis" Text="채팅 내용이나 경로를 포함하지 않습니다." TextWrapping="Wrap" Margin="0,6" LineHeight="21"/>
+        <UniformGrid Columns="2">
+         <Button Name="Diagnose" Content="상태 검사" Margin="2,3" Padding="6,8" Background="{DynamicResource Card}"/>
+         <Button Name="CopyDiagnosis" Content="결과 복사" IsEnabled="False" Margin="2,3" Padding="6,8" Background="{DynamicResource Card}"/>
+        </UniformGrid>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
         <DockPanel LastChildFill="False">
          <TextBlock VerticalAlignment="Center" Text="하루 한 번 자동 확인"/>
          <Button DockPanel.Dock="Right" Name="Automatic" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>

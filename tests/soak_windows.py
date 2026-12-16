@@ -15,7 +15,7 @@ def awake():
 
 def soak(home, smoke):
     root = Path(__file__).resolve().parents[1]
-    report = root/'docs'/('soak-smoke.json' if smoke else 'soak-windows.json')
+    report = Path(os.environ.get('NOTIFIER_SOAK_REPORT',root/'docs'/('soak-smoke.json' if smoke else 'soak-windows.json')))
     data = home/'plugins/data/context-notifier-context-notifier-local'
     data.mkdir(parents=True)
     (home/'sessions').mkdir()
@@ -71,6 +71,10 @@ def soak(home, smoke):
         stage.write_text(json.dumps(meta,indent=2)+'\n',encoding='utf8')
         stage.replace(report)
 
+    routes = home/".codex-global-state.sqlite"
+    with sqlite3.connect(routes) as route:
+        route.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)")
+    meta["screenChecks"] = 0
     prev = None
     def select(i):
         nonlocal prev
@@ -78,12 +82,18 @@ def soak(home, smoke):
         timer.start()
         try:
             start = clock()
-            p.stdin.write((ids[i]+'\n').encode())
+            with route:
+                route.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",
+                              ("desktop-last-route-v1",json.dumps({"route":"/local/"+ids[i]})))
+            p.stdin.write(b"@screen\n")
             p.stdin.flush()
             item = json.loads(p.stdout.readline())['current']
             elapsed.append(1000*(clock()-start))
             if item['sid']!=ids[i] or item['used']!=used[i]:
                 raise RuntimeError('wrong session or usage')
+            if not item.get("screenMatched"):
+                raise RuntimeError("screen fallback")
+            meta["screenChecks"]+=1
             meta['switches']+=int(prev is not None and prev!=i)
             prev=i
         finally:
@@ -139,6 +149,7 @@ def soak(home, smoke):
         meta.update(state='failed',error=type(exc).__name__)
         raise
     finally:
+        route.close()
         if p.poll() is None:
             p.kill()
             p.wait()

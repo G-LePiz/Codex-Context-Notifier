@@ -19,7 +19,7 @@ namespace ContextNotifier {
     public string sid, ruleRevision, project;
     public Preferences options;
     public bool supportsWatch, supportsAdvice, supportsPersonal, personalEnabled;
-    public string optionsRevision, core, latestCore, latestTray, sha;
+    public string optionsRevision, core, latestCore, latestTray, sha, diagnosis;
     public bool supportsOptions, coreNew, trayNew;
  }
  public partial class Tray {
@@ -228,6 +228,29 @@ namespace ContextNotifier {
         }
         ShowVersions();
     }
+    void Diagnose() {
+        var text=Get<TextBlock>("Diagnosis");
+        var copy=Get<Button>("CopyDiagnosis");
+        text.Text="로컬 기록을 확인하고 있습니다…";
+        copy.IsEnabled=false;
+        Request("diagnose",r=>{
+            if(String.IsNullOrEmpty(r.diagnosis)) {
+                text.Text="진단을 완료하지 못했습니다. 잠시 후 다시 검사하세요.";
+                return;
+            }
+            string latest=release==null || release.error!=null?"미확인":
+                release.coreNew || release.trayNew?"업데이트 있음":"새 버전 없음";
+            string source=lastSuccess==default(DateTime)?"미확인":delayed?"조회 지연":
+                current==null?"대화 없음":SelectionLabel(current);
+            text.Text="검사 시각  "+DateTime.Now.ToString("MM-dd HH:mm:ss")+
+                "\n본체 "+(setting==null?"미확인":setting.core)+" · 트레이 "+trayVersion+
+                "\n정식 버전 확인  "+latest+
+                "\n최근 대화 선택  "+source+
+                "\n조회 실패 연속 "+failures+"회 · 재시작 "+readerRestarts+"회"+
+                "\nWindows 알림  "+NotificationState()+"\n"+r.diagnosis;
+            copy.IsEnabled=true;
+        });
+    }
     void SetupSettings() {
         InitChats();
         InitProject();
@@ -237,6 +260,11 @@ namespace ContextNotifier {
         Click("UpdateTab",()=>Page("Update"));
         Click("Appearance",()=>{ SetTheme(theme=="system"?"light":theme=="light"?"dark":"system"); Appearance(); });
         Click("CheckNow",()=>Check(false));
+        Click("Diagnose",Diagnose);
+        Click("CopyDiagnosis",()=>{
+            try { Clipboard.SetText(Get<TextBlock>("Diagnosis").Text); Notice("진단 결과를 복사했습니다."); }
+            catch(System.Runtime.InteropServices.ExternalException) { Notice("클립보드가 사용 중입니다."); }
+        });
         Click("InstallCore",()=>Install("core"));
         Click("InstallTray",()=>Install("tray"));
         Click("InstallAll",()=>Install("both"));
