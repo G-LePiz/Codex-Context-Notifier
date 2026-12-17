@@ -31,6 +31,7 @@ namespace ContextNotifier {
                 link.TargetPath=exe;
                 link.Arguments="-I -B \""+script+"\"";
                 link.WorkingDirectory=dir;
+                link.IconLocation=Path.Combine(dir,"ContextNotifier.ico")+",0";
                 link.Description=LinkOwner;
                 link.Save();
                 if(!File.Exists(path))throw new IOException();

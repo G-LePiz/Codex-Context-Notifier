@@ -537,7 +537,7 @@ namespace ContextNotifier {
                 var file=LinkPath(folder);
                 if(!File.Exists(file))throw new Exception("Missing test shortcut");
                 dynamic shortcut=shell.CreateShortcut(file);
-                if(shortcut.Description!=LinkOwner || shortcut.Arguments!="-I -B \""+Path.Combine(path,"tray.pyw")+"\"" ||
+                if(shortcut.Description!=LinkOwner || !shortcut.IconLocation.StartsWith(Path.Combine(path,"ContextNotifier.ico"),StringComparison.OrdinalIgnoreCase) || shortcut.Arguments!="-I -B \""+Path.Combine(path,"tray.pyw")+"\"" ||
                    !String.Equals(shortcut.TargetPath,Path.Combine(Path.GetDirectoryName(runtime),"pythonw.exe"),StringComparison.OrdinalIgnoreCase))
                     throw new Exception("Wrong shortcut");
             }
