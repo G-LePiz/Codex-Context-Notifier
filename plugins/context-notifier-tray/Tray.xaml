@@ -277,10 +277,32 @@
          </DockPanel>
          <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Text="응답이 끝날 때 최근 표본에서 급증·캐시 하락·반복 압축을 추정합니다. 채팅당 1시간에 한 번까지 표시합니다." Margin="0,3,0,7"/>
         </StackPanel>
+       </StackPanel>
+      </Border>
+      <Border Margin="0,8,0,0" Style="{StaticResource PanelStyle}">
+       <StackPanel>
+        <TextBlock FontSize="16" FontWeight="Bold" Text="실행 및 바로가기" Margin="0,0,0,6"/>
         <DockPanel LastChildFill="False">
          <TextBlock VerticalAlignment="Center" Text="Windows 로그인 시 실행"/>
          <Button DockPanel.Dock="Right" Name="Login" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="바탕화면 바로가기"/>
+         <Button DockPanel.Dock="Right" Name="DesktopLink" Content="생성" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <DockPanel LastChildFill="False">
+         <TextBlock VerticalAlignment="Center" Text="시작 메뉴"/>
+         <Button DockPanel.Dock="Right" Name="MenuLink" Content="등록" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
+        </DockPanel>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,8"/>
+        <DockPanel LastChildFill="False">
+         <TextBlock Text="자동 실행" Style="{StaticResource Quiet}"/>
+         <TextBlock DockPanel.Dock="Right" Name="LaunchState" FontWeight="SemiBold"/>
+        </DockPanel>
+        <TextBlock Text="트레이 실행 중" Foreground="{DynamicResource Accent}" Margin="0,6,0,0"/>
+        <TextBlock Name="WidgetState" Style="{StaticResource Quiet}" Margin="0,4,0,8"/>
+        <Button Name="RepairLaunch" Content="자동 실행 경로 및 위젯 복구" Padding="8,9" Background="{DynamicResource Card}"/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,6,0,0" Text="바로가기와 복구는 즉시 적용됩니다. 로그인 설정은 저장 후 적용됩니다."/>
        </StackPanel>
       </Border>
       <Border Name="Limits" Margin="0,8,0,0" Style="{StaticResource PanelStyle}">

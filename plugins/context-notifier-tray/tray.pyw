@@ -29,7 +29,21 @@ def dashboard_path(root, installed_home=None):
     return dashboard
 
 
+def show_existing(name=r"Local\ContextNotifier.WPF.Open"):
+    kernel = ctypes.windll.kernel32
+    kernel.OpenEventW.restype = ctypes.c_void_p
+    handle = kernel.OpenEventW(2, False, name)
+    if not handle:
+        return False
+    try:
+        return bool(kernel.SetEvent(ctypes.c_void_p(handle)))
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def run(checks=None, export=None):
+    if not checks and show_existing():
+        return
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     dashboard = dashboard_path(ROOT, None if checks else home)
     base = Path(os.environ["SystemRoot"]) / "Microsoft.NET"
@@ -55,11 +69,11 @@ def run(checks=None, export=None):
         args = [str(framework / "csc.exe"), "/nologo", "/codepage:65001", "/optimize+",
                 "/win32manifest:" + str(ROOT / "Tray.manifest"),
                 "/target:exe" if checks else "/target:winexe", "/out:" + str(target),
-                "/reference:System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll"]
+                "/reference:Microsoft.CSharp.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll"]
         for name in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationClient", "UIAutomationTypes"):
             args.append("/reference:" + str(framework / "WPF" / (name + ".dll")))
         args.append(str(info))
-        args.extend([str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs"), str(ROOT / "Settings.cs"),
+        args.extend([str(ROOT / "Launch.cs"), str(ROOT / "Tray.cs"), str(ROOT / "Meter.cs"), str(ROOT / "Widget.cs"), str(ROOT / "Settings.cs"),
                      str(ROOT / "Analysis.cs"), str(ROOT / "Rules.cs"), str(ROOT / "Chats.cs"), str(ROOT / "Project.cs"), str(ROOT / "Statistics.cs")])
         if checks:
             args.extend(["/main:ContextNotifier.Tests", str(checks)])
@@ -74,6 +88,7 @@ def run(checks=None, export=None):
             '</runtime></configuration>', encoding="utf-8")
         if folder:
             installed = folder / target.name
+            first = not installed.exists()
             target.with_suffix(".exe.config").replace(installed.with_suffix(".exe.config"))
             try:
                 target.replace(installed)
@@ -87,8 +102,11 @@ def run(checks=None, export=None):
         command = [str(target), str(ROOT), str(runtime), str(dashboard)]
         if checks:
             command.append(str(export or ""))
-        elif "--background" in sys.argv:
-            command.append("--background")
+        else:
+            if "--background" in sys.argv:
+                command.append("--background")
+            if first:
+                command.append("--first")
         subprocess.run(command, cwd=folder or temp, check=True)
 
 

@@ -277,6 +277,8 @@ namespace ContextNotifier {
         using(var t=new Tray(path,runtime,dashboard)) {
             // External focus changes during capture must not dismiss the test window.
             t.win.Deactivated-=t.OnDeactivated;
+            t.desktopFolder=Path.Combine(export,"Desktop Test");
+            t.menuFolder=Path.Combine(export,"Programs Test");
             t.Show(); t.Pump(); t.CheckDpi();
             if(!t.icon.Visible || !t.win.IsVisible) throw new Exception("Hidden");
             if(t.current==null)throw new Exception(t.Get<TextBlock>("Notice").Text);
@@ -378,6 +380,31 @@ namespace ContextNotifier {
             }
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            t.Press("GeneralTab");
+            t.RegisterMenuOnce(Path.Combine(export,"menu-created.txt"));
+            if(!File.Exists(LinkPath(t.menuFolder)) || !File.Exists(Path.Combine(export,"menu-created.txt")))
+                throw new Exception("Automatic menu registration");
+            t.Press("DesktopLink"); t.Press("MenuLink"); t.Press("DesktopLink");
+            foreach(var folder in new[]{t.desktopFolder,t.menuFolder}) {
+                dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+                var file=LinkPath(folder);
+                if(!File.Exists(file))throw new Exception("Missing test shortcut");
+                dynamic shortcut=shell.CreateShortcut(file);
+                if(shortcut.Description!=LinkOwner || shortcut.Arguments!="-I -B \""+Path.Combine(path,"tray.pyw")+"\"" ||
+                   !String.Equals(shortcut.TargetPath,Path.Combine(Path.GetDirectoryName(runtime),"pythonw.exe"),StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Wrong shortcut");
+            }
+            t.slot=new System.Drawing.Rectangle(1,1,100,22);
+            t.taskbar=new IntPtr(111);
+            bool handled=false;
+            t.ExplorerMessage(IntPtr.Zero,t.taskbarCreated,IntPtr.Zero,IntPtr.Zero,ref handled);
+            t.Pump(100);
+            if(!t.slot.IsEmpty || t.taskbar!=IntPtr.Zero || !t.icon.Visible)throw new Exception("Explorer recovery");
+            t.DisplayLaunch("stale");
+            if(t.Get<TextBlock>("LaunchState").Text!="경로 복구 필요")throw new Exception("Launch status");
+            t.DisplayLaunch("ok");
+            t.Capture(export,"launch");
+            Console.WriteLine("Temporary Desktop and Programs links, launch status and reset passed");
             if(t.setting.profiles!=null && File.Exists(Path.Combine(Path.GetDirectoryName(dashboard),"hooks","handoff.py"))) {
                 t.Press("ChatsTab"); t.Pump();
                 if(t.chatList==null || t.chatList.planned.Length!=3 || t.chatList.blocked.Length!=0)
@@ -499,7 +526,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.1"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("0.17.2"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.0",latestTray="1.0.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

@@ -18,7 +18,7 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
-        self.release = dict(sha="a"*40, latestCore="0.13.2", latestTray="0.17.2")
+        self.release = dict(sha="a"*40, latestCore="0.13.2", latestTray="0.17.3")
         self.u.update(APP=self.home, latest=Mock(return_value=self.release))
 
     def test_pin_stops_check_and_install_before_network(self):
@@ -52,7 +52,7 @@ class UpdateTests(unittest.TestCase):
         remote = self.home/"repo"
         remote.mkdir()
         source = self.home/"TraySource"
-        git(remote,"init","-b","main")
+        git(remote,"init","-b",self.u["CHANNEL"])
         package = remote/"plugins"/TRAY.name
         package.mkdir(parents=True)
         def commit(v):

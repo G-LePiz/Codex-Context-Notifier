@@ -22,7 +22,7 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**본체 0.13.1 · Windows 트레이 0.17.1** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**본체 0.13.1 · Windows 트레이 0.17.2** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
 > **기존 사용자**는 **설정 → 업데이트 → 지금 확인 → 둘 다 업데이트**를 선택하세요. 한 항목만 표시되면 그 항목을 업데이트하세요. 본체가 변경되면 **Codex 설정 → Hooks**에서 변경된 훅 5개를 검토하고 다시 신뢰해 주세요.
 
@@ -31,7 +31,41 @@ Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면
 > [!IMPORTANT]
 > **0.3.0부터 채팅 자동 보관이 기본으로 켜집니다.** 첫날은 안내만 하고 다음 날부터 30일 이상 사용하지 않은 채팅을 확인합니다. 원하지 않으면 채팅창에 `자동 보관 끄기`를 보내세요.
 
-### 이번 버전에서 달라진 점
+### 트레이 0.17.2 · 실행 및 바로가기
+
+> **본체 0.13.1 전용 배포** · 이 브랜치는 `codex/tray-0.17.2`입니다. 최신 계열을 쓰는 PC는 그대로 유지하세요. 0.17.1에서 전환할 때는 아래 [트레이만 업데이트](#트레이만-업데이트)를 이용하세요. 이전 버전의 원클릭 업데이트는 다른 계열로 연결됩니다.
+
+**재부팅 후 위젯이 보이지 않나요?** Windows 키를 누르고 **컨텍스트 알림**을 검색하세요. 이미 실행 중이면 기존 상세 화면이 열립니다. 검색되지 않으면 일반 설치 기준으로 **Win + R**에 다음 경로를 입력하세요.
+
+```text
+%LOCALAPPDATA%\ContextNotifier\TraySource\plugins\context-notifier-tray\tray.cmd
+```
+
+**설정 → 일반 → 실행 및 바로가기**에서 관리합니다.
+
+| 원하는 작업 | 동작 |
+|---|---|
+| 바탕화면에서 실행 | **생성**을 누르면 현재 사용자 바탕화면에 바로가기가 생깁니다. |
+| 시작 메뉴에서 검색 | 첫 실행 시 등록합니다. 지웠다면 **등록**을 누르세요. |
+| 로그인 시 실행 | 신규 설치는 기본으로 켜집니다. 기존 설치의 켜짐·꺼짐은 유지합니다. 변경 후 **저장**하세요. |
+| 위젯 복구 | 탐색기 재시작을 감지하면 위치를 다시 계산합니다. 공간이 부족하면 숫자 아이콘을 사용합니다. |
+| 중복 실행 방지 | 바로가기를 다시 열면 기존 창에 열기 신호를 보냅니다. |
+| 상태 확인 | 자동 실행 등록 경로, 실행 상태, 위젯과 숫자 아이콘 사용 여부를 확인합니다. |
+
+**자동 실행 경로 및 위젯 복구**는 잘못된 등록 경로를 고치고 위젯을 재배치합니다. 등록이 없으면 로그인 시 실행을 켜고 저장하세요. Windows에서 차단한 경우에는 **Windows 설정 → 앱 → 시작 프로그램**에서 직접 허용하세요. 위젯을 끈 경우에는 위젯 설정도 켜야 합니다.
+
+바로가기와 복구는 즉시 적용됩니다. 이름이 같은 다른 바로가기는 덮어쓰지 않습니다. 설치 폴더를 옮기면 새 위치의 `tray.cmd`를 실행한 뒤 **다시 만들기**와 **다시 등록**을 이용하세요. 제거 전에는 로그인 시 실행을 끄고 저장한 다음 등록한 바로가기를 삭제하세요.
+
+<details>
+<summary>일반 설정 화면 보기</summary>
+
+![컨텍스트 알림 실행 및 바로가기 설정](docs/launch-0172.png)
+
+격리된 WPF 시험 화면입니다. 임시 폴더에서 바로가기 대상과 실행 인자를 확인했습니다. 자동 실행은 모의 레지스트리로 검사했고 탐색기 복구는 작업표시줄 재생성 신호를 재현했습니다. 실제 재부팅과 Windows 검색 색인 반영은 확인하지 않았습니다.
+
+</details>
+
+### 본체 0.13.1과 이전 트레이의 안정성 개선
 
 - **도구 실행 전 대기 감소** · PreToolUse가 필요한 모듈만 불러오고, 일반적인 경우 최근 32KiB를 먼저 읽습니다. 사용량을 찾지 못하면 기존 512KiB까지 확인합니다. 반복 성공 기록은 1분 동안 생략하므로 진단 시각에 차이가 있을 수 있습니다.
 - **트레이 복구** · 설정에서 실행 중인 트레이와 권장 본체 조합을 확인할 수 있습니다. 조회 중 파일이 교체되면 결과를 버리고, 연속 오류가 나면 자동 재시도 간격을 최대 60초까지 늘립니다.
@@ -56,7 +90,7 @@ Windows 합성 데이터에서 최적화 전후 시험 후보를 4개씩 각 160
 
 ```text
 내 PC에 컨텍스트 알림을 설치해줘.
-https://github.com/G-LePiz/Codex-Context-Notifier
+https://github.com/G-LePiz/Codex-Context-Notifier/tree/codex/tray-0.17.2
 
 README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 내가 훅 5개를 직접 검토하고 신뢰할 수 있도록 안내해줘.
@@ -72,11 +106,11 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 ```text
 컨텍스트 알림 본체와 Windows 트레이를 모두 업데이트해줘.
-https://github.com/G-LePiz/Codex-Context-Notifier
+https://github.com/G-LePiz/Codex-Context-Notifier/tree/codex/tray-0.17.2
 
 설치 경로와 버전을 확인하고 트레이를 완전히 종료해줘.
 README의 ‘본체 업데이트’를 진행하고 변경된 훅은 내가 직접 검토하도록 안내해줘.
-검토가 끝나면 ‘트레이만 업데이트’ 절차로 별도 트레이도 최신 main으로 받아 실행해줘.
+검토가 끝나면 ‘트레이만 업데이트’ 절차로 별도 트레이도 codex/tray-0.17.2 브랜치에서 받아 실행해줘.
 기존 설정과 대화 기록을 보존하고 두 버전과 위젯 동작을 확인해줘.
 마지막으로 내가 직접 입력할 알림 내역과 컨텍스트 진단 명령을 안내해줘.
 ```
@@ -87,11 +121,11 @@ README의 ‘본체 업데이트’를 진행하고 변경된 훅은 내가 직�
 
 ```text
 내 PC의 컨텍스트 알림 Windows 트레이만 업데이트해줘.
-https://github.com/G-LePiz/Codex-Context-Notifier
+https://github.com/G-LePiz/Codex-Context-Notifier/tree/codex/tray-0.17.2
 
-본체가 0.6.3 이상인지 확인하고, 더 낮거나 확인할 수 없으면 중단하고 알려줘.
+본체가 0.13.1인지 확인하고, 버전이 다르거나 확인할 수 없으면 중단하고 알려줘.
 기존 트레이를 종료하고 README의 ‘트레이만 업데이트’ 절차를 따라줘.
-버전 번호가 같아도 GitHub main의 최신 커밋을 반영해줘.
+버전 번호가 같아도 GitHub codex/tray-0.17.2의 최신 커밋을 반영해줘.
 본체와 훅 신뢰 설정은 유지하고 마켓플레이스는 업데이트하지 마.
 새 트레이를 실행하고 위젯에 마우스를 올리면 그래프가 뜨는지 확인해줘.
 ```
@@ -100,7 +134,7 @@ https://github.com/G-LePiz/Codex-Context-Notifier
 
 ```text
 내 PC의 컨텍스트 알림 본체를 업데이트해줘.
-https://github.com/G-LePiz/Codex-Context-Notifier
+https://github.com/G-LePiz/Codex-Context-Notifier/tree/codex/tray-0.17.2
 
 기존 설치 경로를 확인하고 README의 ‘본체 업데이트’ 절차를 따라줘.
 업데이트 전후 버전을 알려주고, 변경된 훅은 내가 직접 검토하도록 안내해줘.
@@ -147,7 +181,7 @@ Windows에서 트레이를 사용 중이었다면 업데이트 후 다시 실행
 Windows에서는 **PowerShell**, macOS와 Linux에서는 **터미널**을 여세요. `codex --version`을 입력해 버전이 표시되면 아래 두 줄을 순서대로 실행하세요.
 
 ```sh
-codex plugin marketplace add https://github.com/G-LePiz/Codex-Context-Notifier.git --ref main
+codex plugin marketplace add https://github.com/G-LePiz/Codex-Context-Notifier.git --ref codex/tray-0.17.2
 codex plugin add context-notifier@context-notifier-local
 ```
 
@@ -186,7 +220,7 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 | --- | --- | --- |
 | <img src="docs/settings.png" width="275" alt="테마, 위젯, 로그인 실행과 압축 기준"> | <img src="docs/policies.png" width="275" alt="알림 비율과 채팅 보관 기간"> | <img src="docs/updates.png" width="275" alt="자동 확인과 본체 및 트레이 버전"> |
 
-- **일반**에서 Windows 테마 따르기, 라이트, 다크를 전환합니다. 위젯을 끄면 숫자 아이콘이 나타납니다. 애니메이션은 기본으로 켜져 있고 Windows 로그인 시 실행은 꺼져 있습니다. [자동 압축 기준](#자동-압축-기준-바꾸기)은 사용량을 읽은 뒤 변경할 수 있습니다.
+- **일반**에서 Windows 테마 따르기, 라이트, 다크를 전환합니다. 위젯을 끄면 숫자 아이콘이 나타납니다. 애니메이션은 기본으로 켜져 있고 Windows 로그인 시 실행은 새 설치에서 기본으로 켜집니다. [자동 압축 기준](#자동-압축-기준-바꾸기)은 사용량을 읽은 뒤 변경할 수 있습니다.
 - **알림 · 보관**은 본체 0.8.0부터 지원합니다. 사전 알림과 완료 알림을 따로 끌 수 있습니다. 단일 알림 경고선은 예상 자동 압축 기준의 **50~99%** 중에서 선택하며 기본은 **90%**입니다. 경고선만 바꾸면 자동 압축 시점은 그대로입니다.
 - **자동 보관**은 기본 30일이며 1~365일로 변경할 수 있습니다. 기간을 줄이면 더 많은 채팅이 대상이 됩니다. 보관 여부나 기간을 바꾼 날에는 보관하지 않습니다. 채팅 명령과 같은 설정을 사용하며 [보호 대상](#채팅-자동-보관)은 유지됩니다.
 
@@ -222,15 +256,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ## 새 버전으로 업데이트
 
-### 트레이 0.9.0부터
+### 전용 브랜치로 전환한 뒤 업데이트하기
 
 1. 상세 화면에 **설정 · 새 버전**이 보이면 **설정 → 업데이트**를 여세요. 필요할 때 **지금 확인**을 눌러도 됩니다.
 2. 저장하지 않은 설정이 있다면 먼저 저장하세요. **트레이 업데이트**, **본체 업데이트**, **둘 다 업데이트** 중 필요한 버튼을 한 번 누르세요. 새 버전이 있는 항목만 표시됩니다.
 3. 설치 중 트레이가 종료되고 끝나면 다시 실행됩니다. **본체를 바꿨다면 Codex 설정 → Hooks에서 훅 5개를 검토하고 변경된 훅을 다시 신뢰**하세요. 트레이만 바꾸면 본체와 훅은 유지됩니다.
 
-**자동 확인은 기본으로 켜져 있습니다.** 실행 시와 실행 중에 마지막 시도에서 24시간이 지났으면 GitHub의 공개 `main` 커밋과 두 패키지의 버전 정보를 확인합니다. 대화, 프로젝트 경로, 사용량은 보내지 않습니다. 확인 결과와 시각은 `%LOCALAPPDATA%\ContextNotifier\versions.json`에 보관합니다. **하루 한 번 자동 확인**을 끄고 저장하면 직접 확인할 수 있습니다. 설치에는 항상 버튼 클릭이 필요합니다.
+**자동 확인은 기본으로 켜져 있습니다.** 실행 시와 실행 중에 마지막 시도에서 24시간이 지났으면 GitHub의 공개 `codex/tray-0.17.2` 커밋과 두 패키지의 버전 정보를 확인합니다. 대화, 프로젝트 경로, 사용량은 보내지 않습니다. 확인 결과와 시각은 `%LOCALAPPDATA%\ContextNotifier\versions-tray-0172.json`에 보관합니다. **하루 한 번 자동 확인**을 끄고 저장하면 직접 확인할 수 있습니다. 설치에는 항상 버튼 클릭이 필요합니다.
 
-**설치 조건**은 아래 안내대로 설치한 Windows 트레이와 Git입니다. 본체는 Codex CLI와 공식 GitHub 마켓플레이스 또는 해당 저장소를 복제한 로컬 마켓플레이스가 필요합니다. ZIP 설치는 수동으로 갱신하세요. 로컬 Git 원본은 `main`에서 변경 사항 없이 앞으로만 갱신할 수 있어야 합니다.
+**설치 조건**은 아래 안내대로 설치한 Windows 트레이와 Git입니다. 본체는 Codex CLI와 공식 GitHub 마켓플레이스 또는 해당 저장소를 복제한 로컬 마켓플레이스가 필요합니다. ZIP 설치는 수동으로 갱신하세요. 로컬 Git 원본은 `codex/tray-0.17.2`에서 변경 사항 없이 앞으로만 갱신할 수 있어야 합니다.
 
 확인 후 배포 커밋이 바뀌면 **지금 확인**을 다시 누르세요. 설치가 중단되면 각 버전을 먼저 확인하세요. 두 항목 중 하나만 적용됐을 수도 있습니다. 로컬 변경을 보존하고 아래 절차로 남은 항목만 적용하세요.
 
@@ -287,16 +321,25 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 GitHub `main`의 트레이 파일을 받습니다.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.13.1을 확인한 후 트레이 전용 폴더에 GitHub `codex/tray-0.17.2`의 트레이 파일을 받습니다.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
 $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
-    git -C $dir pull --ff-only origin main
+    if (git -C $dir status --porcelain) { throw '저장하지 않은 변경 사항을 먼저 확인하세요.' }
+    git -C $dir fetch origin refs/heads/codex/tray-0.17.2:refs/remotes/origin/codex/tray-0.17.2
+    if ($LASTEXITCODE) { throw '전용 브랜치 다운로드 실패' }
+    git -C $dir merge-base --is-ancestor HEAD origin/codex/tray-0.17.2
+    if ($LASTEXITCODE) { throw '현재 버전은 별도 계열입니다. 전환을 중지합니다.' }
+    git -C $dir show-ref --verify --quiet refs/heads/codex/tray-0.17.2
+    if ($LASTEXITCODE) { git -C $dir switch -c codex/tray-0.17.2 origin/codex/tray-0.17.2 }
+    else { git -C $dir switch codex/tray-0.17.2 }
+    if ($LASTEXITCODE) { throw '트레이 브랜치 전환 실패' }
+    git -C $dir merge --ff-only origin/codex/tray-0.17.2
 } else {
-    git clone --sparse --branch main --single-branch $repo $dir
+    git clone --sparse --branch codex/tray-0.17.2 --single-branch $repo $dir
 }
 if ($LASTEXITCODE -ne 0) { throw '트레이 다운로드 실패' }
 git -C $dir sparse-checkout set plugins/context-notifier-tray
@@ -596,7 +639,7 @@ $tray = Join-Path $dir 'plugins/context-notifier-tray/tray.cmd'
 
 3. 작업표시줄의 **컨텍스트 위젯**을 클릭하세요. 보이지 않으면 작업표시줄의 숨겨진 아이콘 **∧**를 열어 보세요. 팝업 바깥을 클릭하거나 **Esc** 또는 **×**를 누르면 창이 숨겨집니다. 설정을 편집 중일 때는 취소하거나 닫아 주세요.
 
-Windows 로그인 시 자동으로 시작되지 않습니다. 다시 실행할 때는 위 명령을 사용하거나 `tray.cmd`의 바로 가기를 만들어 두세요. 위젯 우클릭 → **트레이 종료**로 완전히 끌 수 있습니다. 트레이를 꺼도 채팅 명령과 알림은 유지됩니다.
+다시 실행할 때는 시작 메뉴에서 **컨텍스트 알림**을 검색하세요. 위젯 우클릭 → **트레이 종료**로 완전히 끌 수 있습니다. 트레이를 꺼도 채팅 명령과 알림은 유지됩니다.
 
 <details>
 <summary>실행 환경과 테마 설정</summary>

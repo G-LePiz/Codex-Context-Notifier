@@ -11,6 +11,7 @@ import tempfile
 import time
 from urllib.request import Request, urlopen
 
+CHANNEL = "codex/tray-0.17.2"
 REPO = "G-LePiz/Codex-Context-Notifier"
 ORIGIN = "https://github.com/" + REPO + ".git"
 CORE = "context-notifier"
@@ -45,7 +46,7 @@ def get(url):
 
 
 def latest():
-    sha = get("https://api.github.com/repos/"+REPO+"/commits/main")["sha"]
+    sha = get("https://api.github.com/repos/"+REPO+"/commits/"+CHANNEL)["sha"]
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("revision")
     base = "https://raw.githubusercontent.com/"+REPO+"/"+sha+"/plugins/"
@@ -56,7 +57,7 @@ def latest():
 def check(auto, core=INSTALLED, tray=ROOT):
     if (tray/"PINNED.json").is_file():
         return {"error":"고정 설치 · 다음 버전은 검토 후 수동으로 교체하세요."}
-    path = APP/"versions.json"
+    path = APP/"versions-tray-0172.json"
     now = time.time()
     try:
         cache = json.loads(path.read_bytes())
@@ -100,10 +101,10 @@ def git(path,*args):
 def prepare(path, sha):
     if (Path(git(path,"rev-parse","--show-toplevel")).resolve()!=path.resolve()
             or not official(git(path,"remote","get-url","origin"))
-            or git(path,"branch","--show-current")!="main"
+            or git(path,"branch","--show-current")!=CHANNEL
             or git(path,"status","--porcelain")):
         raise ValueError("checkout")
-    git(path,"fetch","--no-tags","origin","refs/heads/main")
+    git(path,"fetch","--no-tags","origin","refs/heads/"+CHANNEL)
     if git(path,"rev-parse","FETCH_HEAD")!=sha:
         raise ValueError("branch moved")
     git(path,"merge-base","--is-ancestor","HEAD",sha)

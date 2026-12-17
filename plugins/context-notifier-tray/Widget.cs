@@ -58,7 +58,21 @@ namespace ContextNotifier {
           catch(COMException) { return false; }
           catch(InvalidOperationException) { return false; }
     }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int RegisterWindowMessage(string name);
+    readonly int taskbarCreated=RegisterWindowMessage("TaskbarCreated");
+    IntPtr ExplorerMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled) {
+        if(!disposed && msg!=0 && msg==taskbarCreated) {
+            win.Dispatcher.BeginInvoke(new Action(()=>{
+                if(disposed)return;
+                ResetPlacement();
+                if(widget!=null)LocateWidget();
+            }));
+        }
+        return IntPtr.Zero;
+    }
     void InitWidget() {
+        HwndSource.FromHwnd(new WindowInteropHelper(win).EnsureHandle()).AddHook(ExplorerMessage);
         widget=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Widget.xaml")));
         widget.MouseLeftButtonUp+=delegate { EndHover(); Show(); };
         widget.MouseRightButtonUp+=delegate {
@@ -69,7 +83,7 @@ namespace ContextNotifier {
         widget.MouseEnter+=delegate { surface.Background=ColorOf(widgetDay?"#16000000":"#18FFFFFF"); };
         widget.MouseLeave+=delegate { surface.Background=ColorOf("#01000000"); };
         PaintWidget();
-        placement.Tick+=delegate { LocateWidget(); };
+        placement.Tick+=delegate { LocateWidget(); PaintLaunch(false); };
         hover.Start();
         placement.Start();
         LocateWidget();
@@ -105,9 +119,22 @@ namespace ContextNotifier {
         if(widget.IsVisible)widget.Hide();
         if(!icon.Visible)icon.Visible=true;
     }
+    int placementRevision;
+    void ResetPlacement() {
+        placementRevision++;
+        slot=Draw.Rectangle.Empty;
+        taskbar=IntPtr.Zero;
+        placementTicks=0;
+        widgetKey=null;
+        if(widget!=null && widget.IsVisible)widget.Hide();
+        icon.Visible=false;
+        icon.Visible=true;
+        PaintWidget();
+    }
     void LocateWidget() {
         if(!options.widget){slot=Draw.Rectangle.Empty; Fallback(); return;}
         var bar=FindWindow("Shell_TrayWnd",null);
+        if(taskbar!=IntPtr.Zero && bar!=taskbar)ResetPlacement();
         var area=Area(bar);
         if(area.IsEmpty){ slot=Draw.Rectangle.Empty; Fallback(); return; }
         var tray=Area(FindWindowEx(bar,IntPtr.Zero,"TrayNotifyWnd",null));
@@ -128,13 +155,14 @@ namespace ContextNotifier {
         if(checkingSpace || icon.ContextMenuStrip.Visible)return;
         if(candidate==slot && taskbar==bar && placementTicks-- > 0)return;
         slot=candidate; taskbar=bar; placementTicks=9;
+        int revision=placementRevision;
         checkingSpace=true;
         Task.Run(()=>SpaceAvailable(bar,candidate)).ContinueWith(t=>{
             bool free=t.Status==TaskStatus.RanToCompletion && t.Result;
             if(disposed)return;
             win.Dispatcher.BeginInvoke(new Action(()=>{
                 checkingSpace=false;
-                if(disposed || slot!=candidate || Area(bar)!=area)return;
+                if(disposed || revision!=placementRevision || !options.widget || slot!=candidate || Area(bar)!=area)return;
                 if(!free) { Fallback(); return; }
                 if(GetAncestor(WindowFromPoint(probe),2)!=bar || icon.ContextMenuStrip.Visible)return;
                 var hwnd=new WindowInteropHelper(widget).EnsureHandle();

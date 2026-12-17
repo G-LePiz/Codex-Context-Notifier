@@ -682,16 +682,16 @@ namespace ContextNotifier {
     }
     [STAThread]
     public static void Main(string[] args) {
-        try { Run(args[0],args[1],args[2],args.Length>3 && args[3]=="--background"); }
+        try { Run(args[0],args[1],args[2],Array.IndexOf(args,"--background")>=0,Array.IndexOf(args,"--first")>=0); }
         catch(Exception error) { MessageBox.Show(error.GetBaseException().Message,"컨텍스트 알림 실행 오류"); }
     }
-    public static void Run(string dir,string python,string dashboard,bool hidden=false) {
+    public static void Run(string dir,string python,string dashboard,bool hidden=false,bool first=false) {
         bool owner;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ContextNotifier.WPF.Open",out owner)) {
             if(!owner){signal.Set();return;}
             using(var tray=new Tray(dir,python,dashboard)) {
                 var waiter=ThreadPool.RegisterWaitForSingleObject(signal,(s,b)=>tray.win.Dispatcher.BeginInvoke(new Action(tray.Show)),null,-1,false);
-                try { tray.Boot(); if(!hidden)tray.Show(); Dispatcher.Run(); }
+                try { tray.Boot(first); if(!hidden)tray.Show(); Dispatcher.Run(); }
                 finally { waiter.Unregister(null); }
             }
         }

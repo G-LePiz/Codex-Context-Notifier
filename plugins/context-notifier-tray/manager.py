@@ -17,6 +17,39 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "CodexContextNotifier"
 
 
+def launch_command():
+    exe = Path(sys.executable).with_name("pythonw.exe")
+    if not exe.is_file() or not (ROOT/"tray.pyw").is_file():
+        raise FileNotFoundError()
+    return subprocess.list2cmdline([str(exe), "-I", "-B", str(ROOT/"tray.pyw"), "--background"])
+
+
+def launch_state(first=False, repair=False):
+    if os.name != "nt":
+        return "unsupported"
+    import winreg
+    def read(path):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                return winreg.QueryValueEx(key, RUN_NAME)[0]
+        except FileNotFoundError:
+            return None
+    try:
+        value = read(RUN_KEY)
+        approval = read(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run")
+        if isinstance(approval, bytes) and approval[:1] in (b"\x03", b"\x07"):
+            return "blocked"
+        if value is None and not (first and approval is None):
+            return "off"
+        cmd = launch_command()
+        if value != cmd and (repair or (first and value is None)):
+            startup(True)
+            value = read(RUN_KEY)
+        return "ok" if value == cmd else "stale"
+    except (OSError, ValueError):
+        return "error"
+
+
 def startup(change=None):
     if os.name != "nt":
         return False
@@ -25,10 +58,7 @@ def startup(change=None):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, access) as key:
             if change is True:
-                exe = Path(sys.executable).with_name("pythonw.exe")
-                if not exe.is_file():
-                    raise FileNotFoundError()
-                cmd = subprocess.list2cmdline([str(exe), "-I", "-B", str(ROOT / "tray.pyw"), "--background"])
+                cmd = launch_command()
                 if len(cmd) > 260:
                     raise ValueError("startup path too long")
                 winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, cmd)
@@ -182,7 +212,11 @@ def chats(core,home,data,dashboard,payload):
 
 def manage(home, dashboard, action, payload):
     data = home / "plugins/data/context-notifier-context-notifier-local"
+    if action == "repair":
+        return {"launchState": launch_state(repair=True)}
     if action == "boot":
+        if payload.get("first") is True:
+            launch_state(first=True)
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
     if action=="statistics":
@@ -201,7 +235,7 @@ def manage(home, dashboard, action, payload):
         if context:
             result.update(profiles=context["profiles"],ruleRevision=context["ruleRevision"],
                           project=context["project"],sid=payload.get("sid"))
-        return dict(result, supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
+        return dict(result, launchState=launch_state(), supportsWatch=(dashboard.parent/"hooks/usage_watch.py").is_file(), options=values, optionsRevision=revision(values), supportsOptions=modern,
                     core=json.loads(dashboard.with_name("plugin.json").read_bytes())["version"])
     if action != "save":
         raise ValueError("unknown operation")

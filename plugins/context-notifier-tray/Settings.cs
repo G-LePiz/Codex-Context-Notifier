@@ -14,6 +14,7 @@ namespace ContextNotifier {
  }
  public sealed partial class Reply {
     public NotificationRule[] profiles;
+    public string launchState;
     public string sid, ruleRevision, project;
     public Preferences options;
     public bool supportsWatch;
@@ -48,10 +49,11 @@ namespace ContextNotifier {
             return json.Deserialize<Reply>(output.Result);
         }
     }
-    void Boot() {
-        try { options=Bridge("boot").options ?? new Preferences {automatic=false}; }
+    void Boot(bool first) {
+        try { options=Bridge("boot",new { first=first }).options ?? new Preferences {automatic=false}; }
         catch(Exception){options.automatic=false;}
         InitWidget();
+        RegisterMenuOnce();
         checks.Interval=TimeSpan.FromHours(1);
         checks.Tick+=delegate {if(options.automatic)Check(true);};
         checks.Start();
@@ -105,6 +107,7 @@ namespace ContextNotifier {
         ShowVersions();
     }
     void SetupSettings() {
+        InitLaunch();
         InitChats();
         InitProject();
         InitRules();
@@ -127,6 +130,7 @@ namespace ContextNotifier {
     }
     bool On(string name) {return (string)Get<Button>(name).Content=="켜짐";}
     void LoadOptions(Reply r) {
+        DisplayLaunch(r.launchState);
         var o=r.options;
         Toggle("WatchOn",o.anomaly);
         Get<StackPanel>("WatchArea").Visibility=r.supportsWatch?Visibility.Visible:Visibility.Collapsed;
