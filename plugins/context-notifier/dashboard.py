@@ -328,6 +328,35 @@ def recent_advice(db, data, chats, pending, resolved):
     pending.sort(key=lambda h: h["adviceStamp"], reverse=True)
 
 
+def window_session(home, title):
+    """Match one full sidebar label only. A title cannot establish the active account."""
+    if not isinstance(title,str) or not title.strip() or len(title)>512:
+        return None
+    data = home/"plugins/data/context-notifier-context-notifier-local"
+    try:
+        state = archive["latest_store"](home,"state")
+        if not state:
+            return None
+        with closing(archive["readonly"](data/"notifications.sqlite3")) as log:
+            recent = log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12").fetchall()
+        with closing(archive["readonly"](state)) as meta:
+            meta.execute("BEGIN")
+            # As in dashboard(), a transient session may not be in threads yet.
+            owner = None
+            for key, in recent:
+                owner = meta.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(key,)).fetchone()
+                if owner is not None:
+                    break
+            if not owner or not all(owner):
+                return None
+            rows = meta.execute("""SELECT id,creator_account_id,creator_user_id FROM threads
+                WHERE archived=0 AND coalesce(nullif(name,''),title)=? LIMIT 2""",(title,)).fetchall()
+        if len(rows)==1 and rows[0][1:]==owner:
+            return rows[0][0]
+    except (OSError,sqlite3.Error,ValueError):
+        return None
+
+
 def dashboard(home, data, selected=None, pending=None):
     logdb = data / "notifications.sqlite3"
     if not logdb.exists():

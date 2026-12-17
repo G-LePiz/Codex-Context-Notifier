@@ -111,6 +111,40 @@ class AdviceTests(unittest.TestCase):
             self.assertEqual(core["request"](self.home,"snapshot",[])["current"]["sid"],self.ids[0])
             self.assertEqual(self.sample()["sid"],self.ids[0])
 
+    def test_visible_sidebar_overrides_route_and_input(self):
+        select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
+        self.sample("first",1)
+        self.route("/local/"+self.ids[1])
+        self.sample("new",0)
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name='Visible' WHERE id=?",(self.ids[0],))
+            db.execute("UPDATE threads SET name='Second' WHERE id=?",(self.ids[1],))
+        def read(title):
+            return select(core["request"],self.home,"@screen",lambda:title)["current"]
+        self.assertTrue(read("Second")["windowMatched"])
+        self.assertEqual(read("Second")["sid"],self.ids[1])
+        self.assertEqual(read("Visible")["sid"],self.ids[0])
+        self.assertTrue(read("Visible")["windowMatched"])
+        self.assertFalse(read("Visible")["inputPreferred"])
+        probe=unittest.mock.Mock(side_effect=AssertionError())
+        for mode in ("",self.ids[1]):
+            select(core["request"],self.home,mode,probe)
+        self.assertFalse(probe.called)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("INSERT INTO tray_recent VALUES(?)",(str(uuid4()),))
+        self.assertTrue(read("Visible")["windowMatched"])
+        self.assertFalse(read(None).get("windowMatched"))
+        self.assertFalse(read("Vis").get("windowMatched"))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name='Visible'")
+        self.assertFalse(read("Visible").get("windowMatched"))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name='Private',creator_user_id=3 WHERE id=?",(self.ids[1],))
+        self.assertIsNone(core["window_session"](self.home,"Private"))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET archived=1 WHERE id=?",(self.ids[0],))
+        self.assertIsNone(core["window_session"](self.home,"Visible"))
+
     def test_rapid_navigation_verifies_last_result(self):
         select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",0)

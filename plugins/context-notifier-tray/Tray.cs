@@ -35,7 +35,7 @@ namespace ContextNotifier {
         return (advice??"").Replace(" "," · ");
     }
     public long? used, window, limit, warning, caution, early, urgent;
-    public bool multi, screenMatched, inputPreferred;
+    public bool multi, screenMatched, windowMatched, inputPreferred;
     public Usage usage;
  }
  public sealed partial class Reply {
@@ -60,7 +60,8 @@ namespace ContextNotifier {
         if(selected!=null)return "고정";
         if(recentOnly)return "최근 입력";
         if(sample!=null && sample.inputPreferred)return "입력 우선";
-        return sample!=null && sample.screenMatched?"현재 화면":"최근 입력";
+        if(sample!=null && sample.windowMatched)return "현재 화면";
+        return sample!=null && sample.screenMatched?"최근 화면":"최근 입력";
     }
     string readingSelection;
     bool delayed;
@@ -860,7 +861,8 @@ namespace ContextNotifier {
         Get<Button>("SelectChat").ToolTip=selected!=null?"직접 선택한 채팅입니다.":
             recentOnly?"마지막으로 메시지를 보낸 채팅입니다.":
             d.inputPreferred?"화면 기록이 입력 전과 같아 방금 입력한 대화를 최대 3초간 표시합니다. 채팅을 전환하면 다시 화면을 따릅니다.":
-            d.screenMatched?"Codex에서 마지막으로 연 로컬 채팅을 따라갑니다.":
+            d.windowMatched?"Codex 창의 선택 표시와 같은 계정의 대화 제목을 확인했습니다.":
+            d.screenMatched?"창 선택을 확인하지 못해 Codex의 마지막 로컬 채팅 기록을 사용합니다.":
             "현재 화면을 확인할 수 없어 최근 입력을 표시합니다. 화면 감지는 계속됩니다.";
         bool valid=d.used.HasValue && d.window>0;
         double ratio=valid?(double)d.used.Value/d.window.Value:0;

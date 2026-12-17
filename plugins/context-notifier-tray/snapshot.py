@@ -5,6 +5,7 @@ from pathlib import Path
 import runpy
 import sqlite3
 import sys
+import subprocess
 
 
 def failure(exc):
@@ -19,7 +20,23 @@ def failure(exc):
     return "local"
 
 
-def read_selection(request, home, sid):
+def window_title():
+    # Keep UI Automation out of the long-lived reader. A hung or incompatible
+    # provider must not prevent the ordinary local route snapshot.
+    if sys.platform!="win32":
+        return None
+    try:
+        result = subprocess.run([sys.executable,"-I","-B","-S",str(Path(__file__).with_name("window_selection.py"))],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            env=dict(os.environ,CONTEXT_NOTIFIER_UI_PIPE="1"),creationflags=subprocess.CREATE_NO_WINDOW,timeout=1.5)
+        if result.returncode==0 and len(result.stdout)<=8192:
+            return json.loads(result.stdout)
+    except (OSError,ValueError,subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def read_selection(request, home, sid, probe=None):
     if sid != "@screen":
         return request(home, "snapshot", [sid] if sid else [])
     route = request.__globals__.get("screen_thread")
@@ -28,7 +45,24 @@ def read_selection(request, home, sid):
     # A transient locked/missing Desktop record must not release the input guard.
     # Use the core's validated recent list, never a cached title or an unchecked ID.
     before = route(home)
+    resolve = request.__globals__.get("window_session")
     for attempt in range(3):
+        if callable(resolve) and probe:
+            active = resolve(home,probe())
+            if active:
+                # Reuse normal account, archive, file and session checks, without
+                # touching the user's pin or the order in the hook database.
+                direct = request(home,"snapshot",[active])
+                chosen = direct.get("current") or {}
+                after = route(home)
+                if before!=after:
+                    before=after
+                    result=direct
+                    continue
+                if chosen.get("sid")==active:
+                    chosen.update(screenMatched=True,windowMatched=True,inputPreferred=False)
+                    direct["choices"].sort(key=lambda row:row[0]!=active)
+                    return direct
         result = request(home, "snapshot", [sid] if before else [])
         after = route(home)
         sample = result.get("current") or {}
@@ -63,7 +97,7 @@ def serve(dashboard, home):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
-            result = read_selection(request, home, sid)
+            result = read_selection(request, home, sid, window_title)
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,

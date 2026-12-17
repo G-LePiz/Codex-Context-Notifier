@@ -332,6 +332,9 @@ namespace ContextNotifier {
             demo.inputPreferred=true;demo.screenMatched=false;
             if(t.SelectionLabel(demo)!="입력 우선")throw new Exception("Input override");
             demo.inputPreferred=false;demo.screenMatched=true;
+            if(t.SelectionLabel(demo)!="최근 화면")throw new Exception("Route fallback");
+            demo.windowMatched=true;
+            if(t.SelectionLabel(demo)!="현재 화면")throw new Exception("Window selection");
             var gate=new AdviceAlerts {started=1000};
             Action<long,string> expect=(stamp,expected)=>{
                 demo.adviceStamp=stamp;
@@ -489,7 +492,7 @@ namespace ContextNotifier {
             t.CheckPicker();
             t.Press("SelectChat"); t.Pump();
             var items=t.Get<StackPanel>("Options").Children;
-            if(items.Count!=4 || t.SelectionKey!="@screen" || t.Get<TextBlock>("Mode").Text!="현재 화면")
+            if(items.Count!=4 || t.SelectionKey!="@screen" || t.Get<TextBlock>("Mode").Text!="최근 화면")
                 throw new Exception("Screen default");
             ((Button)items[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); t.Pump();
             if(t.SelectionKey!="" || t.Get<TextBlock>("Mode").Text!="최근 입력")throw new Exception("Recent mode");
@@ -682,8 +685,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.5"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.2.6",latestTray="1.2.6"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.6"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.2.7",latestTray="1.2.7"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
