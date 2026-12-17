@@ -418,6 +418,18 @@ class AdviceTests(unittest.TestCase):
         self.assertIn("없습니다",manager["weekly"](period,dict(requests=0),False,"08:00"))
         self.assertIn("비교 기록 없음",manager["weekly"](period,dict(view,routing={}),False,"08:00"))
 
+    def test_style_and_personal_direction(self):
+        self.options(suggest=True)
+        self.personal("enable")
+        for style,direction in ((2,1),(0,-1)):
+            self.options(bias=style)
+            self.personal("bias",self.sample("세 줄 요약"),direction)
+            current=self.sample("세 줄 요약")
+            self.assertEqual(current["personalShift"],0)
+            self.assertIn("단계 제한",self.explain(current)["explanation"])
+            self.personal("bias",current,-direction)
+            self.assertEqual(self.sample("세 줄 요약")["personalShift"],-direction)
+
     def test_personal_feedback_and_reset(self):
         self.options(suggest=True)
         self.assertFalse(self.sample("세 줄 요약")["personalEnabled"])
@@ -437,7 +449,9 @@ class AdviceTests(unittest.TestCase):
         self.personal("model",three,2)
         self.personal("bias",three,1)
         self.assertEqual(self.sample(index=1)["advice"],"Sol Medium")
-        self.assertEqual(self.sample("세 줄 요약")["advice"],"Astra High")
+        limited=self.sample("세 줄 요약")
+        self.assertEqual(limited["advice"],"Astra Medium")
+        self.assertEqual(limited["personalShift"],1)
         other=self.sample("API 뜻이 뭐야?")
         self.assertEqual(other["personalModel"],-1)
         self.assertEqual(other["personalBias"],1)

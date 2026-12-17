@@ -30,80 +30,121 @@ def token_events(stream):
     if not os.fstat(stream.fileno()).st_size:
         return
     with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as buf:
-        last_end = -1
-        context = None
-        for match in heapq.merge(*(token.finditer(buf) for token in TOKENS),key=lambda m:m.start()):
-            pos = match.start()
-            if pos <= last_end:
-                continue
-            start = buf.rfind(b"\n", max(0, pos-1024), pos)+1
-            if not start and pos > 1024:
-                continue
-            if match[0] in (b'"turn_context"', b'"task_started"'):
-                end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
-                if end < 0:
-                    context = None
-                    continue
-                try:
-                    item = json.loads(buf[start:end])
-                    payload = item["payload"]
-                    if item["type"] == "turn_context":
-                        context = None
-                        family = str(payload.get("model","")).lower().split("-")[-1].title()
-                        effort = str(payload.get("effort") or "").lower()
-                        context = (payload.get("turn_id"),
-                                   family if family in ("Terra","Sol","Astra","Luna") else "미확인",
-                                   "XHigh" if effort=="xhigh" else effort.title() if effort in
-                                   ("none","minimal","low","medium","high","max") else "미확인")
-                    elif item["type"] == "event_msg" and payload.get("type")=="task_started":
-                        context = None
-                except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                    context = None
-                continue
-            if match[0] != b'"token_count"':
-                header = COMPACT.match(buf[start:match.end()])
-                try:
-                    if header:
-                        # Full compacted payloads can exceed MAX_RECORD.
-                        if buf.find(b"\n",match.end()) < 0:
-                            continue
-                        stamp = datetime.fromisoformat(header[1].decode())
-                    else:
-                        # Smaller records can store type before timestamp.
-                        end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
-                        if end<0:
-                            continue
-                        item = json.loads(buf[start:end])
-                        if item["type"]!="compacted" and not (
-                            item["type"]=="event_msg" and item["payload"]["type"]=="context_compacted"
-                        ):
-                            continue
-                        stamp = datetime.fromisoformat(item["timestamp"])
-                    if stamp.tzinfo:
-                        yield stamp.timestamp(), MARK
-                except (KeyError,TypeError,ValueError,RecursionError,OverflowError,OSError):
-                    pass
-                continue
-            end = buf.find(b"\n", match.end(), match.end()+MAX_RECORD)
+        yield from scan(buf)
+
+
+def scan(buf, context=None):
+    last_end = -1
+    for match in heapq.merge(*(token.finditer(buf) for token in TOKENS),key=lambda m:m.start()):
+        pos = match.start()
+        if pos <= last_end:
+            continue
+        start = buf.rfind(b"\n", max(0, pos-1024), pos)+1
+        if not start and pos > 1024:
+            continue
+        if match[0] in (b'"turn_context"', b'"task_started"'):
+            end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
             if end < 0:
-                continue
-            last_end = end
-            if b'"event_msg"' not in buf[start:pos]:
+                context = None
                 continue
             try:
                 item = json.loads(buf[start:end])
                 payload = item["payload"]
-                if item["type"] != "event_msg" or payload["type"] != "token_count":
-                    continue
-                stamp = datetime.fromisoformat(item["timestamp"])
-                if stamp.tzinfo is None:
-                    continue
-                info = payload.get("info")
-                if isinstance(info,dict):
-                    info["_context"] = context
-                yield stamp.timestamp(), info
-            except (KeyError, TypeError, ValueError, RecursionError, OverflowError, OSError):
+                if item["type"] == "turn_context":
+                    context = None
+                    family = str(payload.get("model","")).lower().split("-")[-1].title()
+                    effort = str(payload.get("effort") or "").lower()
+                    context = (payload.get("turn_id"),
+                               family if family in ("Terra","Sol","Astra","Luna") else "미확인",
+                               "XHigh" if effort=="xhigh" else effort.title() if effort in
+                               ("none","minimal","low","medium","high","max") else "미확인")
+                elif item["type"] == "event_msg" and payload.get("type")=="task_started":
+                    context = None
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                context = None
+            continue
+        if match[0] != b'"token_count"':
+            header = COMPACT.match(buf[start:match.end()])
+            try:
+                if header:
+                    # Full compacted payloads can exceed MAX_RECORD.
+                    if buf.find(b"\n",match.end()) < 0:
+                        continue
+                    stamp = datetime.fromisoformat(header[1].decode())
+                else:
+                    # Smaller records can store type before timestamp.
+                    end = buf.find(b"\n",match.end(),match.end()+MAX_RECORD)
+                    if end<0:
+                        continue
+                    item = json.loads(buf[start:end])
+                    if item["type"]!="compacted" and not (
+                        item["type"]=="event_msg" and item["payload"]["type"]=="context_compacted"
+                    ):
+                        continue
+                    stamp = datetime.fromisoformat(item["timestamp"])
+                if stamp.tzinfo:
+                    yield stamp.timestamp(), MARK
+            except (KeyError,TypeError,ValueError,RecursionError,OverflowError,OSError):
+                pass
+            continue
+        end = buf.find(b"\n", match.end(), match.end()+MAX_RECORD)
+        if end < 0:
+            continue
+        last_end = end
+        if b'"event_msg"' not in buf[start:pos]:
+            continue
+        try:
+            item = json.loads(buf[start:end])
+            payload = item["payload"]
+            if item["type"] != "event_msg" or payload["type"] != "token_count":
                 continue
+            stamp = datetime.fromisoformat(item["timestamp"])
+            if stamp.tzinfo is None:
+                continue
+            info = payload.get("info")
+            if isinstance(info,dict):
+                info["_context"] = context
+            yield stamp.timestamp(), info
+        except (KeyError, TypeError, ValueError, RecursionError, OverflowError, OSError):
+            continue
+    return context
+
+
+def compressed_events(stream,sid):
+    # Keep a bounded tail between blocks. Only commit verified, complete streams.
+    reader = runpy.run_path(str(Path(__file__).with_name("zstd_reader.py")))
+    tail = b""
+    context = None
+    first = True
+    skipping = False
+    for block in reader["blocks"](stream):
+        if skipping:
+            _,sep,block = block.partition(b"\n")
+            if not sep:
+                continue
+            skipping = False
+        buf = tail+block
+        end = buf.rfind(b"\n")+1
+        if first and end:
+            meta = json.loads(buf[:buf.index(b"\n")])
+            if meta["type"]!="session_meta" or meta["payload"]["id"]!=sid:
+                raise ValueError()
+            first = False
+        if end:
+            context = yield from scan(buf[:end],context)
+        tail = buf[end:]
+        if len(tail)>MAX_RECORD:
+            if first:
+                raise ValueError()
+            if COMPACT.match(tail):
+                context = yield from scan(tail[:1024]+b"\n",context)
+            elif b'"turn_context"' in tail[:1024] or b'"task_started"' in tail[:1024]:
+                context = None
+            skipping = True
+            tail = b""
+    if first or tail.strip() or skipping:
+        raise ValueError("Incomplete rollout")
+
 
 
 def amount(obj, key):
@@ -209,22 +250,35 @@ def collect(core,home,rows,now,issues):
             if not raw or str(UUID(sid))!=sid:
                 raise ValueError()
             path = core["local_path"](raw)
-            if not any(path.is_relative_to(root) for root in roots) or path.suffix!=".jsonl":
+            if not any(path.is_relative_to(root) for root in roots) or not path.name.endswith((".jsonl",".jsonl.zst")):
                 raise ValueError()
-            with path.open("rb") as stream:
-                if not path.name.endswith(sid+".jsonl"):
-                    # Desktop can append a second UUID to the rollout filename.
-                    if not re.search(re.escape(sid)+r"_[0-9a-f-]{36}\.jsonl$",path.name):
-                        raise ValueError()
-                    meta=json.loads(stream.readline(MAX_RECORD))
-                    if meta["type"]!="session_meta" or meta["payload"]["id"]!=sid:
-                        raise ValueError()
-                    stream.seek(0)
-                project = project_path(cwd)
-                for stamp,values in samples(token_events(stream),midnight,now,created or 0,issues):
+            packed = path.name.endswith(".jsonl.zst")
+            if packed:
+                path = path.with_suffix("")
+            if not path.name.endswith(sid+".jsonl") and not re.search(re.escape(sid)+r"_[0-9a-f-]{36}\.jsonl$",path.name):
+                raise ValueError()
+            project = project_path(cwd)
+            def readings(events):
+                for stamp,values in samples(events,midnight,now,created or 0,issues):
                     yield project,sid,stamp,values
-                issues["files"] += 1
-        except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
+            if packed or not path.exists():
+                source = path.with_suffix(".jsonl.zst")
+                if source.resolve()!=source or not source.is_file():
+                    raise ValueError()
+                with source.open("rb") as stream:
+                    events = list(compressed_events(stream,sid))
+                yield from readings(events)
+                issues["compressed"] += 1
+            else:
+                with path.open("rb") as stream:
+                    if not path.name.endswith(sid+".jsonl"):
+                        meta=json.loads(stream.readline(MAX_RECORD))
+                        if meta["type"]!="session_meta" or meta["payload"]["id"]!=sid:
+                            raise ValueError()
+                        stream.seek(0)
+                    yield from readings(token_events(stream))
+            issues["files"] += 1
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError,AttributeError):
             issues["unavailable"] += 1
 
 
@@ -413,7 +467,7 @@ def report(core,home,data,sid,now=None,automatic=False):
         rows = sources(core["archive"],home,data,sid,automatic,core["screen_thread"](home) if "screen_thread" in core else None)
     except (ValueError,sqlite3.Error):
         return {"error":"최근 채팅에서 계정을 확인한 후 다시 열어 주세요."}
-    issues = dict(files=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
+    issues = dict(files=0,compressed=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
     periods = [(today,today,24),(today-timedelta(days=6),today,7),
                (monday,today,today.weekday()+1),(monday-timedelta(days=7),monday-timedelta(days=1),7),
                (today-timedelta(days=29),today,30),(today.replace(day=1),today,today.day)]
@@ -544,6 +598,8 @@ def describe(result,selection,cwd):
         title += " · 현재 프로젝트"
     lines = ["컨텍스트 알림 · 플러그인 집계", title]
     c = result["coverage"]
+    if c.get("compressed"):
+        lines.append(f'압축 기록 {c["compressed"]}개 포함')
     if c["unavailable"] or c["skipped"] or c["discontinuities"]:
         lines.append(f'부분 집계 · 파일 미확인 {c["unavailable"]}개 · 누적 불연속 {c["discontinuities"]}건 · 제외 {c["skipped"]}건')
     if not view or not view["requests"]:

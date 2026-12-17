@@ -325,7 +325,7 @@ def personal_analysis(db, project, personal):
             score = sum(votes)
             effect = "한 단계 높게" if score>=2 else "한 단계 낮게" if score<=-2 else "유지"
             lines.append(f'가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}')
-            lines.append("다음 요청의 평가 반영  "+effect)
+            lines.append("평가 방향 (성향과 중복 시 제한)  "+effect)
         if uses:
             matches = sum(x[2]==1 for x in uses)
             lines.append(f'추천 일치 {matches}/{len(uses)}건 ({matches/len(uses):.0%})')
@@ -386,7 +386,11 @@ def explain(core,home,data,payload):
             if not frozen or frozen[0]!=current.get("projectKey"):
                 return stale
             project,task,shift,preferred = frozen
-            lines.append(f'요청 당시 개인화  {task} · 보정 {shift:+d}')
+            applied = current.get("personalShift",shift)
+            lines.append(f'요청 당시 개인화  {task} · 보정 {applied:+d}')
+            if shift!=applied:
+                lines.append(f'성향 중복·단계 제한  {shift:+d} → {applied:+d}')
+            shift = applied
             if preferred in (0,1,2):
                 lines.append("모델 우선 지정  "+models[preferred])
             if (shift or preferred>=0) and bounded==current["advice"]:

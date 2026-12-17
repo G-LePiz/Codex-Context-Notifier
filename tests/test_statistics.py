@@ -131,6 +131,29 @@ class StatisticsTests(unittest.TestCase):
         self.assertEqual(r["coverage"]["duplicates"],1)
         self.assertEqual(r["coverage"]["discontinuities"],2)
 
+    def test_compressed_rollout(self):
+        def pack(data):
+            # Single-segment Zstandard frame with raw blocks.
+            blocks=[data[i:i+65536] for i in range(0,len(data),65536)]
+            return b"\x28\xb5\x2f\xfd\xa0"+len(data).to_bytes(4,"little")+b"".join(
+                (8*len(b)+(i==len(blocks)-1)).to_bytes(3,"little")+b for i,b in enumerate(blocks))
+        self.append(self.path,self.now,15,15)
+        raw=self.path.read_bytes()
+        packed=self.path.with_suffix(".jsonl.zst")
+        packed.write_bytes(pack(raw))
+        expected=self.report()
+        self.assertEqual(expected["coverage"]["compressed"],0)
+        self.path.unlink()
+        packed.write_bytes(pack(raw.splitlines(True)[0]+b" "*524288+b"\n"+raw.splitlines(True)[1]))
+        actual=self.report()
+        self.assertEqual(actual["coverage"]["compressed"],1)
+        self.assertEqual(actual["reports"],expected["reports"])
+        for bad in (pack(raw)[:-1],pack(raw.replace(self.sid.encode(),str(uuid4()).encode())),b"bad"):
+            packed.write_bytes(bad)
+            result=self.report()
+            self.assertEqual(result["coverage"]["unavailable"],1)
+            self.assertEqual(result["coverage"]["files"],0)
+
     def test_coverage_scope_and_paths(self):
         self.append(self.path,self.now,15,15)
         key,arch=self.chat("second/project",archive=1,suffix=True)

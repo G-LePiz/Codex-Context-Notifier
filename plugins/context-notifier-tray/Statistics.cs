@@ -51,7 +51,7 @@ namespace ContextNotifier {
     public TokenTotals[] projects;
  }
  public sealed class Coverage {
-    public int files,unavailable,duplicates,discontinuities,skipped;
+    public int files,compressed,unavailable,duplicates,discontinuities,skipped;
  }
  public sealed partial class Reply {
     public TokenPeriod[] reports;
@@ -188,6 +188,7 @@ namespace ContextNotifier {
         var c=statistics.coverage;
         var footer=Get<TextBlock>("StatsCoverage");
         footer.Text=(selected==null?"이 PC · 최근 활동 계정":"이 PC · 고정 채팅 계정")+"  ·  "+statistics.checkedAt+" 집계";
+        if(c.compressed>0)footer.Text+="  ·  압축 기록 "+c.compressed+"개 포함";
         if(partialData) {
             footer.Text+="\n부분 집계";
             if(c.unavailable>0)footer.Text+="  ·  파일 미확인 "+c.unavailable+"개";

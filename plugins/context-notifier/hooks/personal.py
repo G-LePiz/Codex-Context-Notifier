@@ -59,7 +59,11 @@ def profile(db, sid, choice, bounds):
     if not row:
         return choice, dict(personalEnabled=True)
     token, project, task, shift, preferred = row
-    _, lo, hi, low, high = bounds
+    style, lo, hi, low, high = bounds
+    # Style already moved the difficulty. Do not apply that direction twice.
+    shift = max(-1,min(1,shift))
+    if shift == style-1:
+        shift = 0
     model, effort = choice.split()
     model_index = preferred if preferred >= 0 else MODELS.index(model)+shift
     model = MODELS[max(lo, min(hi, model_index))]
@@ -81,7 +85,7 @@ def profile(db, sid, choice, bounds):
     note = ""
     if shift or preferred >= 0:
         note = "기본 "+choice+" → "+adjusted if adjusted != choice else "개인화 적용 · 기본 추천과 동일"
-    return adjusted, dict(personalEnabled=True, personalToken=token, personalTask=task, personalNote=note,
+    return adjusted, dict(personalEnabled=True, personalShift=shift, personalToken=token, personalTask=task, personalNote=note,
                           personalVote=vote[0] if vote else None, personalUsage=summary,
                           personalBias=rule(db, project, "", 0), personalModel=rule(db, project, task, -1),
                           personalVotes=f"최근 평가 {len(votes)}건 · 가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}")
