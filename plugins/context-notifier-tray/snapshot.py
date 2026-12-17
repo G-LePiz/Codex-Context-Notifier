@@ -82,7 +82,15 @@ def read_selection(request, home, sid, probe=None):
     # Use the core's validated recent list, never a cached title or an unchecked ID.
     before = route(home)
     resolve = request.__globals__.get("window_session")
+    combined = request.__globals__.get("screen_snapshot")
     for attempt in range(3):
+        if callable(combined):
+            active = resolve(home, probe()) if callable(resolve) and probe else None
+            result, before, stable = combined(home, before, active)
+            if stable:
+                return result
+            continue
+        # Legacy cores have no combined selection API.
         if callable(resolve) and probe:
             active = resolve(home,probe())
             if active:

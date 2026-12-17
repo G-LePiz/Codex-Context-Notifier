@@ -55,6 +55,7 @@ class AdviceTests(unittest.TestCase):
 
     def test_alerts_follow_prompt_across_screen_and_pin(self):
         self.options(suggest=True)
+        self.route("/local/"+self.ids[1])
         self.sample("세 줄로 요약해 줘", 1)
         self.route("/local/"+self.ids[0])
         for target in ("@screen",self.ids[0],str(uuid4())):
@@ -93,10 +94,10 @@ class AdviceTests(unittest.TestCase):
         self.assertTrue(self.screen()["inputPreferred"])
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
             db.execute("UPDATE tray_input SET stamp=stamp-121")
-        self.assertEqual(self.screen()["sid"],self.ids[1])
-        self.assertFalse(self.screen()["inputPreferred"])
+        self.assertEqual(self.screen()["sid"],self.ids[0])
+        self.assertTrue(self.screen()["inputPreferred"])
 
-    def test_background_prompt_releases_screen_after_three_seconds(self):
+    def test_elapsed_time_is_not_navigation(self):
         self.sample("first",1)
         self.route("/local/"+self.ids[1])
         self.sample("background",0)
@@ -106,12 +107,12 @@ class AdviceTests(unittest.TestCase):
             self.assertTrue(self.screen()["inputPreferred"])
         with patch("time.time",return_value=stamp+3):
             view=core["request"](self.home,"snapshot",["@screen"])
-            self.assertTrue(view["current"]["screenMatched"])
-            self.assertEqual(view["choices"][0][0],self.ids[1])
+            self.assertTrue(view["current"]["inputPreferred"])
+            self.assertEqual(view["choices"][0][0],self.ids[0])
             self.assertEqual(core["request"](self.home,"snapshot",[])["current"]["sid"],self.ids[0])
             self.assertEqual(self.sample()["sid"],self.ids[0])
 
-    def test_visible_sidebar_overrides_route_and_input(self):
+    def test_input_survives_static_sidebar_until_verified_change(self):
         select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",1)
         self.route("/local/"+self.ids[1])
@@ -121,8 +122,14 @@ class AdviceTests(unittest.TestCase):
             db.execute("UPDATE threads SET name='Second' WHERE id=?",(self.ids[1],))
         def read(title):
             return select(core["request"],self.home,"@screen",lambda:title)["current"]
-        self.assertTrue(read("Second")["windowMatched"])
+        self.assertTrue(read("Second")["inputPreferred"])
+        self.assertEqual(read("Second")["sid"],self.ids[0])
+        self.assertEqual(read(None)["sid"],self.ids[0])
+        self.assertEqual(read("Second")["sid"],self.ids[0])
+        self.assertTrue(read("Visible")["windowMatched"])
         self.assertEqual(read("Second")["sid"],self.ids[1])
+        self.sample("again",0)
+        self.assertTrue(read("Second")["inputPreferred"])
         self.assertEqual(read("Visible")["sid"],self.ids[0])
         self.assertTrue(read("Visible")["windowMatched"])
         self.assertFalse(read("Visible")["inputPreferred"])
@@ -145,9 +152,54 @@ class AdviceTests(unittest.TestCase):
             db.execute("UPDATE threads SET archived=1 WHERE id=?",(self.ids[0],))
         self.assertIsNone(core["window_session"](self.home,"Visible"))
 
+    def test_window_only_navigation_and_delayed_route(self):
+        select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
+        a,b=self.ids
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.executemany("UPDATE threads SET name=? WHERE id=?",[("A",a),("B",b)])
+        self.route("/local/"+a)
+        self.sample("new",0)
+        def read(title):
+            return select(core["request"],self.home,"@screen",lambda:title)["current"]["sid"]
+        self.assertEqual(read("B"),a)
+        self.assertEqual(read("A"),a)
+        self.assertEqual(read("B"),b)
+        self.assertEqual(read(None),b)
+        self.assertEqual(read("B"),b)
+        self.route("/local/"+b)
+        self.assertEqual(read("B"),b)
+        self.route("/local/"+a)
+        self.assertEqual(read("B"),a)
+        self.assertEqual(read("B"),a)
+        self.assertEqual(read("A"),a)
+        self.sample("newer",1)
+        self.assertEqual(read("A"),b)
+        self.assertEqual(select(core["request"],self.home,a)["current"]["sid"],a)
+        self.assertEqual(read("A"),b)
+
+    def test_transient_input_does_not_promote_stale_route(self):
+        a,b=self.ids
+        self.route("/local/"+b)
+        self.sample("local",0)
+        def transient():
+            with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+                key=str(uuid4())
+                db.execute("INSERT INTO tray_recent VALUES(?)",(key,))
+                db.execute("UPDATE tray_input SET session=?,stamp=stamp+1",(key,))
+        transient()
+        self.assertTrue(self.screen()["inputPreferred"])
+        self.assertEqual(self.screen()["sid"],a)
+        self.route("/local/"+a)
+        self.assertTrue(self.screen()["screenMatched"])
+        self.route("/local/"+b)
+        self.assertEqual(self.screen()["sid"],b)
+        transient()
+        self.assertEqual(self.screen()["sid"],b)
+
     def test_rapid_navigation_verifies_last_result(self):
         select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",0)
+        self.route("/local/"+self.ids[1])
         self.sample("second",1)
         a,b=self.ids
         def read(routes):
@@ -178,7 +230,18 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(read()["sid"],self.ids[1])
         self.assertEqual(select(core["request"],self.home,self.ids[0])["current"]["sid"],self.ids[0])
 
+    def test_unknown_initial_route_is_not_proof_of_navigation(self):
+        self.sample("prompt",0)
+        self.route("/local/"+self.ids[1])
+        self.assertTrue(self.screen()["inputPreferred"])
+        self.assertEqual(self.screen()["sid"],self.ids[0])
+        self.route("/local/"+self.ids[0])
+        self.assertTrue(self.screen()["screenMatched"])
+        self.route("/local/"+self.ids[1])
+        self.assertEqual(self.screen()["sid"],self.ids[1])
+
     def test_worker_navigation_during_read_retries_once(self):
+        self.route("/local/"+self.ids[0])
         select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",0)
         self.route("/local/"+self.ids[0])

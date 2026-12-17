@@ -100,6 +100,7 @@ def soak(home, smoke):
             timer.cancel()
 
     try:
+        select(5)  # Observe the last submitted chat before switching.
         for n in range(121):
             select(n%6)
         save()

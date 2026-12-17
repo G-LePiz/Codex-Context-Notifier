@@ -267,27 +267,50 @@ SCREEN = "@screen"
 
 
 screen_thread = notify["screen_thread"]
-# A new prompt may arrive while Desktop still records a different tab.
-# Only the current worker remembers that it has seen a subsequent navigation.
-_released = None
+# One serial snapshot reader, one input generation. Keep only verified IDs.
+_selection = None
 
 
-def prefer_input(db, recent, route):
-    global _released
+def input_record(db, recent):
     if not recent:
-        return False
+        return None
     try:
         row = db.execute("SELECT session,route,stamp FROM tray_input WHERE id=1").fetchone()
     except sqlite3.OperationalError:
-        return False
-    if not row or row == _released or row[0] != recent[0][0] or type(row[2]) not in (int,float):
-        return False
-    if not route:
-        return False
-    if not 0 <= time.time()-row[2] < 3 or route != row[1] or route == row[0]:
-        _released = row
-        return False
-    return bool(route)
+        return None
+    if row and row[0] == recent[0][0] and type(row[2]) in (int, float):
+        return row
+
+
+def choose_screen(row, route, window, valid, previous):
+    if not row or row[0] not in valid:
+        return window or route, False, None
+    if previous and previous[0] == row:
+        _, last_route, last_window, chosen = previous
+    else:
+        # The first sidebar sample may predate the prompt. It is a baseline.
+        last_route, last_window, chosen = row[1] or route, None, row[0]
+    if window and last_window and window != last_window:
+        chosen = window
+    elif route and route != last_route:
+        chosen = route
+    if chosen not in valid:
+        chosen = row[0]
+    state = (row, route or last_route, window or last_window, chosen)
+    preferred = chosen == row[0] and chosen != window and chosen != route
+    return chosen, preferred, state
+
+
+def screen_snapshot(home, before, window):
+    """Commit navigation only if all three Desktop samples agree."""
+    global _selection
+    observation = {"window": window}
+    result = request(home, "snapshot", [SCREEN], observation=observation)
+    after = screen_thread(home)
+    stable = before == observation.get("route", before) == after
+    if stable and "state" in observation:
+        _selection = observation["state"]
+    return result, after, stable
 
 
 def matches_session(home, path, sid):
@@ -357,7 +380,8 @@ def window_session(home, title):
         return None
 
 
-def dashboard(home, data, selected=None, pending=None):
+def dashboard(home, data, selected=None, pending=None, observation=None):
+    global _selection
     logdb = data / "notifications.sqlite3"
     if not logdb.exists():
         return [], {}
@@ -370,13 +394,20 @@ def dashboard(home, data, selected=None, pending=None):
             return [], {}
         follow = selected == SCREEN
         target = screen_thread(home) if follow else selected
-        input_first = follow and prefer_input(db, recent, target)
+        sidebar = observation.get("window") if observation is not None else None
+        if observation is not None:
+            observation["route"] = target
+        row_input = input_record(db, recent) if follow else None
+        previous = _selection if row_input else None
+        input_first = False
         chats = []
         account = None
         # Resolve the owner from hook history first. A route cannot authorize itself.
-        extra = bool(target and (target,) not in recent)
-        if extra:
-            recent.append((target,))
+        extra = []
+        for candidate in (target, sidebar, previous[3] if previous else None):
+            if candidate and (candidate,) not in recent:
+                extra.append(candidate)
+                recent.append((candidate,))
         with closing(archive["readonly"](state)) as meta:
             params = [s for s, in recent]
             marks = ",".join("?" for _ in params)
@@ -391,7 +422,7 @@ def dashboard(home, data, selected=None, pending=None):
                 row = rows.get(sid)
                 if not row:
                     continue
-                if extra and sid == target and (not account or None in account):
+                if sid in extra and (not account or None in account):
                     continue
                 if account is None:
                     account = row[:2]
@@ -408,16 +439,31 @@ def dashboard(home, data, selected=None, pending=None):
         resolved = {}
         if pending is not None:
             recent_advice(db, data, chats, pending, resolved)
-        input_first = bool(input_first and chats and chats[0][0] == recent[0][0])
+        if follow:
+            valid = {c[0] for c in chats}
+            # Transient prompts can precede their threads row. Never promote
+            # a route-only candidate or bypass account/archive checks.
+            if row_input and row_input[0] not in rows:
+                fallback = next((c[0] for c in chats if c[0] not in extra), None)
+                if fallback:
+                    if previous and previous[0][0] == fallback:
+                        row_input = previous[0]
+                    else:
+                        row_input = (fallback, row_input[1], row_input[2])
+            route = target if target in valid else None
+            sidebar = sidebar if sidebar in valid else None
+            target, input_first, state = choose_screen(row_input, route, sidebar, valid, previous)
+            if observation is None:
+                _selection = state
+            else:
+                observation["state"] = state
         chat = next((c for c in chats if c[0] == target), None)
-        if input_first:
-            chat = chats[0]
-        matched = follow and chat is not None and not input_first
-        if chat is not None and (matched or extra) and not input_first:
+        matched = follow and chat is not None and target in (route, sidebar)
+        if chat is not None and (follow or target in extra):
             # Reorder the displayed list only. Hook order remains the account anchor.
             chats.remove(chat)
             chats.insert(0, chat)
-        if not selected or (follow and not matched):
+        if not selected or (follow and chat is None):
             chat = next(iter(chats), None)
         choices = [(c[0], c[1]) for c in chats]
         if not chat:
@@ -442,6 +488,7 @@ def dashboard(home, data, selected=None, pending=None):
     caution, early, urgent = archive["thresholds"](rules, limit)
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
+        windowMatched=bool(follow and sid == sidebar),
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,
@@ -496,13 +543,13 @@ def save_setting(home, original, value, window):
         temp.unlink(missing_ok=True)
 
 
-def request(home, action, args):
+def request(home, action, args, *, observation=None):
     """The WPF client receives numeric settings and a revision, never config contents."""
     import hashlib
     if action == "snapshot":
         pending = []
         choices, current = dashboard(home, home / "plugins/data/context-notifier-context-notifier-local",
-                                     args[0] if args else None, pending)
+                                     args[0] if args else None, pending, observation)
         if args and args[0] != SCREEN and not current:
             return {"choices": choices, "missing": True, "pending": pending}
         if current:
