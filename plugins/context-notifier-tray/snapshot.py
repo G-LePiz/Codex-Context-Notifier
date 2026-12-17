@@ -20,20 +20,56 @@ def failure(exc):
     return "local"
 
 
-def window_title():
-    # Keep UI Automation out of the long-lived reader. A hung or incompatible
-    # provider must not prevent the ordinary local route snapshot.
-    if sys.platform!="win32":
-        return None
-    try:
-        result = subprocess.run([sys.executable,"-I","-B","-S",str(Path(__file__).with_name("window_selection.py"))],
-            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-            env=dict(os.environ,CONTEXT_NOTIFIER_UI_PIPE="1"),creationflags=subprocess.CREATE_NO_WINDOW,timeout=1.5)
-        if result.returncode==0 and len(result.stdout)<=8192:
-            return json.loads(result.stdout)
-    except (OSError,ValueError,subprocess.TimeoutExpired):
-        pass
-    return None
+class WindowProbe:
+    """One isolated UIA helper per serial reader. Never return a prior response."""
+    def __init__(self, script=None, timeout=1.5):
+        self.script = script or Path(__file__).with_name("window_selection.py")
+        self.timeout = timeout
+        self.process = None
+
+    def close(self):
+        proc,self.process = self.process,None
+        if proc is None:
+            return
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=.3)
+        except (OSError,subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+        finally:
+            proc.stdout.close()
+
+    def __call__(self):
+        from threading import Timer
+        if sys.platform!="win32" or os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC")=="1":
+            return None
+        try:
+            if self.process is None or self.process.poll() is not None:
+                self.close()
+                self.process = subprocess.Popen([sys.executable,"-I","-B","-S",str(self.script)],
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                    env=dict(os.environ,CONTEXT_NOTIFIER_UI_PIPE="1"),creationflags=subprocess.CREATE_NO_WINDOW)
+            proc=self.process
+            # Only this dedicated child is terminated on timeout. A late line
+            # cannot be mistaken for the response to a subsequent selection.
+            watchdog=Timer(self.timeout,proc.kill)
+            watchdog.start()
+            try:
+                proc.stdin.write(b"read\n")
+                proc.stdin.flush()
+                raw=proc.stdout.readline(8193)
+            finally:
+                watchdog.cancel()
+                watchdog.join()
+            if len(raw)>8192 or not raw.endswith(b"\n"):
+                raise ValueError("invalid UIA response")
+            value=json.loads(raw)
+            return value if isinstance(value,str) else None
+        except (OSError,ValueError,subprocess.SubprocessError):
+            self.close()
+            return None
 
 
 def read_selection(request, home, sid, probe=None):
@@ -77,6 +113,14 @@ def read_selection(request, home, sid, probe=None):
 
 
 def serve(dashboard, home):
+    probe=WindowProbe()
+    try:
+        serve_requests(dashboard,home,probe)
+    finally:
+        probe.close()
+
+
+def serve_requests(dashboard, home, probe):
     sources = [dashboard, dashboard.parent / "hooks/notify.py",
                dashboard.parent / "hooks/archive_policy.py"]
     manifest = dashboard.with_name("plugin.json")
@@ -91,13 +135,16 @@ def serve(dashboard, home):
             sid = line.strip().decode("ascii")
             current = signature()
             if current != revision:
+                probe.close()
                 info = json.loads(manifest.read_bytes())
                 if (info["name"] != "context-notifier" or
                         tuple(map(int, info["version"].split("-")[0].split("."))) < (0,6,3)):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
                 revision = current
-            result = read_selection(request, home, sid, window_title)
+            if sid!="@screen":
+                probe.close()
+            result = read_selection(request, home, sid, probe)
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,

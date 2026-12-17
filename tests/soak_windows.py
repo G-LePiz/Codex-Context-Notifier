@@ -22,7 +22,7 @@ def soak(home, smoke):
     shutil.copytree(root/'plugins',home/'package')
     core = home/'package/context-notifier'
     worker = home/'package/context-notifier-tray/snapshot.py'
-    env = dict(os.environ, CODEX_HOME=str(home), LOCALAPPDATA=str(home), APPDATA=str(home),
+    env = dict(os.environ, CONTEXT_NOTIFIER_SYNTHETIC="1", CODEX_HOME=str(home), LOCALAPPDATA=str(home), APPDATA=str(home),
                PLUGIN_DATA=str(data), PLUGIN_ROOT=str(core))
     hooks = json.loads((core/'hooks/hooks.json').read_bytes())['hooks']
     ids = [str(uuid.uuid4()) for _ in range(6)]

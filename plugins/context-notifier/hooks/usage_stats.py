@@ -3,7 +3,7 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timedelta
 import hashlib
-import heapq
+from functools import lru_cache
 import json
 import mmap
 import os
@@ -15,7 +15,7 @@ import runpy
 from uuid import UUID
 
 MAX_RECORD = 256 * 1024
-TOKENS = [re.compile(term) for term in (b'"token_count"', b'"context_compacted"', b'"compacted"', b'"turn_context"', b'"task_started"')]
+TOKENS = re.compile(rb'"(?:token_count|context_compacted|compacted|turn_context|task_started)"')
 COMPACT = re.compile(rb'^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"\s*,\s*(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*(?:"compacted"|"event_msg"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"context_compacted")')
 MARK = object()
 FIELDS = ("total_tokens", "input_tokens", "output_tokens", "cached_input_tokens", "reasoning_output_tokens")
@@ -35,7 +35,7 @@ def token_events(stream):
 
 def scan(buf, context=None):
     last_end = -1
-    for match in heapq.merge(*(token.finditer(buf) for token in TOKENS),key=lambda m:m.start()):
+    for match in TOKENS.finditer(buf):
         pos = match.start()
         if pos <= last_end:
             continue
@@ -110,14 +110,19 @@ def scan(buf, context=None):
     return context
 
 
+@lru_cache(maxsize=1)
+def decoder():
+    # Cache only the module, never transcripts, usage data or account state.
+    return runpy.run_path(str(Path(__file__).with_name("zstd_reader.py")))["blocks"]
+
+
 def compressed_events(stream,sid):
     # Keep a bounded tail between blocks. Only commit verified, complete streams.
-    reader = runpy.run_path(str(Path(__file__).with_name("zstd_reader.py")))
     tail = b""
     context = None
     first = True
     skipping = False
-    for block in reader["blocks"](stream):
+    for block in decoder()(stream):
         if skipping:
             _,sep,block = block.partition(b"\n")
             if not sep:

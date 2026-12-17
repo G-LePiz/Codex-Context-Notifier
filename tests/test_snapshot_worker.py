@@ -1,6 +1,8 @@
 import json
 import os
 from pathlib import Path
+import runpy
+from unittest.mock import Mock, patch
 import sqlite3
 import subprocess
 import sys
@@ -11,6 +13,45 @@ TRAY = Path(__file__).resolve().parents[1] / "plugins/context-notifier-tray"
 
 
 class WorkerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform=="win32", "Windows worker")
+    @patch.dict(os.environ, CONTEXT_NOTIFIER_SYNTHETIC="0")
+    def test_probe_restarts_without_stale_response(self):
+        probe_type=runpy.run_path(str(TRAY/"snapshot.py"))["WindowProbe"]
+        with tempfile.TemporaryDirectory() as folder:
+            script=Path(folder)/"child.py"
+            script.write_text('import sys,time,json\nfor i,line in enumerate(sys.stdin):\n'
+                              ' if i==2: time.sleep(10)\n print(json.dumps(str(i)),flush=True)\n')
+            probe=probe_type(script)
+            try:
+                self.assertEqual(probe(),"0")
+                first=probe.process
+                self.assertEqual(probe(),"1")
+                self.assertIs(probe.process,first)
+                self.assertIsNone(probe())
+                self.assertIsNotNone(first.poll())
+                self.assertEqual(probe(),"0")
+                last=probe.process
+            finally:
+                probe.close()
+            self.assertIsNotNone(last.poll())
+
+    @unittest.skipUnless(sys.platform=="win32", "Windows selection")
+    def test_probe_revalidates_row_window_and_expiry(self):
+        selection=runpy.run_path(str(TRAY/"window_selection.py"))["Selection"](1)
+        window=Mock(return_value=1)
+        find=Mock(side_effect=[1,2,3,4])
+        active=Mock(side_effect=["A","A",None,"B","C","D"])
+        with patch.dict(selection.read.__globals__,codex_window=window,find_row=find,
+                        active_row=active,invoke=Mock()):
+            self.assertEqual([selection.read() for _ in range(3)],["A","A","B"])
+            window.return_value=2
+            self.assertEqual(selection.read(),"C")
+            selection.expires=0
+            self.assertEqual(selection.read(),"D")
+            window.return_value=0
+            self.assertIsNone(selection.read())
+            self.assertEqual(find.call_count,4)
+
     def test_source_replacement_and_error_privacy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
