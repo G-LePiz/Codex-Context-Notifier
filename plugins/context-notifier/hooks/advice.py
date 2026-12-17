@@ -267,12 +267,12 @@ def classify(parsed, previous=None, focus=None):
     return NORMAL, "general", NORMAL
 
 
-def remember(db, session, parsed, model, generation):
+def remember(db, session, parsed, model, generation, stamp=None):
     # Independent table leaves 0.14.0's schema readable after rollback.
     db.execute("""CREATE TABLE IF NOT EXISTS advice_context(
         session TEXT PRIMARY KEY, generation TEXT, level INTEGER, family TEXT,
         reason TEXT, focus INTEGER, stamp INTEGER)""")
-    now = int(time.time())
+    now = int(time.time()) if stamp is None else stamp
     prior = db.execute("""SELECT level,focus FROM advice_context
         WHERE session=? AND generation=? AND stamp BETWEEN ? AND ?""",
         (session, generation, now-CONTEXT_SECONDS, now)).fetchone()

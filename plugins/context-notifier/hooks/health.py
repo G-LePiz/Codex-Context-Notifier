@@ -8,7 +8,7 @@ HOOKS = ("UserPromptSubmit", "PreToolUse", "PreCompact", "PostCompact", "Stop")
 LABELS = {
     "settings": "압축 기준 설정", "transcript": "채팅 기록 읽기",
     "recovery": "복구 대기열", "archive": "보관 정책", "store": "알림 DB",
-    "runtime": "실행 환경",
+    "runtime": "실행 환경", "advice": "추천 동기화",
 }
 
 

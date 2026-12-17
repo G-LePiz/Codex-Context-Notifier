@@ -279,6 +279,81 @@ def smart_notice(sample, samples, limit, now):
         return None
 
 
+def save_advice(db, advisor, event, parsed, prefs, policy, stamp=None):
+    session = event["session_id"]
+    advisor(db,session,parsed,event.get("model"),prefs["advice"][0],stamp)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_state'").fetchone():
+        keys = policy["scope_keys"](event.get("cwd"),session)
+        personal = runpy.run_path(str(Path(__file__).with_name("personal.py")))
+        personal["capture"](db,session,keys[1] if len(keys)==3 else None)
+    db.execute("""CREATE TABLE IF NOT EXISTS advice_turn(
+        session TEXT PRIMARY KEY,turn TEXT,recovered INTEGER)""")
+    db.execute("INSERT OR REPLACE INTO advice_turn VALUES(?,?,?)",
+               (session,event.get("turn_id"),int(stamp is not None)))
+    db.execute("DELETE FROM advice_turn WHERE session NOT IN (SELECT session FROM tray_recent)")
+
+
+def recover_advice(db, home, event, prefs, policy):
+    """Repair only a verified active turn. Never move the foreground or replay commands."""
+    sid,turn = event["session_id"],event.get("turn_id")
+    if not isinstance(turn,str) or not turn or not event.get("cwd"):
+        return
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='tray_recent'").fetchone():
+        return
+    if not db.execute("SELECT 1 FROM tray_recent WHERE session=?",(sid,)).fetchone():
+        return
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
+        if db.execute("SELECT 1 FROM advice_turn WHERE session=? AND turn=?",(sid,turn)).fetchone():
+            return
+    dash = runpy.run_path(str(Path(__file__).resolve().parents[1]/"dashboard.py"))
+    path = dash["local_path"](event["transcript_path"])
+    if not dash["matches_session"](home,path,sid):
+        return
+    with path.open("rb") as stream:
+        header = json.loads(stream.readline(1024*1024))
+    if header.get("type")!="session_meta" or header["payload"]["id"]!=sid:
+        return
+    lines = dash["request_records"](path)
+    message = None
+    for line in reversed(lines):
+        if not any(k in line[:320] for k in (b'"turn_context"',b'"task_started"',b'"UserMessage"')):
+            continue
+        record = json.loads(line)
+        payload = record["payload"]
+        if record["type"]=="turn_context":
+            if payload.get("turn_id")!=turn or not message:
+                return
+            model = payload.get("model")
+            break
+        if record["type"]!="event_msg":
+            continue
+        if payload.get("type")=="task_started":
+            return
+        if payload.get("type")=="item_completed" and payload.get("item",{}).get("type")=="UserMessage":
+            if message or payload.get("thread_id")!=sid or payload.get("turn_id")!=turn:
+                return
+            sent = datetime.fromisoformat(record["timestamp"])
+            if not sent.tzinfo or not -2<=time.time()-sent.timestamp()<=21600:
+                return
+            stamp = int(sent.timestamp())
+            message = "\n".join(c["text"] for c in payload["item"]["content"] if c.get("type")=="text").strip()
+    else:
+        return
+    if not model:
+        return
+    module = runpy.run_path(str(Path(__file__).with_name("advice.py")))
+    parsed = module["parse"](message,home,path,sid)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM tray_recent WHERE session=?",(sid,)).fetchone():
+            return
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_context'").fetchone():
+            old = db.execute("SELECT stamp FROM advice_context WHERE session=?",(sid,)).fetchone()
+            if old and old[0]>=stamp-2:
+                return
+        save_advice(db,module["remember"],dict(event,model=model),parsed,prefs,policy,stamp)
+
+
 def handle(event, data_dir, home, delivery=None):
     name = event.get("hook_event_name")
     session = event.get("session_id")
@@ -301,8 +376,8 @@ def handle(event, data_dir, home, delivery=None):
             module = runpy.run_path(str(Path(__file__).with_name("advice.py")))
             parsed = module["parse"](command, home, path, session)
             advisor = module["remember"]
-        except (OSError, ImportError, SyntaxError, KeyError, ValueError):
-            pass  # An incomplete plugin upgrade must not block a request.
+        except (OSError, ImportError, SyntaxError, KeyError, ValueError) as exc:
+            issue(delivery,"advice",exc)
     if delivery is not None:
         delivery["policy"] = policy
         delivery["completion"] = prefs["completion"]
@@ -330,6 +405,12 @@ def handle(event, data_dir, home, delivery=None):
                 sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CANTOPEN
             ):
                 raise
+        if name in ("PreToolUse","Stop") and prefs.get("advice") and path:
+            try:
+                recover_advice(db,home,event,prefs,policy)
+            except (OSError,ValueError,TypeError,AttributeError,KeyError,RuntimeError,
+                    OverflowError,ImportError,SyntaxError,sqlite3.Error) as exc:
+                issue(delivery,"advice",exc)
         if name == "Stop" and prefs.get("advice") and path:
             try:
                 dashboard = runpy.run_path(str(Path(__file__).resolve().parents[1]/"dashboard.py"))
@@ -476,16 +557,13 @@ def handle(event, data_dir, home, delivery=None):
                         pass
                     if advisor:
                         try:
-                            advisor(db, session, parsed, event.get("model"), prefs["advice"][0])
-                            if db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_state'").fetchone():
-                                try:
-                                    keys = policy["scope_keys"](event.get("cwd"), session)
-                                    personal = runpy.run_path(str(Path(__file__).with_name("personal.py")))
-                                    personal["capture"](db, session, keys[1] if len(keys)==3 else None)
-                                except (OSError, ValueError, TypeError, ImportError, KeyError, SyntaxError):
-                                    pass
-                        except sqlite3.Error:
-                            pass  # Optional hints must not suppress normal notifications.
+                            db.execute("SAVEPOINT prompt_advice")
+                            save_advice(db, advisor, event, parsed, prefs, policy)
+                            db.execute("RELEASE prompt_advice")
+                        except (sqlite3.Error,OSError,ValueError,TypeError,ImportError,KeyError,SyntaxError) as exc:
+                            db.execute("ROLLBACK TO prompt_advice")
+                            db.execute("RELEASE prompt_advice")
+                            issue(delivery,"advice",exc)
                 if change is not None:
                     db.execute("INSERT OR REPLACE INTO cycles VALUES (?, ?, ?)", (session, change, offset))
                 if notice_kind=="smart":

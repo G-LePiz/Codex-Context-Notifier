@@ -159,6 +159,24 @@ def model_hint(db, sid, rules, path, matched=None):
         return {}
     level, family, intent, stamp = row
     lines = request_records(path)
+    # A newer verified input invalidates the previous recommendation even if no
+    # subsequent tool/stop hook has yet had a chance to repair the database.
+    for line in reversed(lines):
+        if b'"UserMessage"' not in line[:320]:
+            continue
+        try:
+            item = json.loads(line)
+            payload = item["payload"]
+            if (item["type"]=="event_msg" and payload.get("type")=="item_completed"
+                    and payload.get("item",{}).get("type")=="UserMessage"):
+                if payload.get("thread_id",sid)!=sid or datetime.fromisoformat(item["timestamp"]).timestamp()>=stamp+3:
+                    return {}
+                break
+        except (ValueError,KeyError,TypeError,AttributeError,OverflowError,OSError,RecursionError):
+            continue
+    recovered = False
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
+        recovered = bool(db.execute("SELECT 1 FROM advice_turn WHERE session=? AND recovered=1",(sid,)).fetchone())
     bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
     choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
     try:
@@ -177,7 +195,7 @@ def model_hint(db, sid, rules, path, matched=None):
                   "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
                   else "보통")
     effort = request_effort(lines, family, stamp, matched)
-    return dict(advice=choice, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+    return dict(advice=choice, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
                 adviceComparison=comparison(source, effort, choice), **details)
 

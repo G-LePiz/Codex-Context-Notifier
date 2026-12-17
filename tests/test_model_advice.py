@@ -526,6 +526,48 @@ class AdviceTests(unittest.TestCase):
         self.assertIn("평가 0건",result["personalVotes"])
         self.assertIn("기록 없음",result["personalUsage"])
 
+    def test_repair_isolated_and_idempotent(self):
+        from datetime import datetime, timezone
+        self.options(suggest=True)
+        self.personal("enable")
+        old=self.sample("세 줄 요약")
+        foreground=self.sample("세 줄 요약",1)
+        sid=self.ids[0]
+        path=self.home/"sessions"/(sid+".jsonl")
+        now=datetime.now(timezone.utc).isoformat()
+        def write(owner):
+            records=[
+                ("session_meta",dict(id=owner)),
+                ("event_msg",dict(type="task_started",turn_id="new")),
+                ("turn_context",dict(turn_id="new",model="gpt-6.3-astra",effort="medium")),
+                ("event_msg",dict(type="item_completed",thread_id=sid,turn_id="new",
+                  item=dict(type="UserMessage",content=[dict(type="text",text="정상적으로 동작하는지 확인해 줘.")])))]
+            path.write_bytes(b"".join((json.dumps(dict(timestamp=now,type=kind,payload=payload))+"\n").encode() for kind,payload in records))
+        def hook(turn="new",name="PreToolUse"):
+            core["notify"]["handle"](dict(hook_event_name=name,session_id=sid,turn_id=turn,
+                cwd=str(self.home),transcript_path=str(path)),self.data,self.home)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("UPDATE advice_context SET stamp=stamp-100 WHERE session=?",(sid,))
+        write(self.ids[1])
+        hook()
+        self.assertFalse(self.sample().get("advice"))
+        write(sid)
+        hook("wrong")
+        self.assertFalse(self.sample().get("advice"))
+        hook()
+        recovered=self.sample()
+        self.assertTrue(recovered["adviceRecovered"])
+        self.assertEqual(recovered["personalTask"],"검증")
+        self.assertIn("추천 복구",self.explain(recovered)["explanation"])
+        self.assertNotEqual(recovered["personalToken"],old["personalToken"])
+        hook()
+        hook(name="Stop")
+        self.assertEqual(self.sample()["personalToken"],recovered["personalToken"])
+        self.assertEqual(self.sample(index=1)["personalToken"],foreground["personalToken"])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT session FROM tray_input").fetchone()[0],self.ids[1])
+            self.assertEqual(db.execute("SELECT count(*) FROM recommendation_log").fetchone()[0],1)
+
     def test_stop_records_verified_recommendation_only_once(self):
         from datetime import datetime, timezone
         self.options(suggest=True)

@@ -377,6 +377,8 @@ def explain(core,home,data,payload):
                  f'{policy} 정책 기본  {original}',f'{current["adviceStyle"]} 적용  {styled}',
                  f'허용 범위  {models[bounds[1]]}~{models[bounds[2]]} · {efforts[bounds[3]]}~{efforts[bounds[4]]}',
                  "범위 적용  "+bounded]
+        if current.get("adviceRecovered"):
+            lines.append("요청 기록에서 추천 복구 · 대화와 요청 ID 일치")
         summary = "개인화가 꺼져 있습니다."
         if current.get("personalEnabled"):
             summary = "이 요청에 연결된 개인화 기록이 없습니다."
