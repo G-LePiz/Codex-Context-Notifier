@@ -1,5 +1,6 @@
 """Local recommendation preferences. No prompts, titles or paths in personal tables."""
 import sqlite3
+from collections import Counter
 from contextlib import closing
 
 MODELS = ("Terra", "Sol", "Astra")
@@ -14,8 +15,11 @@ TASKS = {
 }
 
 
+PATTERN = "personal_pattern(token TEXT PRIMARY KEY,model TEXT,effort TEXT,hits INTEGER,total INTEGER)"
+
+
 def schema(db):
-    for spec in (
+    for spec in (PATTERN,
         "personal_state(id INTEGER PRIMARY KEY, enabled INTEGER)",
         "personal_rules(project TEXT, task TEXT, value INTEGER, PRIMARY KEY(project,task))",
         "personal_current(sid TEXT PRIMARY KEY, token TEXT UNIQUE, project TEXT, task TEXT, shift INTEGER, preferred INTEGER)",
@@ -36,20 +40,42 @@ def rule(db, project, task, default):
     return row[0] if row else default
 
 
+def pattern(db, project, task):
+    rows = db.execute("""SELECT u.model,u.effort,u.matched,p.model,p.effort
+        FROM personal_use u LEFT JOIN personal_pattern p ON p.token=u.token
+        WHERE u.project=? AND u.task=? ORDER BY u.rowid DESC LIMIT 20""",(project,task)).fetchall()
+    if len(rows)<5:
+        return
+    (model,effort),count = Counter(r[:2] for r in rows).most_common(1)[0]
+    if model not in MODELS or effort not in EFFORTS or count*5<len(rows)*4:
+        return
+    # Keep a learned trend stable when earlier misses age out after successful corrections.
+    evidence = sum(r[:2]==(model,effort) and (not r[2] or r[3:]==r[:2]) for r in rows)
+    if evidence>=3:
+        return model,effort,count,len(rows)
+
+
 def capture(db, sid, project):
     # Called inside the prompt transaction. Keep this turn stable across feedback edits.
     if not enabled(db):
         return
     db.execute("DELETE FROM personal_current WHERE sid=? OR sid NOT IN (SELECT session FROM tray_recent)", (sid,))
+    db.execute("CREATE TABLE IF NOT EXISTS "+PATTERN)
+    db.execute("""DELETE FROM personal_pattern WHERE token NOT IN (SELECT token FROM personal_current)
+        AND token NOT IN (SELECT token FROM personal_use)""")
     if not project:
         return
-    intent = db.execute("SELECT reason FROM advice_context WHERE session=?", (sid,)).fetchone()[0]
+    intent,level = db.execute("SELECT reason,level FROM advice_context WHERE session=?", (sid,)).fetchone()
     task = next((label for label, codes in TASKS.items() if intent in codes), "일반")
     score = sum(row[0] for row in db.execute(
         "SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5", (project, task)))
     db.execute("INSERT INTO personal_current VALUES(?,hex(randomblob(16)),?,?,?,?)",
                (sid, project, task, rule(db, project, "", 0) + (score >= 2) - (score <= -2),
                 rule(db, project, task, -1)))
+    if level in (0,4,1) and intent in ("check","verify_result","task_check","general","edit","simple","explain") and not score:
+        target = pattern(db,project,task)
+        if target:
+            db.execute("INSERT INTO personal_pattern SELECT token,?,?,?,? FROM personal_current WHERE sid=?",(*target,sid))
 
 
 def profile(db, sid, choice, bounds):
@@ -75,17 +101,25 @@ def profile(db, sid, choice, bounds):
         WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 20""", (project, task)).fetchall()
     summary = "완료된 비교 기록 없음"
     if usage:
-        from collections import Counter
         (name, effort_used), count = Counter((m, e) for m, e, _ in usage).most_common(1)[0]
         misses = sum(not item[2] for item in usage)
         summary = f"최근 {len(usage)}건 · 최다 {name} {effort_used} {count}건 · 불일치 {misses}건"
         if misses >= 3 and misses*2 >= len(usage):
-            summary += "\n반복 불일치 · 선호 모델과 추천 범위를 확인하세요."
+            summary += "\n반복 불일치 · 추천 근거에서 보정 여부를 확인하세요."
+    calibration = ""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_pattern'").fetchone():
+        target = db.execute("SELECT model,effort,hits,total FROM personal_pattern WHERE token=?",(token,)).fetchone()
+        if target and target[0]==model and target[1] in EFFORTS:
+            _,goal,hits,total = target
+            index = EFFORTS.index(goal)
+            if low<=index<=high and abs(index-EFFORTS.index(effort))==1:
+                calibration = f"반복 사용 {hits}/{total}건 · {model} {effort} → {model} {goal}"
+                effort = goal
     adjusted = model+" "+effort
     note = ""
-    if shift or preferred >= 0:
+    if calibration or shift or preferred >= 0:
         note = "기본 "+choice+" → "+adjusted if adjusted != choice else "개인화 적용 · 기본 추천과 동일"
-    return adjusted, dict(personalEnabled=True, personalShift=shift, personalToken=token, personalTask=task, personalNote=note,
+    return adjusted, dict(personalEnabled=True, personalCalibration=calibration, personalShift=shift, personalToken=token, personalTask=task, personalNote=note,
                           personalVote=vote[0] if vote else None, personalUsage=summary,
                           personalBias=rule(db, project, "", 0), personalModel=rule(db, project, task, -1),
                           personalVotes=f"최근 평가 {len(votes)}건 · 가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}")
@@ -119,6 +153,7 @@ def change(data, payload):
                     db.execute("DELETE FROM "+table)
             if action != "enable" or not enabled(db):
                 db.execute("DELETE FROM personal_current")
+                db.execute("DELETE FROM personal_pattern")
             db.execute("INSERT OR REPLACE INTO personal_state VALUES(1,?)", (action=="enable",))
             return {"saved":True, "personalEnabled":action=="enable"}
         if not enabled(db):

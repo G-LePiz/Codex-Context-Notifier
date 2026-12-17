@@ -334,7 +334,7 @@ def personal_analysis(db, project, personal):
                 (m,e),count = common.most_common(1)[0]
                 lines.append(f'최다 사용  {m} {e} · {count}건')
             if len(uses)>=5 and matches*2<len(uses):
-                lines.append("반복 불일치 · 선호 모델을 확인하세요.")
+                lines.append("반복 불일치 · 현재 요청의 보정 여부는 추천 근거에서 확인하세요.")
         rows.append("\n".join(lines))
     return "\n\n".join(rows) or "아직 저장된 평가와 비교 기록이 없습니다."
 
@@ -395,6 +395,8 @@ def explain(core,home,data,payload):
                 lines.append("모델 우선 지정  "+models[preferred])
             if (shift or preferred>=0) and bounded==current["advice"]:
                 lines.append("허용 범위 안에서 보정 후에도 같은 설정입니다.")
+            if current.get("personalCalibration"):
+                lines.append(current["personalCalibration"])
             summary = personal_analysis(db,project,core["personal"])
         lines.append("최종 추천  "+current["advice"])
         lines.append("신뢰도는 요청 단서의 명확성입니다. 정확도 확률은 아닙니다.")

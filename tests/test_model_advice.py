@@ -469,6 +469,45 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(fresh["personalModel"],-1)
         self.assertIn("평가 0건",fresh["personalVotes"])
 
+    def test_calibration_frozen_and_bounded(self):
+        self.options(suggest=True,bias=2,minModel=2)
+        self.personal("enable")
+        prompt="세 줄 요약"
+        before=self.sample(prompt)
+        self.assertEqual(before["advice"],"Astra Low")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            for i in range(5):
+                db.execute("INSERT INTO personal_use SELECT ?,project,task,'Astra','Medium',0 FROM personal_current",(str(i),))
+        self.assertEqual(self.sample()["advice"],"Astra Low")
+        after=self.sample(prompt)
+        self.assertEqual(after["advice"],"Astra Medium")
+        self.assertIn("반복 사용 5/5",self.explain(after)["explanation"])
+        self.options(maxEffort=0)
+        self.assertEqual(self.sample(prompt)["advice"],"Astra Low")
+        self.options(maxEffort=2)
+        self.assertTrue(self.personal("vote",self.sample(prompt),-1)["saved"])
+        self.assertEqual(self.sample(prompt)["personalCalibration"],"")
+        self.personal("reset")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM personal_pattern").fetchone()[0],0)
+
+    def test_pattern_threshold_and_retention(self):
+        personal=core["personal"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            personal["schema"](db)
+            pattern=lambda:personal["pattern"](db,"project","검증")
+            for i in range(4):
+                db.execute("INSERT INTO personal_use VALUES(?,'project','검증','Astra','Medium',?)",(str(i),i==3))
+            self.assertIsNone(pattern())
+            db.execute("INSERT INTO personal_use VALUES('4','project','검증','Sol','Low',0)")
+            self.assertEqual(pattern(),("Astra","Medium",4,5))
+            db.execute("UPDATE personal_use SET matched=1")
+            self.assertIsNone(pattern())
+            db.execute("INSERT INTO personal_pattern SELECT token,model,effort,5,5 FROM personal_use")
+            self.assertEqual(pattern(),("Astra","Medium",4,5))
+            db.execute("INSERT INTO personal_use VALUES('5','project','검증','Sol','Low',0)")
+            self.assertIsNone(pattern())
+
     def test_personal_scopes_and_caps(self):
         self.options(suggest=True)
         self.personal("enable")
