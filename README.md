@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.1.0 · 본체 1.0.0 / Windows 트레이 1.1.0** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.2.0 · 본체 1.0.0 / Windows 트레이 1.2.0** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.1.0 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.1.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.1.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.2.0 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.2.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 | 요청별 추천과 개인화 | 모델별 사용량과 추천 일치율 |
 | --- | --- |
@@ -192,19 +192,19 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 본체 1.0.0과 트레이 1.0.0을 일반 설치했다면 설정에서 **트레이 업데이트**만 선택하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.1.0으로 업데이트하기
+#### 1. 초기 버전에서 v1.2.0으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.1.0으로 업데이트해 줘.
+정식 버전 v1.2.0으로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.1.0
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.0
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -224,13 +224,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.1.0
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.0.0과 트레이 1.1.0 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.0.0과 트레이 1.2.0 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.0.0과 트레이 1.1.0으로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.0.0과 트레이 1.2.0으로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -250,7 +250,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.1.0 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.2.0 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -464,15 +464,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.1.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.1.0)의 **ContextNotifier-v1.1.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.2.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.0)의 **ContextNotifier-v1.2.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.1.0-pinned.zip'
+$zip = 'ContextNotifier-v1.2.0-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.1.0'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.2.0'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -546,7 +546,7 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.1.0의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.2.0의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
@@ -554,13 +554,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
     if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
-    git -C $dir fetch --no-tags origin refs/tags/v1.1.0
+    git -C $dir fetch --no-tags origin refs/tags/v1.2.0
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
     if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
     git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch v1.1.0 --single-branch $repo $dir
+    git clone --sparse --branch v1.2.0 --single-branch $repo $dir
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir switch -c main
 }
@@ -658,7 +658,24 @@ codex plugin add context-notifier@context-notifier-local
 
 ### 사용량 통계
 
-**트레이 → 통계**에서 기간을 고른 다음 **사용량**, **기간 비교**, **모델·절약**, **최적화** 탭을 오갈 수 있습니다. 아래 프로젝트를 선택하면 같은 프로젝트의 순위와 제안으로 바뀝니다. **전체 보기**로 돌아갈 수 있습니다.
+#### v1.2.0 주간 리포트
+
+**트레이 → 통계 → 주간**에서 월요일부터 현재까지의 처리 토큰, 활동일, 최다 사용일, 캐시 입력 비율, 압축 횟수, 최다 처리 모델과 추천 일치율을 확인하세요. **지난주**를 선택하면 직전 월요일부터 일요일까지를 보여 줍니다. 이번 주는 지난주의 같은 요일·시각까지, 지난주는 그 전 주 전체와 비교합니다. 다른 기간을 선택하면 사용량 탭으로 돌아갑니다.
+
+프로젝트를 선택한 뒤 **주간 리포트 복사**를 누르면 해당 프로젝트의 요약을 복사합니다. 채팅 제목, ID, 프로젝트 이름과 경로는 복사하지 않습니다. 읽지 못한 파일이나 기록 불연속이 있으면 **부분 집계**가 표시됩니다. 비교할 추천이 없으면 일치율을 산출하지 않습니다. 리포트는 열 때 계산하며 자동 발송하지 않습니다.
+
+#### 추천 근거 상세와 개인화 분석
+
+추천 카드에서 **추천 근거 상세 · 개인화 분석**을 누르세요. 요청 유형과 난이도, 구독 정책의 기본값, 추천 성향과 허용 범위, 요청 당시 개인화 보정과 최종 설정을 순서대로 확인합니다. 보정값은 프로젝트 성향과 평가의 합입니다. 선호 모델을 지정한 경우 그 모델이 우선하며 허용 범위가 적용됩니다. 신뢰도는 요청 단서의 명확성을 뜻합니다.
+
+개인화가 켜져 있으면 같은 프로젝트에서 작업별 최근 평가 5건과 사용 비교 20건까지 분석합니다. 이 기록은 날짜별로 저장되지 않으므로 주간 리포트와 별도로 표시합니다. 다음 요청의 평가 반영은 평가에 따른 방향만 나타내며 실제 결과는 구독 정책, 선호 모델 및 허용 범위에 따라 달라집니다. 새 요청이 들어오면 상세 화면을 다시 여세요.
+
+| 주간 리포트 예시 | 추천 근거와 개인화 분석 예시 |
+| --- | --- |
+| <img src="docs/weekly-v120.png" width="350" alt="합성 데이터 주간 리포트"> | <img src="docs/explain-v120.png" width="350" alt="합성 요청의 추천 단계와 검증 작업별 평가"> |
+
+
+**트레이 → 통계**에서 기간을 고른 다음 **사용량**, **기간 비교**, **주간**, **모델·절약**, **최적화** 탭을 오갈 수 있습니다. 아래 프로젝트를 선택하면 같은 프로젝트의 순위와 제안으로 바뀝니다. **전체 보기**로 돌아갈 수 있습니다.
 
 | 기간 비교와 채팅 상세 | 최적화 제안 |
 | --- | --- |

@@ -76,8 +76,9 @@
      </UniformGrid>
      <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
      <StackPanel Name="StatsBody">
-      <UniformGrid Name="InsightTabs" Columns="4" Margin="0,0,0,9">
+      <UniformGrid Name="InsightTabs" Columns="5" Margin="0,0,0,9">
        <Button Name="UsageView" Content="사용량" Padding="0,8"/>
+       <Button Name="WeekView" Content="주간" Padding="0,8" ToolTip="이번 주와 지난주의 리포트"/>
        <Button Name="CompareView" Content="기간 비교" Padding="0,8"/>
        <Button Name="ModelView" Content="모델·절약" Padding="0,8"/>
        <Button Name="AdviceView" Content="최적화" Padding="0,8"/>
@@ -202,6 +203,13 @@
          <TextBlock Name="AdviceComparison" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </DockPanel>
         <TextBlock Name="AdviceDetail" Style="{StaticResource Quiet}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+        <Button Name="WhyAdvice" Content="추천 근거 상세 · 개인화 분석" Background="{DynamicResource Back}" Padding="6,8" Margin="0,7,0,0"/>
+        <StackPanel Name="ExplainBody" Visibility="Collapsed" Margin="2,8,2,4">
+         <TextBlock Name="ExplainText" TextWrapping="Wrap" LineHeight="21"/>
+         <TextBlock Text="이 프로젝트의 개인화 분석" Foreground="{DynamicResource Accent}" Margin="0,10,0,4" FontWeight="SemiBold"/>
+         <TextBlock Text="작업별 최근 평가 5건 · 사용 비교 20건" Style="{StaticResource Quiet}" TextWrapping="Wrap"/>
+         <TextBlock Name="ProfileText" TextWrapping="Wrap" LineHeight="21" Margin="0,5,0,0"/>
+        </StackPanel>
         <StackPanel Name="PersonalCard" Visibility="Collapsed" Margin="0,7,0,0">
          <TextBlock Name="PersonalNote" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,0,0,5"/>
          <Button Name="PersonalShow" Background="{DynamicResource Back}" Padding="6,9"/>

@@ -378,7 +378,18 @@ namespace ContextNotifier {
             t.Paint(demo,false,false);t.Press("PersonalShow");
             if(t.Get<StackPanel>("PersonalBody").Visibility!=Visibility.Visible)throw new Exception("Personal open");
             t.Capture(export,"model-comparison");
+            t.Press("PersonalShow");
+            demo.adviceDetail="결과 확인·검증";
+            demo.personalNote=null;
+            demo.personalModel=-1;
+            t.Paint(demo,false,false);
+            t.explanationKey=t.ExplanationKey(demo);
+            t.ShowExplanation(new Reply {explanation="결과 확인·검증 · 난이도 3/5\nPlus 정책 기본  Sol Medium\n균형형 적용  Sol Medium\n허용 범위  Terra~Astra · Low~High\n범위 적용  Sol Medium\n요청 당시 개인화  검증 · 보정 +0\n최종 추천  Sol Medium",
+                personalAnalysis="검증\n가볍게 2 · 적절 1 · 높게 0\n다음 요청의 평가 반영  한 단계 낮게\n추천 일치 4/6건 (67%)\n최다 사용  Astra Medium · 4건"});
+            t.Capture(export,"explain");
             demo.personalToken=null;t.Paint(demo,false,false);
+            if(t.Get<StackPanel>("ExplainBody").IsVisible || t.Get<TextBlock>("ProfileText").Text!="")
+                throw new Exception("Explanation isolation");
             if(t.Get<StackPanel>("PersonalCard").Visibility!=Visibility.Collapsed)throw new Exception("Profile isolation");
             var originalReading=t.reading;
             t.reading=demo; t.PaintMini();
@@ -436,6 +447,14 @@ namespace ContextNotifier {
                 routing.eligible!=1200 || routing.scenario[1]!=300 || insight.Count<10)
                 throw new Exception("Routing and savings");
             t.Capture(export,"routing");
+            t.Press("WeekView");t.Pump();
+            if(t.statsPeriod!=2 || t.insightTab!=4 || !((TextBlock)insight[0]).Text.Contains("주간 리포트"))
+                throw new Exception("Weekly report");
+            t.Capture(export,"weekly");
+            t.Press("Stats3");t.Pump();
+            if(t.insightTab!=4 || !((TextBlock)insight[0]).Text.Contains("주간 리포트"))throw new Exception("Last week");
+            t.Press("Stats1");t.Pump();
+            if(t.insightTab!=0)throw new Exception("Period change");
             t.Press("UsageView");t.Pump();
             t.Press("StatsNext");t.Pump();
             if(t.Get<StackPanel>("StatsList").Children.Count!=1)throw new Exception("Stats pagination");
@@ -663,8 +682,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.1.0"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.1",latestTray="1.1.1"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.0.1",latestTray="1.2.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

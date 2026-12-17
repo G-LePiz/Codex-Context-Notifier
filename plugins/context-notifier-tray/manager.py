@@ -257,6 +257,146 @@ def diagnostics(data):
     return {"diagnosis":"\n".join(lines)}
 
 
+def weekly(period, view, partial, checked):
+    """A shareable summary. Never include chat labels, project names or IDs."""
+    from datetime import timedelta
+    start = date.fromisoformat(period["first"])
+    lines = [f'주간 리포트  {start:%Y.%m.%d} ~ {period["last"][5:].replace("-", ".")}',
+             ("선택 프로젝트" if view.get("projectKey") else "전체 프로젝트")+
+             " · "+checked+" 집계"+(" · 부분 집계" if partial else "")]
+    if not view["requests"]:
+        return "\n".join(lines+["확인된 사용량 기록이 없습니다."])
+    total = view["values"][0]
+    bars = view["bars"]
+    lines += [f'처리 {total:,} 토큰 · 채팅 {view["chats"]:,}개',
+              f'사용량 기록 {view["requests"]:,}건 · 활동 {sum(x>0 for x in bars)}일']
+    if total and bars:
+        peak = max(bars)
+        day = start+timedelta(days=bars.index(peak))
+        lines.append(f'최다 사용  {day:%m.%d} · {peak:,} 토큰 ({peak/total:.1%})')
+    efficiency = view.get("efficiency") or {}
+    if efficiency:
+        cache = efficiency.get("cachePct")
+        lines.append("캐시 입력 "+("—" if cache is None else f"{cache}%")+f' · 압축 {efficiency["compactions"]}회')
+    routing = view.get("routing") or {}
+    if routing.get("models"):
+        top = routing["models"][0]
+        lines.append(f'최다 처리 모델  {top["name"]} · {top["pct"]}%')
+    if routing.get("compared"):
+        lines.append(f'추천 일치 {routing["same"]}/{routing["compared"]}건 ({routing["matchPct"]}%)')
+    else:
+        lines.append("추천 일치율 · 비교 기록 없음")
+    analysis = view.get("analysis")
+    if analysis:
+        lines.extend(["", "직전 주 비교  "+analysis["baseline"], *analysis["comparison"]])
+        if any(chat.get("handoff") for chat in analysis["ranking"]):
+            lines.append("제안 · 반복 압축된 채팅은 작업 인수인계를 검토하세요.")
+        elif routing.get("compared",0)>=5 and routing["matchPct"]<50:
+            lines.append("제안 · 추천 일치율이 낮습니다. 추천 범위와 개인화 평가를 확인하세요.")
+        elif total and max(bars)*2>=total and sum(x>0 for x in bars)>1:
+            lines.append("제안 · 하루에 처리량이 집중됐습니다. 해당 날짜의 대용량 작업을 확인하세요.")
+    return "\n".join(lines)
+
+
+def add_weekly(result):
+    coverage = result.get("coverage",{})
+    partial = any(coverage.get(k) for k in ("unavailable","skipped","discontinuities"))
+    for period in result.get("reports",[])[2:4]:
+        for view in [period["overall"],*period["projects"]]:
+            view["weekly"] = weekly(period,view,partial,result.get("checkedAt",""))
+    return result
+
+
+def personal_analysis(db, project, personal):
+    """Personal data is kept by project and task, not by calendar week."""
+    from collections import Counter
+    tasks = [*personal["TASKS"],"일반"]
+    rows = []
+    for task in tasks:
+        votes = [v for v, in db.execute(
+            "SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5",
+            (project,task)) if v in (-1,0,1)]
+        uses = db.execute("SELECT model,effort,matched FROM personal_use WHERE project=? AND task=? "
+                          "ORDER BY rowid DESC LIMIT 20",(project,task)).fetchall()
+        if not (votes or uses):
+            continue
+        lines = [task]
+        if votes:
+            score = sum(votes)
+            effect = "한 단계 높게" if score>=2 else "한 단계 낮게" if score<=-2 else "유지"
+            lines.append(f'가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}')
+            lines.append("다음 요청의 평가 반영  "+effect)
+        if uses:
+            matches = sum(x[2]==1 for x in uses)
+            lines.append(f'추천 일치 {matches}/{len(uses)}건 ({matches/len(uses):.0%})')
+            common = Counter((m,e) for m,e,_ in uses if m in personal["MODELS"] and e in personal["EFFORTS"])
+            if common:
+                (m,e),count = common.most_common(1)[0]
+                lines.append(f'최다 사용  {m} {e} · {count}건')
+            if len(uses)>=5 and matches*2<len(uses):
+                lines.append("반복 불일치 · 선호 모델을 확인하세요.")
+        rows.append("\n".join(lines))
+    return "\n\n".join(rows) or "아직 저장된 평가와 비교 기록이 없습니다."
+
+
+def explain(core,home,data,payload):
+    sid = payload.get("sid")
+    stale = {"error":"추천이 바뀌었습니다. 최신 요청에서 다시 확인하세요."}
+    if not sid or "custom_recommendation" not in core:
+        return {"error":"추천 상세에는 본체 1.0.0 이상이 필요합니다."}
+    current = core["dashboard"](home,data,sid)[1]
+    if (not current or current.get("sid")!=sid or not current.get("advice")
+            or current.get("adviceStamp")!=payload.get("stamp")
+            or current["advice"]!=payload.get("choice")
+            or current.get("personalToken")!=payload.get("token")):
+        return stale
+    archive = core["archive"]
+    with closing(archive["readonly"](archive["latest_store"](home,"state"))) as meta:
+        row = meta.execute("SELECT cwd FROM threads WHERE id=? AND archived=0",(sid,)).fetchone()
+    if not row:
+        return stale
+    prefs = archive["preferences"](data,row[0],sid)
+    if not prefs.get("advice"):
+        return stale
+    generation,min_sol = prefs["advice"]
+    bounds = prefs.get("adviceBounds",(1,int(bool(min_sol)),2,0,2))
+    with closing(archive["readonly"](data/"notifications.sqlite3")) as db:
+        db.execute("BEGIN")
+        rec = db.execute("SELECT level FROM advice_context WHERE session=? AND generation=? AND stamp=?",
+                         (sid,generation,current["adviceStamp"])).fetchone()
+        if not rec or rec[0] not in core["DIFFICULTY"]:
+            return stale
+        level = rec[0]
+        policy = current["advicePolicy"]
+        plan = {"Plus":"plus","Pro":"pro"}.get(policy)
+        original = core["recommendation"](plan,level,False)[0]
+        styled = core["custom_recommendation"](plan,level,(bounds[0],0,2,0,2))[0]
+        bounded = core["custom_recommendation"](plan,level,bounds)[0]
+        models,efforts = core["MODELS"],core["RECOMMENDED_EFFORTS"]
+        lines = [f'{current["adviceDetail"]} · 난이도 {core["DIFFICULTY"].index(level)+1}/5',
+                 f'{policy} 정책 기본  {original}',f'{current["adviceStyle"]} 적용  {styled}',
+                 f'허용 범위  {models[bounds[1]]}~{models[bounds[2]]} · {efforts[bounds[3]]}~{efforts[bounds[4]]}',
+                 "범위 적용  "+bounded]
+        summary = "개인화가 꺼져 있습니다."
+        if current.get("personalEnabled"):
+            summary = "이 요청에 연결된 개인화 기록이 없습니다."
+        if current.get("personalToken"):
+            frozen = db.execute("SELECT project,task,shift,preferred FROM personal_current WHERE sid=? AND token=?",
+                                (sid,current["personalToken"])).fetchone()
+            if not frozen or frozen[0]!=current.get("projectKey"):
+                return stale
+            project,task,shift,preferred = frozen
+            lines.append(f'요청 당시 개인화  {task} · 보정 {shift:+d}')
+            if preferred in (0,1,2):
+                lines.append("모델 우선 지정  "+models[preferred])
+            if (shift or preferred>=0) and bounded==current["advice"]:
+                lines.append("허용 범위 안에서 보정 후에도 같은 설정입니다.")
+            summary = personal_analysis(db,project,core["personal"])
+        lines.append("최종 추천  "+current["advice"])
+        lines.append("신뢰도는 요청 단서의 명확성입니다. 정확도 확률은 아닙니다.")
+        return {"explanation":"\n".join(lines),"personalAnalysis":summary}
+
+
 def manage(home, dashboard, action, payload):
     data = home / "plugins/data/context-notifier-context-notifier-local"
     if action == "diagnose":
@@ -274,10 +414,13 @@ def manage(home, dashboard, action, payload):
                 return {"error":"요청이 변경됐습니다. 최신 추천을 확인하세요."}
         data.mkdir(parents=True,exist_ok=True)
         return core["personal"]["change"](data,payload)
+    if action=="explain":
+        return explain(core,home,data,payload)
     if action=="statistics":
         engine = dashboard.parent/"hooks/usage_stats.py"
         # Keep the original five periods available with older core installations.
-        return runpy.run_path(str(engine if engine.is_file() else ROOT/"statistics.py"))["report"](core,home,data,payload.get("sid"),automatic=payload.get("automatic") is True)
+        report = runpy.run_path(str(engine if engine.is_file() else ROOT/"statistics.py"))["report"]
+        return add_weekly(report(core,home,data,payload.get("sid"),automatic=payload.get("automatic") is True))
     if action=="project":
         return runpy.run_path(str(ROOT/"project.py"))["overview"](core,home,data,payload)
     if action=="chats":

@@ -40,7 +40,7 @@ namespace ContextNotifier {
     public RoutingStats routing;
     public UsageAnalysis analysis;
     public EfficiencyData efficiency;
-    public string label,projectKey;
+    public string label,projectKey,weekly;
     public long[] bars;
     public long?[] values;
     public int chats,requests;
@@ -61,7 +61,7 @@ namespace ContextNotifier {
     const int StatRows=4;
     Reply statistics;
     int statsPeriod=1,statsPage,insightTab;
-    readonly string[] insightTabs={"UsageView","CompareView","AdviceView","ModelView"};
+    readonly string[] insightTabs={"UsageView","CompareView","AdviceView","ModelView","WeekView"};
     TokenTotals statsFocus;
     bool StatsOpen {get {return Get<StackPanel>("Statistics").Visibility==Visibility.Visible;}}
     void InitStats() {
@@ -76,11 +76,15 @@ namespace ContextNotifier {
         });
         for(int i=0;i<6;i++){
             int index=i;
-            Click("Stats"+i,()=>{statsPeriod=index;statsPage=0;DrawStats();});
+            Click("Stats"+i,()=>{statsPeriod=index;statsPage=0;if(insightTab==4 && index!=2 && index!=3)insightTab=0;DrawStats();});
         }
         for(int i=0;i<insightTabs.Length;i++) {
             int tab=i;
-            Click(insightTabs[i],()=>{insightTab=tab;DrawStats();});
+            Click(insightTabs[i],()=>{
+                insightTab=tab;
+                if(tab==4 && statsPeriod!=3){statsPeriod=2;statsPage=0;}
+                DrawStats();
+            });
         }
         Click("StatsReset",()=>{statsFocus=null;DrawStats();});
         Click("StatsPrev",()=>{statsPage--;DrawStats();});
@@ -158,6 +162,7 @@ namespace ContextNotifier {
         DrawBars(slice,DateTime.ParseExact(periodData.first,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
         var e=slice.efficiency;
         DrawInsights(slice.analysis,periodData.overall.analysis!=null,slice.routing);
+        if(insightTab==4)DrawWeek(slice.weekly);
         Get<StackPanel>("Efficiency").Visibility=modern && insightTab==0?Visibility.Visible:Visibility.Collapsed;
         Get<TextBlock>("CacheRate").Text="캐시 입력  "+(e!=null && e.cachePct.HasValue?e.cachePct.Value.ToString("0.0")+"%":"—");
         var info=Get<TextBlock>("EfficiencyInfo");
@@ -218,6 +223,27 @@ namespace ContextNotifier {
             track.Children.Add(fill); line.Children.Add(track); rows.Add(line);
         }
     }
+    void DrawWeek(string text) {
+        var rows=Get<StackPanel>("InsightRows").Children;
+        if(String.IsNullOrEmpty(text)) {
+            rows.Add(InsightLine("이 주에 확인된 프로젝트 기록이 없습니다."));
+            return;
+        }
+        foreach(string line in text.Split('\n')) {
+            if(line.Length==0)continue;
+            bool title=line.StartsWith("주간 리포트") || line.StartsWith("직전 주 비교") || line.StartsWith("제안");
+            rows.Add(InsightLine(line,title));
+        }
+        var copy=new Button {Content="주간 리포트 복사",Margin=new Thickness(0,8,0,10),Padding=new Thickness(6,8,6,8),
+            ToolTip="채팅 제목과 프로젝트 이름은 포함하지 않습니다."};
+        copy.SetResourceReference(Control.BackgroundProperty,"Card");
+        WireHover(copy);
+        copy.Click+=(s,e)=>{
+            try { Clipboard.SetText(text.Replace("\n","\r\n")); Notice("주간 리포트를 복사했습니다."); }
+            catch(System.Runtime.InteropServices.ExternalException) { Notice("클립보드가 사용 중입니다."); }
+        };
+        rows.Add(copy);
+    }
     void DrawRouting(UIElementCollection rows, RoutingStats r) {
         if(r==null || r.models.Length==0) {
             rows.Add(InsightLine("이 기간에 확인된 모델 사용 기록이 없습니다."));return;
@@ -257,7 +283,7 @@ namespace ContextNotifier {
         }
         Get<StackPanel>("ChartArea").Visibility=Get<Border>("UsagePanel").Visibility=
             insightTab==0?Visibility.Visible:Visibility.Collapsed;
-        if(insightTab==0)return;
+        if(insightTab==0 || insightTab==4)return;
         if(insightTab==3){DrawRouting(rows,routing);return;}
         if(analysis==null)rows.Add(InsightLine("이 기간에 확인된 기록이 없습니다."));
         else if(insightTab==1) {

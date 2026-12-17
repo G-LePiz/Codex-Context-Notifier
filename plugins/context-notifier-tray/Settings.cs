@@ -19,7 +19,7 @@ namespace ContextNotifier {
     public string sid, ruleRevision, project;
     public Preferences options;
     public bool supportsWatch, supportsAdvice, supportsPersonal, personalEnabled;
-    public string optionsRevision, core, latestCore, latestTray, sha, diagnosis;
+    public string optionsRevision, core, latestCore, latestTray, sha, diagnosis, explanation, personalAnalysis;
     public bool supportsOptions, coreNew, trayNew;
  }
  public partial class Tray {
@@ -177,7 +177,43 @@ namespace ContextNotifier {
         MarkPersonal("BiasRow",d.personalBias);
         MarkPersonal("ModelRow",d.personalModel);
     }
+    string explanationKey;
+    string ExplanationKey(Sample d) {
+        if(d==null || String.IsNullOrEmpty(d.advice))return null;
+        return String.Join("|",d.sid,d.adviceStamp.ToString(),d.advice,d.advicePolicy,d.adviceStyle,
+            d.personalToken,d.personalVotes,d.personalUsage,d.personalNote,d.personalBias.ToString(),d.personalModel.ToString());
+    }
+    void HideExplanation() {
+        explanationKey=null;
+        Get<StackPanel>("ExplainBody").Visibility=Visibility.Collapsed;
+        Get<TextBlock>("ExplainText").Text=Get<TextBlock>("ProfileText").Text="";
+        Get<Button>("WhyAdvice").Content="추천 근거 상세 · 개인화 분석";
+    }
+    void ShowExplanation(Reply r) {
+        Get<TextBlock>("ExplainText").Text=r.explanation;
+        Get<TextBlock>("ProfileText").Text=r.personalAnalysis;
+        Get<StackPanel>("ExplainBody").Visibility=Visibility.Visible;
+        Get<Button>("WhyAdvice").Content="추천 근거 접기";
+    }
+    void ExplainAdvice() {
+        if(explanationKey!=null){HideExplanation();return;}
+        var d=current;
+        var key=ExplanationKey(d);
+        if(delayed || key==null || updating){Notice("조회가 끝난 뒤 다시 확인하세요.");return;}
+        explanationKey=key;
+        Get<Button>("WhyAdvice").Content="분석 중…";
+        Request("explain",r=>{
+            if(explanationKey!=key)return;
+            if(delayed || ExplanationKey(current)!=key || String.IsNullOrEmpty(r.explanation)) {
+                HideExplanation();
+                Notice(r.error??"요청이 변경됐습니다. 다시 확인하세요.");
+                return;
+            }
+            ShowExplanation(r);
+        },new {sid=d.sid,stamp=d.adviceStamp,choice=d.advice,token=d.personalToken});
+    }
     void SetupAdvice() {
+        Click("WhyAdvice",ExplainAdvice);
         SetupPersonal();
         Click("AdviceSettings",()=>Page("Advice"));
         Click("AdviceBack",()=>Page("General"));

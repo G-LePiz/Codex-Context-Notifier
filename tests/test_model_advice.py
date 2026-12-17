@@ -368,6 +368,56 @@ class AdviceTests(unittest.TestCase):
         return manager["manage"](self.home,PLUGINS/"context-notifier/dashboard.py","personal",
             dict(op=op,sid=s.get("sid"),token=s.get("personalToken"),value=value))
 
+    def explain(self,s):
+        return manager["manage"](self.home,PLUGINS/"context-notifier/dashboard.py","explain",
+            dict(sid=s["sid"],token=s.get("personalToken"),stamp=s["adviceStamp"],choice=s["advice"]))
+
+    def test_explain_bounds_and_stale(self):
+        self.options(suggest=True,minModel=1)
+        s=self.sample("세 줄 요약")
+        r=self.explain(s)
+        self.assertIn("범위 적용  Sol Low",r["explanation"])
+        self.assertIn("최종 추천  "+s["advice"],r["explanation"])
+        self.assertIn("꺼져",r["personalAnalysis"])
+        self.assertIn("error",self.explain(dict(s,adviceStamp=-1)))
+        self.assertIn("error",self.explain(dict(s,advice="Terra High")))
+
+    def test_explain_feedback_freeze_and_scope(self):
+        self.options(suggest=True)
+        self.personal("enable")
+        one=self.sample("세 줄 요약")
+        self.personal("vote",one,1)
+        two=self.sample("세 줄 요약")
+        self.personal("vote",two,1)
+        self.assertIn("error",self.explain(one))
+        result=self.explain(two)
+        self.assertIn("보정 +0",result["explanation"])
+        self.assertIn("한 단계 높게",result["personalAnalysis"])
+        three=self.sample("세 줄 요약")
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            core["personal"]["record"](db,dict(three,requestModel="Astra",requestEffort="High"))
+            db.execute("INSERT INTO personal_votes VALUES('hidden','other-project','검증',1)")
+        result=self.explain(three)
+        self.assertIn("보정 +1",result["explanation"])
+        self.assertIn("추천 일치 0/1건",result["personalAnalysis"])
+        self.assertNotIn("검증",result["personalAnalysis"])
+        for private in (three["sid"],three["personalToken"],str(self.home)):
+            self.assertNotIn(private,str(result))
+
+    def test_weekly_copy_and_empty(self):
+        period=dict(first="2026-12-14",last="2026-12-17")
+        view=dict(requests=5,chats=2,projectKey="private-id",label="private-project",
+                  values=[100],bars=[10,60,30,0],
+                  analysis=dict(baseline="2026-12-07 ~ 12-10 08:00",comparison=["직전 기록 없음"],
+                                ranking=[dict(title="private-chat",handoff=True)]),
+                  routing=dict(models=[dict(name="Sol",pct=60)],compared=4,same=2,matchPct=50))
+        text=manager["weekly"](period,view,True,"08:00")
+        for item in ("선택 프로젝트","부분 집계","12.15","60.0%","2/4건","활동 3일","인수인계"):
+            self.assertIn(item,text)
+        self.assertNotIn("private",text)
+        self.assertIn("없습니다",manager["weekly"](period,dict(requests=0),False,"08:00"))
+        self.assertIn("비교 기록 없음",manager["weekly"](period,dict(view,routing={}),False,"08:00"))
+
     def test_personal_feedback_and_reset(self):
         self.options(suggest=True)
         self.assertFalse(self.sample("세 줄 요약")["personalEnabled"])

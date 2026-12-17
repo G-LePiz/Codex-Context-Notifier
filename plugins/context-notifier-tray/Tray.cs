@@ -851,6 +851,7 @@ namespace ContextNotifier {
         comparison.Text=d.adviceComparison;
         comparison.Visibility=String.IsNullOrEmpty(d.adviceComparison)?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("AdviceDetail").Text=String.IsNullOrEmpty(d.adviceDetail)?"":"추천 근거  "+d.adviceDetail+(String.IsNullOrEmpty(d.advicePolicy)?"":" · "+d.advicePolicy+" 정책")+(String.IsNullOrEmpty(d.adviceStyle)?"":" · "+d.adviceStyle);
+        if(explanationKey!=null && (delayed || explanationKey!=ExplanationKey(d)))HideExplanation();
         PaintPersonal(d);
         var confidence=Get<TextBlock>("Confidence");
         confidence.Text=String.IsNullOrEmpty(d.adviceConfidence)?"":"신뢰도 "+d.adviceConfidence;
@@ -890,6 +891,7 @@ namespace ContextNotifier {
     }
     void Edit() { OpenEditor(false); }
     void OpenEditor(bool notes) {
+        HideExplanation();
         string sourceSid=current==null?null:current.sid;
         if(updating){++generation;updating=false;}
         Get<Button>("OpenStats").Visibility=Visibility.Collapsed;
