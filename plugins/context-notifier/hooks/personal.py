@@ -41,17 +41,30 @@ def rule(db, project, task, default):
 
 
 def pattern(db, project, task):
-    rows = db.execute("""SELECT u.model,u.effort,u.matched,p.model,p.effort
+    query = """SELECT u.model,u.effort,u.matched,p.model,p.effort
         FROM personal_use u LEFT JOIN personal_pattern p ON p.token=u.token
-        WHERE u.project=? AND u.task=? ORDER BY u.rowid DESC LIMIT 20""",(project,task)).fetchall()
-    if len(rows)<5:
+        WHERE u.project=?"""
+    limit = " ORDER BY u.rowid DESC LIMIT 20"
+    local = db.execute(query+" AND u.task=?"+limit,(project,task)).fetchall()
+    if not local:
+        return
+    sparse = len(local) < 5
+    rows = db.execute(query+limit,(project,)).fetchall() if sparse else local
+    if sparse and len(rows)<8:
         return
     (model,effort),count = Counter(r[:2] for r in rows).most_common(1)[0]
-    if model not in MODELS or effort not in EFFORTS or count*5<len(rows)*4:
+    if model not in MODELS or effort not in EFFORTS:
+        return
+    if sparse:
+        # A project trend may fill a small sample, never override contrary task evidence.
+        if (effort != "Medium" or count*10 < len(rows)*9 or
+                any(r[:2] != (model,effort) for r in local + rows[:3])):
+            return
+    elif count*5 < len(rows)*4:
         return
     # Keep a learned trend stable when earlier misses age out after successful corrections.
     evidence = sum(r[:2]==(model,effort) and (not r[2] or r[3:]==r[:2]) for r in rows)
-    if evidence>=3:
+    if evidence >= (4 if sparse else 3):
         return model,effort,count,len(rows)
 
 
@@ -72,9 +85,13 @@ def capture(db, sid, project):
     db.execute("INSERT INTO personal_current VALUES(?,hex(randomblob(16)),?,?,?,?)",
                (sid, project, task, rule(db, project, "", 0) + (score >= 2) - (score <= -2),
                 rule(db, project, task, -1)))
-    if level in (0,4,1) and intent in ("check","verify_result","task_check","general","edit","simple","explain") and not score:
+    # Preserve deep work, multi-file changes, failures and explicit feedback.
+    routine = level in (0,4,1) and intent in (
+        "check","verify_result","task_check","general","edit","simple","explain","implement","follow","resume")
+    analysis = level == 2 and intent in ("reason","task_check")
+    if not score and (routine or analysis):
         target = pattern(db,project,task)
-        if target:
+        if target and (not analysis or target[1] == "Medium"):
             db.execute("INSERT INTO personal_pattern SELECT token,?,?,?,? FROM personal_current WHERE sid=?",(*target,sid))
 
 
@@ -113,7 +130,7 @@ def profile(db, sid, choice, bounds):
             _,goal,hits,total = target
             index = EFFORTS.index(goal)
             if low<=index<=high and abs(index-EFFORTS.index(effort))==1:
-                calibration = f"반복 사용 {hits}/{total}건 · {model} {effort} → {model} {goal}"
+                calibration = f"프로젝트 내 반복 사용 {hits}/{total}건 · {model} {effort} → {model} {goal}"
                 effort = goal
     adjusted = model+" "+effort
     note = ""

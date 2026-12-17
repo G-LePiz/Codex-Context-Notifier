@@ -635,6 +635,59 @@ class AdviceTests(unittest.TestCase):
             db.execute("INSERT INTO personal_use VALUES('5','project','검증','Sol','Low',0)")
             self.assertIsNone(pattern())
 
+    def test_sparse_task_requires_consistent_local_and_project_usage(self):
+        personal=core["personal"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            personal["schema"](db)
+            def add(key,task,effort="Medium",project="p",match=0):
+                db.execute("INSERT INTO personal_use VALUES(?,?,?,'Astra',?,?)",
+                           (key,project,task,effort,match))
+            trend=lambda:personal["pattern"](db,"p","검증")
+            for i in range(7):
+                add(str(i),"일반")
+            add("other","검증",project="other")
+            self.assertIsNone(trend())
+            add("first","검증")
+            self.assertEqual(trend(),("Astra","Medium",8,8))
+            add("different","일반","High")
+            self.assertIsNone(trend())
+            for i in range(3):
+                add("more"+str(i),"일반")
+            self.assertEqual(trend(),("Astra","Medium",11,12))
+            add("conflict","검증","High")
+            for i in range(10):
+                add("last"+str(i),"일반")
+            self.assertIsNone(trend())
+            db.execute("DELETE FROM personal_use WHERE task='검증'")
+            self.assertIsNone(trend())
+
+    def test_extended_calibration_preserves_complexity_and_limits(self):
+        personal=core["personal"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            personal["schema"](db)
+            db.executescript("INSERT INTO personal_state VALUES(1,1); CREATE TABLE advice_context(session,reason,level);"
+                             "CREATE TABLE tray_recent(session); INSERT INTO tray_recent VALUES('s');")
+            def check(intent,level,expected,model="Astra",minimum=0):
+                db.execute("DELETE FROM advice_context")
+                db.execute("INSERT INTO advice_context VALUES('s',?,?)",(intent,level))
+                personal["capture"](db,"s","p")
+                advice,hint=personal["profile"](db,"s",model+" High",(2,0,2,minimum,2))
+                self.assertEqual(advice,model+" "+expected,intent)
+                self.assertEqual(bool(hint["personalCalibration"]),expected=="Medium")
+            for task in personal["TASKS"]:
+                for i in range(5):
+                    db.execute("INSERT INTO personal_use VALUES(?,'p',?,'Astra','Medium',0)",(task+str(i),task))
+            check("implement",1,"Medium")
+            check("reason",2,"Medium")
+            check("reason",2,"High",minimum=2)
+            check("reason",2,"High",model="Sol")
+            for reason in ("risk","delivery","wide_test","reason","failed_runs"):
+                check(reason,3,"High")
+            for reason in ("retry","wide","changed_files"):
+                check(reason,2,"High")
+            db.execute("INSERT INTO personal_votes VALUES('v','p','분석',1)")
+            check("reason",2,"High")
+
     def test_personal_scopes_and_caps(self):
         self.options(suggest=True)
         self.personal("enable")
