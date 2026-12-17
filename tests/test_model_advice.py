@@ -651,6 +651,38 @@ class AdviceTests(unittest.TestCase):
         self.options(suggest=False)
         self.assertNotIn("advicePolicy",self.sample())
 
+    def test_delayed_message_identity_and_skip_diagnostics(self):
+        from datetime import datetime, timezone
+        self.options(suggest=True)
+        sid=self.ids[0]
+        path=self.home/"sessions"/(sid+".jsonl")
+        core["notify"]["handle"](dict(hook_event_name="UserPromptSubmit",session_id=sid,
+            turn_id="verified",model="gpt-6.3-astra",prompt="정상적으로 동작하는지 확인해 줘.",
+            cwd=str(self.home),transcript_path=str(path)),self.data,self.home)
+        stamp=self.sample()["adviceStamp"]
+        def check(delay,turn="verified",owner=sid):
+            def at(delta):
+                return datetime.fromtimestamp(stamp+delta,timezone.utc).isoformat()
+            path.write_bytes(b"".join((json.dumps(x)+"\n").encode() for x in (
+                dict(type="turn_context",timestamp=at(-120),payload=dict(turn_id=turn,model="astra",effort="medium")),
+                dict(type="event_msg",timestamp=at(delay),payload=dict(type="item_completed",
+                     thread_id=owner,turn_id=turn,item=dict(type="UserMessage"))))))
+            return core["request"](self.home,"snapshot",[sid])
+        for delay in (3,11,180):
+            result=check(delay)
+            self.assertEqual(result["current"]["adviceStatus"],"요청 ID 일치")
+            self.assertEqual(result["current"]["requestEffort"],"Medium")
+            self.assertTrue(result["pending"][0]["advice"])
+        for result,reason in ((check(0,"different"),"요청 ID 불일치"),
+                              (check(0,owner=self.ids[1]),"대화 ID 불일치"),
+                              (check(11,None),"새 입력 감지")):
+            self.assertNotIn("advice",result["current"])
+            self.assertIn(reason,result["current"]["adviceStatus"])
+            self.assertEqual(result["pending"],[])
+        self.assertEqual(check(10,None)["current"]["adviceStatus"],"입력 시각 확인")
+        self.options(suggest=False)
+        self.assertIn("추천 꺼짐",self.sample()["adviceStatus"])
+
     def test_compare_latest_turn(self):
         from datetime import datetime, timezone, timedelta
         self.options(suggest=True)

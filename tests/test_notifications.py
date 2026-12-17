@@ -419,7 +419,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(report.count("자동 압축 완료"), 1)
         self.assertEqual(report.count("수동 압축 완료"), 1)
         self.assertIn("기록 없음", ask("알림 내역", "other"))
-        self.assertIn("본체 1.2.3", ask("컨텍스트 진단"))
+        self.assertIn("본체 1.2.4", ask("컨텍스트 진단"))
         ask("자동 보관 끄기")
         self.assertIn("자동 보관 꺼짐", ask("컨텍스트 진단"))
         self.assertNotIn(str(self.root), report)

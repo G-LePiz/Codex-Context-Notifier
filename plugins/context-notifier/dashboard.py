@@ -91,7 +91,7 @@ def custom_recommendation(plan, level, bounds):
     return f"{model} {effort}", policy
 
 
-def request_effort(lines, family, stamp, matched=None):
+def request_effort(lines, family, stamp, matched=None, expected=None):
     """Match only the latest local turn to the prompt hook, without retaining its text."""
     if not family or type(stamp) is not int:
         return None
@@ -112,14 +112,19 @@ def request_effort(lines, family, stamp, matched=None):
                         return None
                 if kind == "item_completed" and payload.get("item", {}).get("type") == "UserMessage":
                     sent = datetime.fromisoformat(record["timestamp"])
-                    if sent.tzinfo and abs(sent.timestamp()-stamp) <= 2:
+                    if sent.tzinfo and abs(sent.timestamp()-stamp) <= MESSAGE_LAG:
                         followup = True
                 continue
             if record["type"] != "turn_context":
                 continue
             when = datetime.fromisoformat(record["timestamp"])
-            if when.tzinfo is None or stamp+2 < when.timestamp() or (not followup and stamp-when.timestamp() > 90):
+            if expected and payload.get("turn_id") and payload["turn_id"]!=expected:
                 return None
+            if when.tzinfo is None:
+                return None
+            if not expected or not payload.get("turn_id"):
+                if stamp+2 < when.timestamp() or (not followup and stamp-when.timestamp() > 90):
+                    return None
             if payload["model"].lower().split("-")[-1] != family:
                 return None
             if matched is not None:
@@ -146,37 +151,63 @@ def comparison(model, effort, choice):
     return "추천과 일치" if (model, effort) == (target, target_effort) else " · ".join(labels)
 
 
-def model_hint(db, sid, rules, path, matched=None):
-    if not rules.get("advice"):
-        return {}
-    generation, min_sol = rules["advice"]
-    try:
-        row = db.execute("SELECT level,family,reason,stamp FROM advice_context WHERE session=? AND generation=?",
-                         (sid, generation)).fetchone()
-    except sqlite3.Error:
-        return {}
-    if not row or row[0] not in (0, 1, 2, 3, 4) or type(row[3]) is not int:
-        return {}
-    level, family, intent, stamp = row
-    lines = request_records(path)
-    # A newer verified input invalidates the previous recommendation even if no
-    # subsequent tool/stop hook has yet had a chance to repair the database.
+MESSAGE_LAG = 10
+
+
+def verify_input(lines, sid, expected, stamp):
+    """Return a diagnostic label and the verified turn, never message contents."""
     for line in reversed(lines):
-        if b'"UserMessage"' not in line[:320]:
+        if not any(k in line[:320] for k in (b'"UserMessage"',b'"turn_context"',b'"task_started"')):
             continue
         try:
             item = json.loads(line)
             payload = item["payload"]
-            if (item["type"]=="event_msg" and payload.get("type")=="item_completed"
-                    and payload.get("item",{}).get("type")=="UserMessage"):
-                if payload.get("thread_id",sid)!=sid or datetime.fromisoformat(item["timestamp"]).timestamp()>=stamp+3:
-                    return {}
-                break
+            message = (item["type"]=="event_msg" and payload.get("type")=="item_completed"
+                       and payload.get("item",{}).get("type")=="UserMessage")
+            if not message and not (item["type"]=="turn_context" or
+                    item["type"]=="event_msg" and payload.get("type")=="task_started"):
+                continue
+            if payload.get("thread_id",sid)!=sid:
+                return "생략 · 대화 ID 불일치",None
+            actual = payload.get("turn_id")
+            if expected and actual:
+                if not isinstance(actual,str) or actual!=expected:
+                    return "생략 · 요청 ID 불일치",None
+                return "요청 ID 일치",expected
+            if message:
+                when = datetime.fromisoformat(item["timestamp"])
+                if not when.tzinfo:
+                    return "생략 · 입력 시각 미확인",None
+                if when.timestamp()-stamp>MESSAGE_LAG:
+                    return "생략 · 새 입력 감지 (시간 기준)",None
+                return "입력 시각 확인",None
         except (ValueError,KeyError,TypeError,AttributeError,OverflowError,OSError,RecursionError):
-            continue
-    recovered = False
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
-        recovered = bool(db.execute("SELECT 1 FROM advice_turn WHERE session=? AND recovered=1",(sid,)).fetchone())
+            return "생략 · 요청 기록 확인 실패",None
+    return "훅 기록 기준",None
+
+
+def model_hint(db, sid, rules, path, matched=None):
+    if not rules.get("advice"):
+        return dict(adviceStatus="생략 · 추천 꺼짐")
+    generation, min_sol = rules["advice"]
+    try:
+        row = db.execute("SELECT level,family,reason,stamp FROM advice_context WHERE session=? AND generation=?",
+                         (sid, generation)).fetchone()
+        marker = None
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
+            marker = db.execute("SELECT turn,recovered FROM advice_turn WHERE session=?",(sid,)).fetchone()
+    except sqlite3.Error:
+        return dict(adviceStatus="생략 · 추천 기록 조회 실패")
+    if not row:
+        return dict(adviceStatus="생략 · 현재 설정의 추천 기록 없음")
+    if row[0] not in (0, 1, 2, 3, 4) or type(row[3]) is not int:
+        return dict(adviceStatus="생략 · 요청 분류 미확인")
+    level, family, intent, stamp = row
+    lines = request_records(path)
+    status, verified = verify_input(lines,sid,marker[0] if marker else None,stamp)
+    if status.startswith("생략"):
+        return dict(adviceStatus=status)
+    recovered = bool(marker and marker[1])
     bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
     choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
     try:
@@ -194,8 +225,8 @@ def model_hint(db, sid, rules, path, matched=None):
     confidence = ("낮음" if intent == "general" else
                   "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
                   else "보통")
-    effort = request_effort(lines, family, stamp, matched)
-    return dict(advice=choice, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+    effort = request_effort(lines, family, stamp, matched, verified)
+    return dict(advice=choice, adviceStatus=status, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
                 adviceComparison=comparison(source, effort, choice), **details)
 
@@ -288,7 +319,7 @@ def recent_advice(db, data, chats, pending, resolved):
             rules = archive["preferences"](data, cwd, sid)
             hint = model_hint(db, sid, rules, path)
             resolved[sid] = rules, hint
-            if hint:
+            if hint.get("advice"):
                 pending.append(dict(sid=sid, **hint))
         except (OSError, ValueError, TypeError, sqlite3.Error):
             continue

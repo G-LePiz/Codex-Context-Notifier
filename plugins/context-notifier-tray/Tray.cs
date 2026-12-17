@@ -27,7 +27,7 @@ namespace ContextNotifier {
     public int personalBias, personalModel;
     public int? personalVote;
     public string sid, title, time, compact;
-    public string advice, adviceConfidence, adviceStyle, advicePolicy, adviceDetail, requestModel, requestEffort, adviceComparison;
+    public string advice, adviceStatus, adviceConfidence, adviceStyle, advicePolicy, adviceDetail, requestModel, requestEffort, adviceComparison;
     public string Requested() {
         return (requestModel??"미확인")+" · "+(requestEffort??"미확인");
     }

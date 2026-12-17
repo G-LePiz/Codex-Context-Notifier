@@ -668,7 +668,7 @@ namespace ContextNotifier {
             }
             t.Press("UpdateTab"); t.Capture(export,"updates");
             t.Press("Diagnose"); t.Pump();
-            if(!t.Get<Button>("CopyDiagnosis").IsEnabled || !t.Get<TextBlock>("Diagnosis").Text.Contains("DB 검사"))
+            if(!t.Get<Button>("CopyDiagnosis").IsEnabled || !t.Get<TextBlock>("Diagnosis").Text.Contains("DB 검사") || !t.Get<TextBlock>("Diagnosis").Text.Contains("추천 표시"))
                 throw new Exception("Diagnostics "+t.Get<TextBlock>("Diagnosis").Text);
             t.Capture(export,"diagnostics");
             string savedCore=t.setting.core;
@@ -682,8 +682,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.3"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.2.4",latestTray="1.2.4"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.4"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.2.5",latestTray="1.2.5"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
