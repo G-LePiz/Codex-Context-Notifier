@@ -96,6 +96,36 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(self.screen()["sid"],self.ids[1])
         self.assertFalse(self.screen()["inputPreferred"])
 
+    def test_background_prompt_releases_screen_after_three_seconds(self):
+        self.sample("first",1)
+        self.route("/local/"+self.ids[1])
+        self.sample("background",0)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            stamp=db.execute("SELECT stamp FROM tray_input").fetchone()[0]
+        with patch("time.time",return_value=stamp+2):
+            self.assertTrue(self.screen()["inputPreferred"])
+        with patch("time.time",return_value=stamp+3):
+            view=core["request"](self.home,"snapshot",["@screen"])
+            self.assertTrue(view["current"]["screenMatched"])
+            self.assertEqual(view["choices"][0][0],self.ids[1])
+            self.assertEqual(core["request"](self.home,"snapshot",[])["current"]["sid"],self.ids[0])
+            self.assertEqual(self.sample()["sid"],self.ids[0])
+
+    def test_rapid_navigation_verifies_last_result(self):
+        select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
+        self.sample("first",0)
+        self.sample("second",1)
+        a,b=self.ids
+        def read(routes):
+            probe=unittest.mock.Mock(side_effect=routes)
+            with patch.dict(core["request"].__globals__,screen_thread=probe):
+                return select(core["request"],self.home,"@screen")
+        self.assertEqual(read([a,b,a,a,a])["current"]["sid"],a)
+        self.assertEqual(read([a,a,b,b,a,a,a])["current"]["sid"],a)
+        unstable=read([a,a,b,b,a,a,b])
+        self.assertTrue(unstable["navigating"])
+        self.assertIsNone(unstable["current"])
+
     def test_worker_missing_route_does_not_release_new_input(self):
         select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",1)
@@ -118,10 +148,10 @@ class AdviceTests(unittest.TestCase):
         select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",0)
         self.route("/local/"+self.ids[0])
-        probe = unittest.mock.Mock(side_effect=[self.ids[0],self.ids[0],self.ids[1],self.ids[1]])
+        probe = unittest.mock.Mock(side_effect=[self.ids[0],self.ids[0],self.ids[1],self.ids[1],self.ids[1]])
         with patch.dict(core["request"].__globals__,screen_thread=probe):
             result = select(core["request"],self.home,"@screen")
-        self.assertEqual(probe.call_count,4)
+        self.assertEqual(probe.call_count,5)
         self.assertEqual(result["current"]["sid"],self.ids[1])
 
     def test_diagnose_read_only_and_private(self):

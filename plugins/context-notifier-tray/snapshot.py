@@ -28,12 +28,18 @@ def read_selection(request, home, sid):
     # A transient locked/missing Desktop record must not release the input guard.
     # Use the core's validated recent list, never a cached title or an unchecked ID.
     before = route(home)
-    result = request(home, "snapshot", [sid] if before else [])
-    after = route(home)
-    if after != before:
-        # Navigation during a slow snapshot: retry once, without an unbounded loop.
-        result = request(home, "snapshot", [sid] if after else [])
-    return result
+    for attempt in range(3):
+        result = request(home, "snapshot", [sid] if before else [])
+        after = route(home)
+        sample = result.get("current") or {}
+        # Check the actual result too. A -> B -> A can happen during one read.
+        consistent = not sample.get("screenMatched") or sample.get("sid")==after
+        if after==before and consistent:
+            return result
+        before = after
+    # Continuous navigation: never present an unverified chat as the active one.
+    return {"current":None,"choices":[],"navigating":True,"pending":result.get("pending",[])}
+
 
 
 def serve(dashboard, home):

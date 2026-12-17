@@ -15,7 +15,7 @@ using Shapes=System.Windows.Shapes;
 namespace ContextNotifier {
  public partial class Tray {
     readonly DispatcherTimer hover=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
-    readonly DispatcherTimer background=new DispatcherTimer { Interval=TimeSpan.FromSeconds(5) };
+    readonly DispatcherTimer background=new DispatcherTimer { Interval=TimeSpan.FromSeconds(2) };
     Window mini;
     string version, iconKey, graphSid;
     Draw.Point hoverPoint;
@@ -148,8 +148,10 @@ namespace ContextNotifier {
         };
         background.Tick+=delegate {
             if(win.IsVisible || updating || disposed || DeferSnapshot())return;
-            // Keep the 5 s wake check. Skip two snapshots only on an idle desktop.
-            if(!mini.IsVisible && IdleDesktop() && ++idleTicks<3)return;
+            bool idle=!mini.IsVisible && IdleDesktop();
+            var interval=TimeSpan.FromSeconds(!idle && SelectionKey=="@screen"?2:5);
+            if(background.Interval!=interval)background.Interval=interval;
+            if(idle && ++idleTicks<3)return;
             idleTicks=0;
             Request("snapshot "+SelectionKey,r=>{
                 if(!win.IsVisible)UpdateMeter(ResolveReading(r));

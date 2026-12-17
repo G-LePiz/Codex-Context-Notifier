@@ -43,7 +43,7 @@ namespace ContextNotifier {
     public string[][] choices;
     public string revision, error, failure;
     public long? value;
-    public bool missing, saved;
+    public bool missing, saved, navigating;
     public Sample current;
     public Sample[] pending;
  }
@@ -458,7 +458,7 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? 2 : 5);
+            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? 1 : 5);
             if(win.IsVisible && (StatsOpen || Editing || pickerOpen) && !updating && !modal && !DeferSnapshot())
                 PollAlerts();
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
@@ -469,7 +469,7 @@ namespace ContextNotifier {
         };
         win.IsVisibleChanged+=delegate {
             if(win.IsVisible) {
-                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?2:5);
+                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?1:5);
                 timer.Start();
             } else timer.Stop();
         };
@@ -819,7 +819,7 @@ namespace ContextNotifier {
             AddChoice("","최근 입력 자동 선택");
             if(r.choices!=null)foreach(var c in r.choices)AddChoice(c[0],c[1]);
             Present(next);
-            Notice(r.error??(r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
+            Notice(r.error??(r.navigating?"채팅 전환 중입니다. 화면을 다시 확인합니다.":r.missing?"선택한 채팅이 목록에 없습니다. 다른 채팅을 선택하세요.":
                 current==null?"훅을 신뢰한 뒤 확인할 채팅에서 한 번 대화하세요.":
                 !current.used.HasValue?"최근 측정값이 없습니다. 다음 응답 후 다시 확인하세요.":""));
         });
@@ -859,7 +859,7 @@ namespace ContextNotifier {
         Get<TextBlock>("Mode").Text=SelectionLabel(d);
         Get<Button>("SelectChat").ToolTip=selected!=null?"직접 선택한 채팅입니다.":
             recentOnly?"마지막으로 메시지를 보낸 채팅입니다.":
-            d.inputPreferred?"화면 기록이 입력 전과 같아 방금 입력한 대화를 최대 2분간 표시합니다. 채팅을 전환하면 다시 화면을 따릅니다.":
+            d.inputPreferred?"화면 기록이 입력 전과 같아 방금 입력한 대화를 최대 3초간 표시합니다. 채팅을 전환하면 다시 화면을 따릅니다.":
             d.screenMatched?"Codex에서 마지막으로 연 로컬 채팅을 따라갑니다.":
             "현재 화면을 확인할 수 없어 최근 입력을 표시합니다. 화면 감지는 계속됩니다.";
         bool valid=d.used.HasValue && d.window>0;

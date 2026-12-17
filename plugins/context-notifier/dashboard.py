@@ -282,7 +282,9 @@ def prefer_input(db, recent, route):
         return False
     if not row or row == _released or row[0] != recent[0][0] or type(row[2]) not in (int,float):
         return False
-    if not 0 <= time.time()-row[2] < 120 or route != row[1] or route == row[0]:
+    if not route:
+        return False
+    if not 0 <= time.time()-row[2] < 3 or route != row[1] or route == row[0]:
         _released = row
         return False
     return bool(route)
@@ -382,8 +384,10 @@ def dashboard(home, data, selected=None, pending=None):
         if input_first:
             chat = chats[0]
         matched = follow and chat is not None and not input_first
-        if chat is not None and extra and not input_first:
-            chats.insert(0, chats.pop())
+        if chat is not None and (matched or extra) and not input_first:
+            # Reorder the displayed list only. Hook order remains the account anchor.
+            chats.remove(chat)
+            chats.insert(0, chat)
         if not selected or (follow and not matched):
             chat = next(iter(chats), None)
         choices = [(c[0], c[1]) for c in chats]
