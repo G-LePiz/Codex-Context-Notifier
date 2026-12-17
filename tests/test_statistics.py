@@ -208,6 +208,41 @@ class StatisticsTests(unittest.TestCase):
                 db.execute("INSERT INTO tray_recent VALUES(?)",(str(uuid4()),))
             self.assertIn("error", REPORT(CORE,self.home,self.data,None,self.now.timestamp(),automatic=True))
 
+    def test_unlisted_screen_confirms_owner_across_missing_inputs(self):
+        active,path=self.chat()
+        self.append(path,self.now,24,24)
+        self.append(self.path,self.now,15,15)
+        alien,private=self.chat(account=3)
+        other_user,other_path=self.chat(user=7)
+        self.append(private,self.now,500,500)
+        self.append(other_path,self.now,900,900)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as log,log:
+            log.executemany("INSERT INTO tray_recent VALUES(?)",[(str(uuid4()),) for _ in range(3)])
+        def run(screen,pin=None):
+            return REPORT(dict(CORE,screen_thread=lambda home:screen),self.home,self.data,pin,
+                          self.now.timestamp(),automatic=pin is None)
+        for pin in (None,self.sid):
+            result=run(active,pin)
+            self.assertEqual(result["coverage"]["accountSkipped"],3)
+            self.assertEqual(result["reports"][0]["overall"]["values"][0],39)
+            self.assertEqual(result["coverage"]["files"],2)
+            self.assertNotIn(active,json.dumps(result))
+        for invalid in (alien,other_user,None,str(uuid4()),self.chat(archive=1)[0]):
+            self.assertIn("error",run(invalid))
+        self.assertIn("error",run(active,alien))
+        self.assertIn("error",run(active,active))
+        self.meta.execute("UPDATE threads SET creator_user_id=NULL WHERE id=?",(self.sid,))
+        self.meta.commit()
+        self.assertIn("error",run(active))
+
+    def test_route_alone_cannot_choose_account(self):
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as log,log:
+            log.executemany("INSERT INTO tray_recent VALUES(?)",[(str(uuid4()),) for _ in range(12)])
+        result=REPORT(dict(CORE,screen_thread=lambda home:self.sid),self.home,self.data,None,
+                      self.now.timestamp(),automatic=True)
+        self.assertIn("error",result)
+        self.assertNotIn("reports",result)
+
     def test_unknown_owner_and_empty_period(self):
         self.assertFalse(self.report()["reports"][0]["projects"])
         self.meta.execute("UPDATE threads SET creator_user_id=NULL")

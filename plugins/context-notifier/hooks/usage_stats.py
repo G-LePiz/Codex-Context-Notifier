@@ -195,35 +195,52 @@ def samples(events, start, end, created, issues):
         yield pending, {"before":prior_size, "after":None}
 
 
-def sources(policy,home,data,sid,automatic,screen=None):
+class AccountError(ValueError):
+    pass
+
+
+def resolve_owner(db,recent,screen,sid,automatic):
+    """A route may corroborate an owner but may never supply one on its own."""
+    if not recent:
+        raise AccountError("최근 입력 기록이 없습니다. 로컬 채팅에서 메시지를 보낸 뒤 다시 열어 주세요.")
+    lookup = "SELECT creator_account_id,creator_user_id,archived FROM threads WHERE id=?"
+    skipped = 0
+    owner = None
+    for key in recent:
+        row = db.execute(lookup,(key,)).fetchone()
+        if row is None:
+            skipped += 1
+            continue
+        # A known thread with an incomplete identity can mark an account change.
+        if not all(row[:2]):
+            raise AccountError("최근 대화의 계정 또는 사용자 정보가 불완전합니다. 계정을 확인해 주세요.")
+        owner = row[:2]
+        break
+    if not owner:
+        raise AccountError("최근 입력과 일치하는 로컬 대화가 없습니다. 열린 채팅에서 다시 입력해 주세요.")
+    if skipped:
+        active = db.execute(lookup,(screen,)).fetchone() if screen else None
+        if not active or active[2]!=0 or not all(active[:2]):
+            raise AccountError("화면의 계정을 확인할 수 없습니다. 보관되지 않은 로컬 채팅을 열고 다시 시도하세요.")
+        if active[:2]!=owner:
+            raise AccountError("화면과 최근 입력의 계정 또는 사용자가 다릅니다. 현재 계정에서 다시 입력하세요.")
+    if not automatic:
+        pinned = db.execute(lookup,(sid,)).fetchone()
+        if sid not in recent or not pinned or pinned[2]!=0 or pinned[:2]!=owner:
+            raise AccountError("고정한 대화와 최근 입력의 계정을 함께 확인할 수 없습니다. 자동 선택으로 다시 시도하세요.")
+    return owner,skipped
+
+
+def sources(policy,home,data,sid,automatic,screen=None,coverage=None):
     state = policy["latest_store"](home,"state")
     if not state or (not automatic and not sid):
         raise ValueError("Missing account anchor")
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as db:
         db.execute("BEGIN")
         recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
-        # Older snapshot readers may skip a new rollout filename and fall back to an
-        # unrelated account. Derive automatic scope from hook order, never that fallback.
-        if not recent:
-            raise ValueError("No recent activity")
-        owner = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(recent[0],)).fetchone()
-        if owner is None and screen and screen in recent:
-            # A transient hook entry can be absent from threads. Require an independent
-            # active desktop route and agreement with the first surviving hook owner.
-            active = db.execute("""SELECT creator_account_id,creator_user_id FROM threads
-                WHERE id=? AND archived=0""",(screen,)).fetchone()
-            for candidate in recent[1:]:
-                row = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=?",(candidate,)).fetchone()
-                if row is not None:
-                    if row == active:
-                        owner = row
-                    break
-        if not owner or not all(owner):
-            raise ValueError("Unknown account")
-        if not automatic:
-            pinned = db.execute("SELECT creator_account_id,creator_user_id FROM threads WHERE id=? AND archived=0",(sid,)).fetchone()
-            if sid not in recent or pinned!=owner:
-                raise ValueError("Account changed")
+        owner,skipped = resolve_owner(db,recent,screen,sid,automatic)
+        if coverage is not None:
+            coverage["accountSkipped"] = skipped
         columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
         conditions = ["creator_account_id=?", "creator_user_id=?"]
         if "source" in columns:
@@ -463,11 +480,14 @@ def report(core,home,data,sid,now=None,automatic=False):
     now = time.time() if now is None else now
     today = datetime.fromtimestamp(now).date()
     monday = today-timedelta(days=today.weekday())
+    issues = dict(files=0,compressed=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
     try:
-        rows = sources(core["archive"],home,data,sid,automatic,core["screen_thread"](home) if "screen_thread" in core else None)
+        screen = core["screen_thread"](home) if "screen_thread" in core else None
+        rows = sources(core["archive"],home,data,sid,automatic,screen,issues)
+    except AccountError as exc:
+        return {"error":str(exc)}
     except (ValueError,sqlite3.Error):
         return {"error":"최근 채팅에서 계정을 확인한 후 다시 열어 주세요."}
-    issues = dict(files=0,compressed=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
     periods = [(today,today,24),(today-timedelta(days=6),today,7),
                (monday,today,today.weekday()+1),(monday-timedelta(days=7),monday-timedelta(days=1),7),
                (today-timedelta(days=29),today,30),(today.replace(day=1),today,today.day)]
@@ -598,6 +618,8 @@ def describe(result,selection,cwd):
         title += " · 현재 프로젝트"
     lines = ["컨텍스트 알림 · 플러그인 집계", title]
     c = result["coverage"]
+    if c.get("accountSkipped"):
+        lines.append("계정 확인 · 화면과 최근 입력 일치")
     if c.get("compressed"):
         lines.append(f'압축 기록 {c["compressed"]}개 포함')
     if c["unavailable"] or c["skipped"] or c["discontinuities"]:
