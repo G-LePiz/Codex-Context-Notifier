@@ -97,6 +97,41 @@ namespace ContextNotifier {
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using(var output=File.Create(Path.Combine(dir,key+".png"))) encoder.Save(output);
     }
+    void CheckMonitors() {
+        options.widget=true;
+        options.widgetOpacity=100;
+        InitWidget();
+        int count=0;
+        foreach(var screen in System.Windows.Forms.Screen.AllScreens) {
+            int number=MonitorNumber(screen);
+            if(number<=0)throw new Exception("Display number");
+            for(int mode=0;mode<3;mode++) {
+                options.widgetDisplay=number;
+                options.widgetMode=mode;
+                ResetPlacement();
+                for(int i=0;i<12;i++) {
+                    LocateWidget();Pump(250);
+                    if(widget.IsVisible && widget.Opacity>0 && !checkingSpace)break;
+                }
+                Pump(400);
+                var hwnd=new System.Windows.Interop.WindowInteropHelper(widget).Handle;
+                var box=Area(hwnd);
+                var bar=Area(WidgetTaskbar());
+                var point=new System.Drawing.Point(box.Left+box.Width/2,box.Top+box.Height/2);
+                bool hit=hwnd!=IntPtr.Zero && GetAncestor(WindowFromPoint(point),2)==hwnd;
+                Console.WriteLine("Display {0} mode {1} actual {2} bar {3} box {4} hit {5} visible {6} dpi {7}",
+                    number,mode,activeWidgetMode,bar,box,hit,widget.IsVisible,GetDpiForWindow(WidgetTaskbar()));
+                if(!hit || !widget.IsVisible || widget.Opacity<=0 || !screen.Bounds.Contains(box) ||
+                   !bar.Contains(box) || mode!=activeWidgetMode || box.Width!=(int)Math.Round(WidgetWidth(mode)*GetDpiForWindow(WidgetTaskbar())/96.0))
+                    throw new Exception("Physical widget placement");
+            }
+            count++;
+        }
+        if(count<2)throw new Exception("Two monitors required");
+        options.widgetDisplay=9999;
+        if(WidgetTaskbar()!=FindWindow("Shell_TrayWnd",null))throw new Exception("Missing display fallback");
+        Console.WriteLine("Physical display checks passed");
+    }
     void CheckWidget() {
         var bar=new System.Drawing.Rectangle(0,1392,3440,48);
         var tray=new System.Drawing.Rectangle(2818,1392,622,48);
@@ -332,6 +367,7 @@ namespace ContextNotifier {
     void Press(string name) { Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     public static void Check(string path,string runtime,string dashboard,string export) {
         using(var t=new Tray(path,runtime,dashboard)) {
+            if(Environment.GetEnvironmentVariable("TRAY_TEST_MONITORS")=="1"){ t.CheckMonitors(); return; }
             // External focus changes during capture must not dismiss the test window.
             t.win.Deactivated-=t.OnDeactivated;
             t.desktopFolder=Path.Combine(export,"Desktop Test");
