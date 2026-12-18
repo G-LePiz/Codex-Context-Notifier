@@ -66,6 +66,8 @@ class WindowProbe:
             if len(raw)>8192 or not raw.endswith(b"\n"):
                 raise ValueError("invalid UIA response")
             value=json.loads(raw)
+            if isinstance(value,dict) and isinstance(value.get("header"),str):
+                return {"header":value["header"]}
             return value if isinstance(value,str) else None
         except (OSError,ValueError,subprocess.SubprocessError):
             self.close()
@@ -85,7 +87,12 @@ def read_selection(request, home, sid, probe=None):
     combined = request.__globals__.get("screen_snapshot")
     for attempt in range(3):
         if callable(combined):
-            active = resolve(home, probe()) if callable(resolve) and probe else None
+            label = probe() if callable(resolve) and probe else None
+            if isinstance(label,dict):
+                key = resolve(home,label.get("header"))
+                active = {"header":key} if request.__globals__.get("HEADER_SELECTION") else key
+            else:
+                active = resolve(home,label) if label else None
             result, before, stable = combined(home, before, active)
             if stable:
                 return result

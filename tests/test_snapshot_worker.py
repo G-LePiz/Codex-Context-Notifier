@@ -52,6 +52,15 @@ class WorkerTests(unittest.TestCase):
             self.assertIsNone(selection.read())
             self.assertEqual(find.call_count,4)
 
+    @unittest.skipUnless(sys.platform=="win32", "Windows header")
+    def test_only_visible_stable_title(self):
+        read=runpy.run_path(str(TRAY/"window_selection.py"))["active_row"]
+        classes="conversation-header-control text-conversation-title"
+        for visible,title,expected in [(True,"A",{"header":"A"}),(False,"A",None),(True,"B",None)]:
+            with patch.dict(read.__globals__,visible=lambda e:visible,
+                            prop=Mock(side_effect=[classes,"A",title])):
+                self.assertEqual(read(1),expected)
+
     def test_source_replacement_and_error_privacy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

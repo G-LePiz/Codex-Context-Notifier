@@ -110,6 +110,8 @@ def render(home):
         view.execute("INSERT INTO settings VALUES('desktop-last-route-v1',?)",
                      (json.dumps({"route":"/local/00000000-0000-4000-8000-000000b42e11"}),))
     os.environ["CODEX_HOME"] = str(home)
+    # Fictional profile has a fixture route and no corresponding desktop window.
+    os.environ["CONTEXT_NOTIFIER_SYNTHETIC"] = "1"
     runpy.run_path(str(PLUGIN/"tray.pyw"))["run"](ROOT/"tests/TrayChecks.cs", home)
     if os.environ.get("REPORT_CAPTURES"):
         for name in ("dashboard.png","compact.png","search.png","launch.png","weekly.png","explain.png","analysis.png","diagnostics.png","routing.png","preferences.png","model-comparison.png","statistics.png","statistics-project.png","updates.png","comparison.png","advice.png","settings.png"):

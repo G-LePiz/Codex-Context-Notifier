@@ -297,14 +297,19 @@ def input_record(db, recent):
         return row
 
 
-def choose_screen(row, route, window, valid, previous):
+HEADER_SELECTION = True
+
+
+def choose_screen(row, route, window, valid, previous, header=False):
     if not row or row[0] not in valid:
         return window or route, False, None
     # A late route or sidebar change can look exactly like navigation.
     # Keep observing during the guard, including after a reader restart.
     age = time.time() - row[2]
     guarded = -2 <= age < 30
-    agreed = window if window and window == route and age >= 30 else None
+    # A title from the visible conversation is stronger than a stored route.
+    # The same stale sidebar and route can repeat indefinitely without a switch.
+    agreed = None
     if previous and previous[0] == row:
         _, last_route, last_window, chosen, confirmed, pending = previous
     else:
@@ -315,22 +320,33 @@ def choose_screen(row, route, window, valid, previous):
         changed = window
     elif route and route != last_route:
         changed = route
+    if header:
+        changed = None
+        if window and not guarded:
+            agreed = ("header",window)
+    elif confirmed and confirmed[0] == "header":
+        # Ignore a delayed route on the first failed header probe.
+        changed = None
+    elif not guarded and pending and pending == window == route:
+        agreed = ("switch",pending)
     if guarded:
         chosen = row[0]
         pending = changed or pending
     else:
         if agreed and agreed == confirmed:
-            chosen = agreed
-        elif changed:
+            chosen = agreed[1]
+        elif changed and not agreed:
             chosen = changed
-        elif pending and not agreed and (window or route) == pending and not (window and route):
+        elif pending and not header and not agreed and (window or route) == pending and not (window and route):
             # A single source changed during protection and is still visible.
             chosen = pending
-        pending = None
+        if not agreed or header or chosen == pending:
+            pending = None
     if chosen not in valid:
         chosen = row[0]
-    state = (row, route or last_route, window or last_window, chosen, agreed, pending)
-    preferred = chosen == row[0] and chosen != window and chosen != route
+    state = (row, route or last_route, None if header else window or last_window,
+             chosen, agreed, pending)
+    preferred = chosen == row[0] and chosen != window and (header or chosen != route)
     return chosen, preferred, state
 
 
@@ -428,6 +444,9 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
         follow = selected == SCREEN
         target = screen_thread(home) if follow else selected
         sidebar = observation.get("window") if observation is not None else None
+        header = isinstance(sidebar,dict)
+        if header:
+            sidebar = sidebar.get("header")
         if observation is not None:
             observation["route"] = target
         row_input = input_record(db, recent) if follow else None
@@ -485,13 +504,13 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
                         row_input = (fallback, row_input[1], row_input[2])
             route = target if target in valid else None
             sidebar = sidebar if sidebar in valid else None
-            target, input_first, state = choose_screen(row_input, route, sidebar, valid, previous)
+            target, input_first, state = choose_screen(row_input, route, sidebar, valid, previous, header)
             if observation is None:
                 _selection = state
             else:
                 observation["state"] = state
         chat = next((c for c in chats if c[0] == target), None)
-        matched = follow and chat is not None and target in (route, sidebar)
+        matched = follow and chat is not None and (target == sidebar or (not header and target == route))
         if chat is not None and (follow or target in extra):
             # Reorder the displayed list only. Hook order remains the account anchor.
             chats.remove(chat)
@@ -523,7 +542,10 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
         selectionReason=("직접 고정" if selected else "최근 입력 순서") if not follow else (
             "입력 후 30초 보호" if input_first and -2 <= time.time()-row_input[2] < 30 else
+            "본문 제목 식별 불가 · 선택 유지" if header and not sidebar else
+            "본문 제목 재확인" if header and sidebar != sid else
             "입력 우선 · 화면 전환 확인 대기" if input_first else
+            "본문 대화 제목 확인" if header and sid == sidebar else
             "창과 경로 일치" if sid == sidebar == route else
             "접근성 창 선택" if sid == sidebar else "저장 경로" if sid == route else
             "직전 선택 유지" if state and state[3] == sid else "화면 미확인 · 최근 입력"),

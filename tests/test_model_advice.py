@@ -104,7 +104,7 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(self.screen()["sid"],self.ids[0])
         self.assertTrue(self.screen()["inputPreferred"])
 
-    def test_cold_reader_requires_consecutive_agreement(self):
+    def test_repeated_stale_sidebar_and_route_do_not_prove_switch(self):
         a,b=self.ids
         row=(a,b,10)
         state=None
@@ -117,10 +117,42 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(read(40,b),a)
         self.assertEqual(read(41,None),a)
         self.assertEqual(read(42,b),a)
-        self.assertEqual(read(43,b),b)
+        self.assertEqual(read(43,b),a)
+        self.assertEqual(read(3600,b),a)
         row=(a,b,44)
         self.assertEqual(read(44,b),a)
         self.assertEqual(read(500,None),a)
+
+    def test_header_overrides_stale_route_and_rechecks_switch(self):
+        a,b=self.ids
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.executemany("UPDATE threads SET name=? WHERE id=?",[("A",a),("B",b)])
+        self.route("/local/"+b)
+        self.sample("new",0)
+        select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
+        def read(title):
+            result=select(core["request"],self.home,"@screen",lambda:{"header":title} if title else None)
+            self.assertEqual(result["current"]["sid"],result["choices"][0][0])
+            return result["current"]["sid"]
+        self.assertEqual([read("B"),read("B")],[a,a])
+        self.after_guard()
+        self.assertEqual([read("A"),read("A")],[a,a])
+        self.route("/local/"+a)
+        self.assertEqual(read("A"),a)
+        self.route("/local/"+b)
+        self.assertEqual(read(None),a)
+        self.assertEqual([read("A"),read("B"),read("A")],[a,a,a])
+        self.route("/local/"+a)
+        self.assertEqual([read("B"),read("B")],[a,b])
+        self.assertEqual([read("A"),read("A")],[b,a])
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name='B'")
+        self.route("/local/"+b)
+        self.assertEqual([read("B"),read("B")],[a,a])
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name='A' WHERE id=?",(a,))
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(b,))
+        self.assertEqual([read("B"),read("B")],[a,a])
 
     def test_retained_advice_outside_recent_and_bounded(self):
         a,b=self.ids
@@ -872,7 +904,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.2","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.3","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

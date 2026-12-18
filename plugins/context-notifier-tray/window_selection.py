@@ -78,7 +78,25 @@ def prop(element,key,cached=True):
         auto.VariantClear(c.byref(value))
 
 
+def header_class(classes):
+    return {"text-conversation-title","conversation-header-control"} <= set(classes.split())
+
+
+def visible(element):
+    value=Variant()
+    invoke(element,10,c.c_int(30022),c.pointer(value))  # UIA_IsOffscreenPropertyId
+    try:
+        return value.vt==11 and not value.val
+    finally:
+        auto.VariantClear(c.byref(value))
+
+
 def active_row(element):
+    if header_class(prop(element,CLASS,False)):
+        title=prop(element,NAME,False)
+        if title and len(title)<=512 and visible(element) and title==prop(element,NAME,False):
+            return {"header":title}
+        return None
     if 'current=page' not in prop(element,ARIA,False).split(';'):
         return None
     classes=prop(element,CLASS,False)
@@ -106,22 +124,29 @@ def find_row(api,hwnd):
         invoke(items,3,c.pointer(count))
         if not 0<count.value<=15000:
             return None
-        selected=None
+        selected=header=None
+        ambiguous=False
         for index in range(count.value):
             element=get(items,4,c.c_int(index))
             try:
+                classes=prop(element,CLASS)
+                if header_class(classes) and visible(element):
+                    if header is not None:
+                        return None
+                    header=index
                 if 'current=page' not in prop(element,ARIA).split(';'):
                     continue
-                classes=prop(element,CLASS)
                 if 'sidebar-item' not in classes.split() or 'sidebar-thread-selected' not in classes:
                     continue
                 if selected is not None:
-                    return None
+                    ambiguous=True
                 selected=index
             finally:
                 if element:
                     invoke(element,2,ret=c.c_ulong)
-        if selected is not None:
+        if header is not None:
+            return get(items,4,c.c_int(header))
+        if selected is not None and not ambiguous:
             return get(items,4,c.c_int(selected))
     finally:
         for obj in reversed(objects):
@@ -153,7 +178,7 @@ class Selection:
             return None
         self.row=find_row(self.api,hwnd)
         self.hwnd=hwnd
-        self.expires=time.monotonic()+15
+        self.expires=time.monotonic()+3
         if self.row:
             title=active_row(self.row)
             if hwnd==codex_window():
