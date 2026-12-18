@@ -68,6 +68,7 @@ def render(home):
             notes.execute("INSERT INTO notes VALUES(?,?,?)",("00000000-0000-4000-8000-000000b42e10",
                 now.isoformat(timespec="seconds"),"목적 · 로그인 화면 개선\n완료 · 입력값 검증과 오류 문구 정리\n다음 작업 · 모바일 화면에서 동작 확인"))
         db.execute("CREATE TABLE recommendation_log(turn_hash TEXT PRIMARY KEY,stamp INTEGER,choice TEXT)")
+        db.execute("CREATE TABLE recommendation_metrics(turn_hash TEXT PRIMARY KEY,version,baseline,task)")
         # Archived fixture threads exercise statistics without changing recent project lists.
         for i,label in enumerate(["라임 스튜디오","예약 서비스","고객 포털","리포트 자동화","사내 도구"]):
             key="00000000-0000-4000-8000-000000ba005"+str(i)
@@ -90,6 +91,9 @@ def render(home):
                     choice = model.title()+" "+("Medium" if i==0 and day%2 else effort.title())
                     db.execute("INSERT INTO recommendation_log VALUES(?,?,?)",
                         (hashlib.sha256((key+"\0"+turn).encode()).hexdigest(),int(now.timestamp()),choice))
+                    db.execute("INSERT INTO recommendation_metrics VALUES(?,?,?,?)",
+                        (hashlib.sha256((key+"\0"+turn).encode()).hexdigest(),
+                         "1.2.11" if day>=3 else "1.2.12",model.title()+" Medium","검증"))
                     last=dict(total_tokens=amount,input_tokens=amount-1500,output_tokens=1500,
                               cached_input_tokens=amount-28000,reasoning_output_tokens=400)
                     info=dict(total_token_usage=dict(total_tokens=total),last_token_usage=last)

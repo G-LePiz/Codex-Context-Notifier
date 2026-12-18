@@ -33,6 +33,7 @@ namespace ContextNotifier {
     public SettingShare[] models,efforts;
     public int turns,compared,same,higher,lower,mixed,missing;
     public double? matchPct;
+    public string[] performance;
     public long eligible;
     public long[] scenario;
  }
@@ -263,6 +264,21 @@ namespace ContextNotifier {
         block.Children.Add(InsightLine("추천 일치율  "+r.matchPct.Value.ToString("0.0")+"%    "+Num(r.same)+" / "+Num(r.compared)+"건",true));
         block.Children.Add(InsightLine("추천보다 높음 "+Num(r.higher)+"  ·  낮음 "+Num(r.lower)+"  ·  혼합 "+Num(r.mixed)));
         block.Children.Add(InsightLine("식별된 요청 "+Num(r.turns)+"건 중 추천이 연결된 요청 기준"));
+        if(r.performance!=null) {
+            StackPanel section=block;
+            foreach(string line in r.performance) {
+                bool heading=line=="버전별 추천 일치율" || line=="개인화 보정 효과" ||
+                    line=="최근 완료 요청" || line=="작업별 추천 일치율";
+                if(heading) {
+                    section=new StackPanel();
+                    var panel=new Border{Child=section,Padding=new Thickness(12,9,12,10),
+                        Margin=new Thickness(0,5,0,5),CornerRadius=new CornerRadius(12)};
+                    panel.SetResourceReference(Border.BackgroundProperty,"Card");
+                    rows.Add(panel);
+                }
+                section.Children.Add(InsightLine(line,heading));
+            }
+        }
         rows.Add(InsightLine("추론 토큰 절약 시나리오",true));
         if(r.scenario==null)rows.Add(InsightLine("같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰이 확인되지 않았습니다."));
         else {

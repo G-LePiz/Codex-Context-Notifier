@@ -95,6 +95,39 @@ class StatisticsTests(unittest.TestCase):
         self.assertEqual(query,(0,None,"routing"))
         self.assertIn("25.0%",STATS["describe"](result,query,None))
 
+        self.assertIn("버전 미상  25.0% (1/4) · 버전 간 비교 제외",r["performance"])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("CREATE TABLE recommendation_metrics(turn_hash PRIMARY KEY,version,baseline,task)")
+            for turn,version,baseline in [("a","1.2.9","Astra High"),("b","1.2.12","Sol High"),
+                                          ("c","1.2.12",None)]:
+                db.execute("INSERT INTO recommendation_metrics VALUES(?,?,?,?)",
+                           (CORE["turn_key"](self.sid,turn),version,baseline,"검증"))
+        result=self.report()
+        for view in (result["reports"][0]["overall"],result["reports"][0]["projects"][0]):
+            r=view["routing"]
+            lines="\n".join(r["performance"])
+            self.assertEqual(r["compared"],4)
+            for expected in ("v1.2.9  0.0% (0/1)","v1.2.12  50.0% (1/2) · 이전 대비 +50.0%p",
+                             "버전 미상  0.0% (0/1)","보정 전 50.0% (1/2) → 최종 50.0% (1/2)",
+                             "불일치 → 일치 1건 · 일치 → 불일치 1건","검증  33.3% (1/3)",
+                             "모델 50.0% (2/4) · 추론 25.0% (1/4)","표본 부족 (4/10)"):
+                self.assertIn(expected,lines)
+        for phrase in ("추천 성과","버전별 추천 일치율","개인화 보정 효과"):
+            q=STATS["query"]("오늘 "+phrase+" 알려줘")
+            self.assertEqual(q,(0,None,"routing"))
+            self.assertIn("보정 전 50.0%",STATS["describe"](result,q,None))
+
+    def test_recent_completed_order_and_invalid_details(self):
+        rows=[((i,i,"1.2.12",None,"개발"),"Sol High","Sol High" if i>=90 else "Sol Low")
+              for i in reversed(range(100))]
+        rows.append(((0,0,"private","secret","secret"),"Sol Low","Sol Medium"))
+        lines="\n".join(STATS["performance"](rows))
+        self.assertIn("최근 10건  100.0% (10/10)",lines)
+        self.assertIn("최근 50건  20.0% (10/50)",lines)
+        self.assertIn("최근 100건  10.0% (10/100)",lines)
+        self.assertNotIn("private",lines)
+        self.assertNotIn("secret",lines)
+
     def test_no_recommendations_no_savings_estimate(self):
         self.append(self.path,self.now,80,80)
         r=self.report()["reports"][0]["overall"]["routing"]

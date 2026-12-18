@@ -313,6 +313,96 @@ def past_choices(policy, data, now):
         return {}
 
 
+def performance_records(policy, data, now):
+    """Use the completion stamp for recent-N ordering, including legacy rows."""
+    try:
+        with closing(policy["readonly"](data/"notifications.sqlite3")) as db:
+            has_metrics = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recommendation_metrics'").fetchone()
+            fields = "m.version,m.baseline,m.task" if has_metrics else "NULL,NULL,NULL"
+            join = " LEFT JOIN recommendation_metrics m USING(turn_hash)" if has_metrics else ""
+            sql = ("SELECT l.turn_hash,l.stamp,l.rowid,"+fields+" FROM recommendation_log l"+join+
+                   " WHERE l.stamp BETWEEN ? AND ?")
+            return {key: (stamp,seq,version,baseline,task)
+                    for key,stamp,seq,version,baseline,task in db.execute(sql,(now-31*86400,now))}
+    except sqlite3.Error:
+        return {}
+
+
+def rate(hits, count):
+    return f"{hits/count:.1%} ({hits}/{count})" if count else "집계 대기"
+
+
+def performance(rows):
+    if not rows:
+        return []
+    versions, tasks = defaultdict(list), defaultdict(list)
+    recent, paired = [], []
+    effects = defaultdict(list)
+    models = efforts = 0
+    for record, actual, target in rows:
+        stamp,seq,version,baseline,task = record
+        model,effort = actual.split()
+        models += model == target.split()[0]
+        efforts += effort == target.split()[1]
+        same = actual == target
+        if not isinstance(version,str) or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}",version):
+            version = None
+        versions[version].append(same)
+        if task in ("요약·편집","설명","검증","개발","오류 해결","분석","일반"):
+            tasks[task].append(same)
+        recent.append((stamp,seq,same))
+        if isinstance(baseline,str) and re.fullmatch(r"(Terra|Sol|Astra) (Low|Medium|High)",baseline):
+            paired.append((baseline==actual,same,baseline!=target))
+            if version:
+                effects[version].append(paired[-1])
+    n = len(rows)
+    lines = [f"모델 {rate(models,n)} · 추론 {rate(efforts,n)}",
+             f"모델 불일치 {n-models}건 · 추론 불일치 {n-efforts}건 (중복 가능)",
+             "버전별 추천 일치율"]
+    previous = None
+    for version in sorted((v for v in versions if v),key=lambda v:tuple(map(int,v.split(".")))):
+        samples = versions[version]
+        pct = 100*sum(samples)/len(samples)
+        change = "" if previous is None else f" · 이전 대비 {pct-previous:+.1f}%p"
+        lines.append(f"v{version}  {rate(sum(samples),len(samples))}"+change)
+        if effects[version]:
+            pairs = effects[version]
+            lines.append(f"  개인화 {len(pairs)}건 · {sum(a for a,b,c in pairs)/len(pairs):.1%} → {sum(b for a,b,c in pairs)/len(pairs):.1%}")
+        previous = pct
+    if None in versions:
+        legacy = versions[None]
+        lines.append(f"버전 미상  {rate(sum(legacy),len(legacy))} · 버전 간 비교 제외")
+        if previous is not None:
+            lines.append(f"최신 표시 버전과 미상 기록의 차이 {previous-100*sum(legacy)/len(legacy):+.1f}%p")
+    if len(versions)-int(None in versions)<2:
+        lines.append("버전이 확인된 두 그룹이 쌓이면 차이를 표시합니다.")
+    lines.append("개인화 보정 효과")
+    if paired:
+        before = sum(a for a,b,c in paired)
+        after = sum(b for a,b,c in paired)
+        count = len(paired)
+        gain = sum(not a and b for a,b,c in paired)
+        loss = sum(a and not b for a,b,c in paired)
+        changed = sum(c for a,b,c in paired)
+        lines.extend([f"보정 전 {rate(before,count)} → 최종 {rate(after,count)}",
+                      f"일치율 변화 {(after-before)*100/count:+.1f}%p · 설정 변경 {changed}건",
+                      f"불일치 → 일치 {gain}건 · 일치 → 불일치 {loss}건",
+                      f"동일 요청 {count}건 비교 · 보정 전 기록 없음 {n-count}건 제외"])
+    else:
+        lines.append("집계 대기 · 개인화가 켜진 상태에서 완료한 새 요청부터 비교합니다.")
+    lines.append("최근 완료 요청")
+    recency = [same for _,_,same in sorted(recent,reverse=True)]
+    for limit in (10,50,100):
+        lines.append(f"최근 {limit}건  {rate(sum(recency[:limit]),limit)}" if n>=limit else
+                     f"최근 {limit}건  표본 부족 ({n}/{limit})")
+    if tasks:
+        lines.append("작업별 추천 일치율")
+        for task,samples in sorted(tasks.items()):
+            lines.append(f"{task}  {rate(sum(samples),len(samples))}")
+    lines.append("10건 미만은 참고용입니다. 일치율은 실제 사용 설정을 기준으로 합니다.")
+    return lines
+
+
 class Routing:
     def __init__(self):
         self.models = defaultdict(int)
@@ -320,8 +410,9 @@ class Routing:
         self.seen = set()
         self.compared = self.same = self.higher = self.lower = self.mixed = 0
         self.eligible = self.missing = 0
+        self.results = []
 
-    def add(self, values, key, target):
+    def add(self, values, key, target, record=None):
         _, model, effort = getattr(values,"context",None) or (None,"미확인","미확인")
         self.models[model] += values[0]
         self.efforts[effort] += values[0]
@@ -340,6 +431,7 @@ class Routing:
         b = efforts.index(effort)-efforts.index(parts[1])
         if first:
             self.compared += 1
+            self.results.append((record or (0,0,None,None,None),model+" "+effort,target))
             if a*b<0:
                 self.mixed += 1
             elif a>0 or b>0:
@@ -363,7 +455,7 @@ class Routing:
         return dict(models=shares(self.models), efforts=shares(self.efforts), turns=len(self.seen),
                     compared=self.compared, same=self.same, higher=self.higher, lower=self.lower, mixed=self.mixed,
                     matchPct=round(100*self.same/self.compared,1) if self.compared else None,
-                    eligible=self.eligible, missing=self.missing,
+                    performance=performance(self.results), eligible=self.eligible, missing=self.missing,
                     scenario=[(self.eligible*n+50)//100 for n in (10,25)] if self.eligible else None)
 
 
@@ -503,6 +595,7 @@ def report(core,home,data,sid,now=None,automatic=False):
     chats = [defaultdict(dict) for _ in periods]
     old_chats = [defaultdict(dict) for _ in periods]
     choices = past_choices(core["archive"], data, now)
+    metrics = performance_records(core["archive"],data,now)
     routing = [defaultdict(Routing) for _ in periods]
     for project,key,stamp,values in collect(core,home,rows,now,issues):
         context = getattr(values,"context",None)
@@ -514,8 +607,8 @@ def report(core,home,data,sid,now=None,automatic=False):
                 group,details = groups[i],chats[i]
                 index = stamp.hour if i==0 else (day-first).days
                 if not isinstance(values,dict):
-                    routing[i][None].add(values,turn,target)
-                    routing[i][project].add(values,turn,target)
+                    routing[i][None].add(values,turn,target,metrics.get(turn))
+                    routing[i][project].add(values,turn,target,metrics.get(turn))
             elif windows[i] and windows[i][0]<=day and stamp<=windows[i][1]:
                 group,details = prior[i],old_chats[i]
                 index = 0
@@ -565,7 +658,7 @@ ANALYSIS = re.compile(
     r"(?P<period>오늘|최근7일|이번주|지난주|최근30일|이번달)?"
     r"(?P<project>현재프로젝트|이프로젝트)?(?:에서|의)?"
     r"(?:(?P<rank>토큰(?:을)?(?:가장|제일)?많이(?:사용하는|쓴|쓰는|사용한)채팅(?:방)?|채팅(?:방)?별(?:토큰)?사용량(?:순위)?|토큰사용량순위)"
-    r"|(?P<routing>모델별사용량|모델사용통계|추천일치율|절약효과분석|추론수준별사용량)"
+    r"|(?P<routing>모델별사용량|모델사용통계|추천성과|버전별추천일치율|개인화보정효과|추천일치율|절약효과분석|추론수준별사용량)"
     r"|(?P<tips>토큰(?:을)?낭비하는부분이있는지(?:분석)?|토큰(?:사용량)?(?:을)?줄이려면어떻게해야해|토큰(?:사용)?최적화(?:추천)?|토큰절약방법)"
     r"|(?P<handoff>새채팅으로넘어가는게좋은채팅(?:방)?|인수인계추천채팅(?:방)?|새채팅추천))"
     r"(?:을|를)?(?:좀)?(?:알려줘|보여줘|해줘|알려주세요|해주세요|보여주세요|추천해줘)?")
@@ -658,6 +751,7 @@ def describe(result,selection,cwd):
             if r["compared"]:
                 lines.append(f'모델·추론 추천 일치율 {r["matchPct"]}% ({r["same"]}/{r["compared"]}건) · 식별된 요청 {r["turns"]}건')
                 lines.append(f'추천보다 높음 {r["higher"]}건 · 낮음 {r["lower"]}건 · 혼합 {r["mixed"]}건')
+                lines.extend(r.get("performance",[]))
                 if r["scenario"]:
                     lines.append(f'같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰 {r["eligible"]:,}개 기준')
                     lines.append(f'[가정] 10% 감소 시 {r["scenario"][0]:,}개 · 25% 감소 시 {r["scenario"][1]:,}개. 실제 절감량은 확인할 수 없습니다.')

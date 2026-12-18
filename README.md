@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.2.11 · 본체 1.2.11 / Windows 트레이 1.2.11** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.2.12 · 본체 1.2.12 / Windows 트레이 1.2.12** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.2.11 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.2.11 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.11) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.2.12 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.2.12 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.12) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 ## Windows에서 트레이 다시 열기
 
@@ -32,7 +32,11 @@ Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면
 
 **Windows 키**를 누르고 **컨텍스트 알림**을 검색하세요. 이미 실행 중이면 기존 창이 열립니다. 바탕화면과 시작 메뉴에서 파란색 C와 주황색 점이 있는 아이콘을 찾으세요.
 
-**v1.2.11에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+**v1.2.12에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+
+### v1.2.12의 추천 성과 분석
+
+**트레이 → 통계 → 모델·절약**에서 기간과 프로젝트를 선택하세요. 버전별 추천 일치율, 개인화 보정 전후의 변화, 최근 완료 요청 추세를 확인할 수 있습니다. 채팅에서는 “최근 30일 추천 성과 알려줘”라고 요청하세요.
 
 ### v1.2.11의 개인화 추천
 
@@ -233,21 +237,21 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 <a id="upgrade-v1"></a>
 
-본체와 트레이를 모두 1.2.11로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
+본체와 트레이를 모두 1.2.12로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.2.11로 업데이트하기
+#### 1. 초기 버전에서 v1.2.12로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.2.11로 업데이트해 줘.
+정식 버전 v1.2.12로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.11
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.12
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -267,13 +271,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.11
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.2.11과 트레이 1.2.11 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.2.12과 트레이 1.2.12 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.2.11과 트레이 1.2.11로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.2.12과 트레이 1.2.12로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -293,7 +297,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.2.11 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.2.12 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -507,15 +511,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.2.11을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.11)의 **ContextNotifier-v1.2.11-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.2.12을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.2.12)의 **ContextNotifier-v1.2.12-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.2.11-pinned.zip'
+$zip = 'ContextNotifier-v1.2.12-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.2.11'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.2.12'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -589,7 +593,7 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.2.11의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.2.12의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
@@ -597,13 +601,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
     if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
-    git -C $dir fetch --no-tags origin refs/tags/v1.2.11
+    git -C $dir fetch --no-tags origin refs/tags/v1.2.12
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
     if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
     git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch v1.2.11 --single-branch $repo $dir
+    git clone --sparse --branch v1.2.12 --single-branch $repo $dir
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir switch -c main
 }
@@ -742,6 +746,10 @@ codex plugin add context-notifier@context-notifier-local
 
 기간과 프로젝트를 선택하면 각 모델과 추론 수준이 처리한 토큰 수와 전체 처리량에서 차지하는 비율이 표시됩니다. 요청에 연결된 모델·추론 정보를 찾지 못하면 미확인으로 합산합니다. 한 요청에서 여러 사용량 기록이 생겨도 추천 비교는 기간 내 요청당 한 번만 셉니다.
 
+- **버전별 비교**는 완료 시점에 최종 추천을 계산한 본체 버전을 기준으로 합니다. 기간 안에 기록이 있는 버전을 번호순으로 비교하고 변화 폭은 퍼센트포인트(%p)로 표시합니다. 기존 이력은 ‘버전 미상’으로 남겨 두며 최신 표시 버전과의 차이는 참고용입니다. 버전별 작업 구성이 다를 수 있어 차이가 곧 업데이트의 효과를 뜻하지는 않습니다.
+- **개인화 보정 효과**는 같은 요청에서 구독 정책·추천 성향·허용 범위를 적용한 설정과 개인화 후 최종 설정을 각각 실제 사용 설정과 비교합니다. 두 설정이 모두 있는 요청만 포함하며, 설정이 유지된 경우도 분모에 포함합니다. 불일치가 해소된 건수와 새로 생긴 건수를 구분합니다.
+- **추세 및 작업 유형**은 선택한 기간과 프로젝트 내에서 계산합니다. 최근 10·50·100건은 추천 완료 시각 순으로 집계하고 건수가 모자라면 표본 부족을 표시합니다. 작업 유형을 기록하지 않은 과거 요청은 유형별 분석에서 제외합니다. 일치율은 답변 품질이나 절약량을 측정하지 않습니다.
+- **로컬 기록**은 기존 요청 해시에 본체 버전, 작업 분류, 개인화 적용 전 설정을 연결합니다. 원문이나 경로는 추가 저장하지 않습니다. 기존 추천 이력과 함께 31일을 넘긴 기록은 다음 추천 저장 시 정리합니다.
 - **추천 일치율**은 사용 기록과 완료 시점의 추천을 연결할 수 있고 두 항목 모두 비교 가능한 요청 중 모델과 추론 수준이 모두 일치한 비율입니다. 한쪽은 높고 다른 쪽은 낮으면 혼합입니다. 기록이 없는 기간은 집계 대기로 표시합니다. 과거 추천을 지금 설정으로 다시 만들지 않습니다.
 - **절약 시나리오**는 모델은 같고 추론 수준이 추천보다 높았던 요청의 추론 출력 토큰만 사용합니다. 해당 토큰이 10% 또는 25% 줄어든다고 가정해 반올림합니다. 실제 절약량, 비용이나 구독 잔여량을 예측하는 값은 아닙니다.
 - 추천을 켜면 응답 완료 시 기존 로컬 알림 DB에 채팅과 요청 ID를 결합한 해시, 기록 시각, 추천 설정만 추가합니다. 최근 31일만 조회하고 다음 기록 시 31일이 지난 항목을 삭제합니다. 추천을 끄면 새 추천 기록은 중단되며 과거 통계는 조회할 수 있습니다.

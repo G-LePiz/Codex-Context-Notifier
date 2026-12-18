@@ -451,6 +451,8 @@ namespace ContextNotifier {
             if(t.insightTab!=3 || routing==null || routing.compared!=35 || routing.higher!=3 ||
                 routing.eligible!=1200 || routing.scenario[1]!=300 || insight.Count<10)
                 throw new Exception("Routing and savings");
+            if(routing.performance==null || !Array.Exists(routing.performance,x=>x.Contains("이전 대비")) ||
+                !Array.Exists(routing.performance,x=>x.Contains("보정 전 ")))throw new Exception("Recommendation performance");
             t.Capture(export,"routing");
             t.Press("WeekView");t.Pump();
             if(t.statsPeriod!=2 || t.insightTab!=4 || !((TextBlock)insight[0]).Text.Contains("주간 리포트"))
@@ -713,7 +715,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.11"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.12"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.3.0",latestTray="1.3.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

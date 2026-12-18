@@ -210,6 +210,7 @@ def model_hint(db, sid, rules, path, matched=None):
     recovered = bool(marker and marker[1])
     bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
     choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
+    before_personal = choice
     try:
         choice, details = personal["profile"](db, sid, choice, bounds)
     except (sqlite3.Error, ValueError, TypeError, IndexError):
@@ -226,7 +227,8 @@ def model_hint(db, sid, rules, path, matched=None):
                   "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
                   else "보통")
     effort = request_effort(lines, family, stamp, matched, verified)
-    return dict(advice=choice, adviceStatus=status, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+    task = next((name for name,codes in personal["TASKS"].items() if intent in codes), "일반")
+    return dict(advice=choice, adviceBaseline=before_personal, adviceTask=task, adviceStatus=status, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
                 adviceComparison=comparison(source, effort, choice), **details)
 
@@ -256,7 +258,19 @@ def record_recommendation(db, home, event, rules):
             turn_hash TEXT PRIMARY KEY, stamp INTEGER NOT NULL, choice TEXT NOT NULL)""")
         db.execute("DELETE FROM recommendation_log WHERE stamp < ?", (now-31*86400,))
         inserted = db.execute("INSERT OR IGNORE INTO recommendation_log VALUES(?,?,?)", (key, now, hint["advice"]))
+        # Keep the original three-column log readable by older installations.
+        db.execute("""CREATE TABLE IF NOT EXISTS recommendation_metrics(
+            turn_hash TEXT PRIMARY KEY, version TEXT, baseline TEXT, task TEXT)""")
+        db.execute("""DELETE FROM recommendation_metrics WHERE turn_hash NOT IN
+            (SELECT turn_hash FROM recommendation_log)""")
         if inserted.rowcount:
+            try:
+                version = json.loads((HOOKS.parent/"plugin.json").read_bytes())["version"]
+            except (OSError, ValueError, TypeError, KeyError):
+                version = None
+            db.execute("INSERT OR REPLACE INTO recommendation_metrics VALUES(?,?,?,?)",
+                       (key, version, hint["adviceBaseline"] if hint.get("personalToken") else None,
+                        hint["adviceTask"]))
             try:
                 personal["record"](db, hint)
             except sqlite3.Error:
