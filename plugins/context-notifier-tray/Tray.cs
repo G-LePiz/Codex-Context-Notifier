@@ -875,7 +875,7 @@ namespace ContextNotifier {
         Get<TextBlock>("Mode").Text=SelectionLabel(d);
         Get<Button>("SelectChat").ToolTip=selected!=null?"직접 선택한 채팅입니다.":
             recentOnly?"마지막으로 메시지를 보낸 채팅입니다.":
-            d.inputPreferred?"메시지를 보낸 대화를 표시합니다. 다른 채팅으로 전환한 것이 확인되면 화면을 따릅니다.":
+            d.inputPreferred?"입력 후 30초 동안 메시지를 보낸 대화를 유지합니다. 바로 전환하려면 대화를 직접 선택하세요.":
             d.windowMatched?"Codex 창의 선택 표시와 같은 계정의 대화 제목을 확인했습니다.":
             d.screenMatched?"창 선택을 확인하지 못해 Codex의 마지막 로컬 채팅 기록을 사용합니다.":
             "현재 화면을 확인할 수 없어 최근 입력을 표시합니다. 화면 감지는 계속됩니다.";

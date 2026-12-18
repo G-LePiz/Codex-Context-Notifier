@@ -300,24 +300,36 @@ def input_record(db, recent):
 def choose_screen(row, route, window, valid, previous):
     if not row or row[0] not in valid:
         return window or route, False, None
-    # A cold reader may have missed the switch. Require two consecutive
-    # matching observations from both sources, never elapsed time alone.
-    agreed = window if window and window == route and time.time()-row[2] >= 30 else None
+    # A late route or sidebar change can look exactly like navigation.
+    # Keep observing during the guard, including after a reader restart.
+    age = time.time() - row[2]
+    guarded = -2 <= age < 30
+    agreed = window if window and window == route and age >= 30 else None
     if previous and previous[0] == row:
-        _, last_route, last_window, chosen, confirmed = previous
+        _, last_route, last_window, chosen, confirmed, pending = previous
     else:
-        confirmed = None
-        # The first sidebar sample may predate the prompt. It is a baseline.
         last_route, last_window, chosen = row[1] or route, None, row[0]
-    if agreed and agreed == confirmed:
-        chosen = agreed
-    elif window and last_window and window != last_window:
-        chosen = window
+        confirmed = pending = None
+    changed = None
+    if window and last_window and window != last_window:
+        changed = window
     elif route and route != last_route:
-        chosen = route
+        changed = route
+    if guarded:
+        chosen = row[0]
+        pending = changed or pending
+    else:
+        if agreed and agreed == confirmed:
+            chosen = agreed
+        elif changed:
+            chosen = changed
+        elif pending and not agreed and (window or route) == pending and not (window and route):
+            # A single source changed during protection and is still visible.
+            chosen = pending
+        pending = None
     if chosen not in valid:
         chosen = row[0]
-    state = (row, route or last_route, window or last_window, chosen, agreed)
+    state = (row, route or last_route, window or last_window, chosen, agreed, pending)
     preferred = chosen == row[0] and chosen != window and chosen != route
     return chosen, preferred, state
 
@@ -510,7 +522,8 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
         selectionReason=("직접 고정" if selected else "최근 입력 순서") if not follow else (
-            "입력 보호 · 화면 전환 확인 대기" if input_first else
+            "입력 후 30초 보호" if input_first and -2 <= time.time()-row_input[2] < 30 else
+            "입력 우선 · 화면 전환 확인 대기" if input_first else
             "창과 경로 일치" if sid == sidebar == route else
             "접근성 창 선택" if sid == sidebar else "저장 경로" if sid == route else
             "직전 선택 유지" if state and state[3] == sid else "화면 미확인 · 최근 입력"),

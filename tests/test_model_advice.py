@@ -50,6 +50,11 @@ class AdviceTests(unittest.TestCase):
             db.execute("INSERT OR REPLACE INTO settings VALUES(?, 'desktop-last-route-v1',?)",
                        (scope, json.dumps({"route":value})))
 
+    def after_guard(self):
+        # Navigation-only cases start after the explicit input hold.
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db, db:
+            db.execute("UPDATE tray_input SET stamp=stamp-35")
+
     def screen(self):
         return core["request"](self.home, "snapshot", ["@screen"])["current"]
 
@@ -57,6 +62,7 @@ class AdviceTests(unittest.TestCase):
         self.options(suggest=True)
         self.route("/local/"+self.ids[1])
         self.sample("세 줄로 요약해 줘", 1)
+        self.after_guard()
         self.route("/local/"+self.ids[0])
         for target in ("@screen",self.ids[0],str(uuid4())):
             result = core["request"](self.home,"snapshot",[target])
@@ -80,6 +86,7 @@ class AdviceTests(unittest.TestCase):
         self.sample("first",1)
         self.route("/local/"+self.ids[1])
         self.sample("new prompt",0)
+        self.after_guard()
         now=self.screen()
         self.assertEqual(now["sid"],self.ids[0])
         self.assertTrue(now["inputPreferred"])
@@ -134,6 +141,7 @@ class AdviceTests(unittest.TestCase):
         more(31)
         self.route("/local/"+b)
         self.sample("another",1)
+        self.after_guard()
         self.route("/local/"+a)
         view=self.screen()
         self.assertEqual(view["sid"],a)
@@ -150,6 +158,37 @@ class AdviceTests(unittest.TestCase):
             for table in ("advice_context","advice_turn","personal_current"):
                 self.assertEqual(db.execute("SELECT count(*) FROM "+table).fetchone()[0],128,table)
                 self.assertFalse(db.execute("SELECT 1 FROM "+table+" WHERE "+("sid" if table=="personal_current" else "session")+"=?",(a,)).fetchone())
+
+    def test_early_route_and_window_changes_cannot_steal_input(self):
+        a,b=self.ids
+        row=(a,a,100)
+        for route,window in ((b,None),(None,b),(b,b)):
+            with self.subTest(route=route,window=window):
+                state=None
+                for second,r,w in [(14,a,a),(18,route,window),(24,route,window),(29.99,route,window)]:
+                    with patch("time.time",return_value=100+second):
+                        selected,_,state=core["choose_screen"](row,r,w,{a,b},state)
+                    self.assertEqual(selected,a)
+                with patch("time.time",return_value=130):
+                    _,_,state=core["choose_screen"](row,route,window,{a,b},state)
+                with patch("time.time",return_value=132):
+                    self.assertEqual(core["choose_screen"](row,route,window,{a,b},state)[0],b)
+
+    def test_early_input_restart_pin_and_replacement(self):
+        a,b=self.ids
+        self.route("/local/"+a)
+        self.sample("first")
+        self.route("/local/"+b)
+        for _ in range(2):
+            with patch.dict(core["request"].__globals__,_selection=None):
+                snap=core["request"](self.home,"snapshot",["@screen"])
+                self.assertEqual(snap["current"]["sid"],a)
+                self.assertEqual(snap["choices"][0][0],a)
+                self.assertIn("30초",snap["current"]["selectionReason"])
+                self.assertEqual(self.sample(index=1)["sid"],b)
+        self.sample("second",1)
+        self.route("/local/"+a)
+        self.assertEqual(self.screen()["sid"],b)
 
     def test_elapsed_time_is_not_navigation(self):
         self.sample("first",1)
@@ -180,6 +219,7 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(read("Second")["sid"],self.ids[0])
         self.assertEqual(read(None)["sid"],self.ids[0])
         self.assertEqual(read("Second")["sid"],self.ids[0])
+        self.after_guard()
         self.assertTrue(read("Visible")["windowMatched"])
         self.assertEqual(read("Second")["sid"],self.ids[1])
         self.sample("again",0)
@@ -213,6 +253,7 @@ class AdviceTests(unittest.TestCase):
             db.executemany("UPDATE threads SET name=? WHERE id=?",[("A",a),("B",b)])
         self.route("/local/"+a)
         self.sample("new",0)
+        self.after_guard()
         def read(title):
             return select(core["request"],self.home,"@screen",lambda:title)["current"]["sid"]
         self.assertEqual(read("B"),a)
@@ -235,6 +276,7 @@ class AdviceTests(unittest.TestCase):
         a,b=self.ids
         self.route("/local/"+b)
         self.sample("local",0)
+        self.after_guard()
         def transient():
             with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
                 key=str(uuid4())
@@ -255,6 +297,7 @@ class AdviceTests(unittest.TestCase):
         self.sample("first",0)
         self.route("/local/"+self.ids[1])
         self.sample("second",1)
+        self.after_guard()
         a,b=self.ids
         def read(routes):
             probe=unittest.mock.Mock(side_effect=routes)
@@ -271,6 +314,7 @@ class AdviceTests(unittest.TestCase):
         self.sample("first",1)
         self.route("/local/"+self.ids[1])
         self.sample("new",0)
+        self.after_guard()
         def read():
             return select(core["request"],self.home,"@screen")["current"]
         self.assertTrue(read()["inputPreferred"])
@@ -286,6 +330,7 @@ class AdviceTests(unittest.TestCase):
 
     def test_unknown_initial_route_is_not_proof_of_navigation(self):
         self.sample("prompt",0)
+        self.after_guard()
         self.route("/local/"+self.ids[1])
         self.assertTrue(self.screen()["inputPreferred"])
         self.assertEqual(self.screen()["sid"],self.ids[0])
@@ -298,6 +343,7 @@ class AdviceTests(unittest.TestCase):
         self.route("/local/"+self.ids[0])
         select = runpy.run_path(str(PLUGINS / "context-notifier-tray/snapshot.py"))["read_selection"]
         self.sample("first",0)
+        self.after_guard()
         self.route("/local/"+self.ids[0])
         probe = unittest.mock.Mock(side_effect=[self.ids[0],self.ids[0],self.ids[1],self.ids[1],self.ids[1]])
         with patch.dict(core["request"].__globals__,screen_thread=probe):
@@ -355,6 +401,7 @@ class AdviceTests(unittest.TestCase):
 
     def test_screen_switch_without_prompt(self):
         self.sample("test", 1)
+        self.after_guard()
         self.assertFalse(self.screen()["screenMatched"])
         for sid in (self.ids[0], self.ids[1], self.ids[0]):
             self.route("/local/"+sid)
@@ -383,6 +430,7 @@ class AdviceTests(unittest.TestCase):
 
     def test_screen_extended_filename_requires_matching_header(self):
         self.sample("test",1)
+        self.after_guard()
         sid = self.ids[0]
         self.route("/local/"+sid)
         path = self.home/"sessions"/("rollout-"+sid+"-extra.jsonl")
@@ -824,7 +872,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.1","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.2","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)
