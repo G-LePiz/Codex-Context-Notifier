@@ -882,6 +882,42 @@ class AdviceTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT session FROM tray_input").fetchone()[0],self.ids[1])
             self.assertEqual(db.execute("SELECT count(*) FROM recommendation_log").fetchone()[0],1)
 
+    def test_delayed_submission_keeps_latest_and_advice(self):
+        import time
+        self.options(suggest=True)
+        now=time.time()
+        self.sample("newer",1)
+        # Simulate a hook that started before the other writer acquired SQLite.
+        real_time=time.time
+        with patch("time.time",side_effect=iter([now-5]+[real_time()]*1000)):
+            self.sample("older",0)
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT session FROM tray_input").fetchone()[0],self.ids[1])
+            self.assertEqual(db.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 1").fetchone()[0],self.ids[1])
+            self.assertEqual(db.execute("SELECT count(*) FROM advice_context").fetchone()[0],2)
+
+    def test_gap_diagnosis_dedup_and_recovery(self):
+        self.options(suggest=True)
+        sid=self.ids[0]
+        path=self.home/"sessions"/(sid+".jsonl")
+        self.sample("private")
+        event=dict(hook_event_name="Stop",session_id=sid,turn_id="gap-key",
+                   transcript_path=str(path),cwd=str(self.home))
+        def stop():
+            core["notify"]["handle"](event,self.data,self.home)
+            return manager["diagnostics"](self.data)["diagnosis"]
+        for _ in range(2):
+            d=stop()
+            self.assertIn("설정 1",d)
+            self.assertNotIn("gap-key",d)
+        from datetime import datetime,timezone
+        path.write_text(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),type="turn_context",
+            payload=dict(turn_id="gap-key",model="gpt-6.3-astra",effort="high")))+"\n")
+        d=stop()
+        self.assertIn("추천 저장  1건",d)
+        self.assertIn("설정 0",d)
+        self.assertNotIn(b"gap-key",(self.data/"notifications.sqlite3").read_bytes())
+
     def test_stop_records_verified_recommendation_only_once(self):
         from datetime import datetime, timezone
         self.options(suggest=True)
@@ -904,7 +940,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.3","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.4","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

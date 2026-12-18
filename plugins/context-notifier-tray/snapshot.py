@@ -5,6 +5,7 @@ from pathlib import Path
 import runpy
 import sqlite3
 import sys
+import time
 import subprocess
 
 
@@ -145,6 +146,7 @@ def serve_requests(dashboard, home, probe):
         return [(s.st_mtime_ns, s.st_size, s.st_ino) for s in (p.stat() for p in sources)]
 
     revision = request = None
+    samples = missing = slow = 0
     for line in sys.stdin.buffer:
         try:
             sid = line.strip().decode("ascii")
@@ -159,7 +161,21 @@ def serve_requests(dashboard, home, probe):
                 revision = current
             if sid!="@screen":
                 probe.close()
-            result = read_selection(request, home, sid, probe)
+            start = time.monotonic()
+            for attempt in range(2):
+                try:
+                    result = read_selection(request, home, sid, probe)
+                    break
+                except sqlite3.OperationalError as exc:
+                    if attempt or failure(exc)!="busy" or time.monotonic()-start>1.25:
+                        raise
+                    time.sleep(.04)
+            if sid=="@screen":
+                samples += 1
+                current_sample = result.get("current") or {}
+                missing += int(not current_sample.get("windowVerified",current_sample.get("windowMatched")))
+                slow += int(time.monotonic()-start>2)
+                result.update(screenSamples=samples,screenFallbacks=missing,screenSlow=slow)
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,

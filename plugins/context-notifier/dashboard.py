@@ -240,6 +240,20 @@ def turn_key(sid, turn):
     return hashlib.sha256((sid+"\0"+turn).encode()).hexdigest()
 
 
+def audit_gap(db, key, reason):
+    """Only verified session paths and hashed Stop turn identifiers reach here."""
+    if not key:
+        return
+    now = int(time.time())
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS recommendation_gaps(turn_hash TEXT PRIMARY KEY,stamp INTEGER,reason TEXT)")
+        db.execute("DELETE FROM recommendation_gaps WHERE stamp < ?", (now-31*86400,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='recommendation_log'").fetchone():
+            if db.execute("SELECT 1 FROM recommendation_log WHERE turn_hash=?", (key,)).fetchone():
+                return
+        db.execute("INSERT OR REPLACE INTO recommendation_gaps VALUES(?,?,?)",(key,now,reason))
+
+
 def record_recommendation(db, home, event, rules):
     """Capture the final recommendation once per verified, completed local turn."""
     sid = event["session_id"]
@@ -248,27 +262,35 @@ def record_recommendation(db, home, event, rules):
         return
     matched = []
     hint = model_hint(db, sid, rules, path, matched)
+    expected = turn_key(sid, event.get("turn_id"))
     if not hint.get("requestEffort") or not matched:
+        audit_gap(db, expected, "settings" if hint.get("advice") else "context")
         return
     key = turn_key(sid, matched[0])
     if not key or (event.get("turn_id") and event["turn_id"] != matched[0]):
+        audit_gap(db, expected, "turn")
         return
     now = int(time.time())
+    try:
+        version = json.loads((HOOKS.parent/"plugin.json").read_bytes())["version"]
+    except (OSError, ValueError, TypeError, KeyError):
+        version = None
     with db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS recommendation_log(
             turn_hash TEXT PRIMARY KEY, stamp INTEGER NOT NULL, choice TEXT NOT NULL)""")
-        db.execute("DELETE FROM recommendation_log WHERE stamp < ?", (now-31*86400,))
+        db.execute("CREATE INDEX IF NOT EXISTS recommendation_age ON recommendation_log(stamp)")
+        expired = db.execute("DELETE FROM recommendation_log WHERE stamp < ?", (now-31*86400,)).rowcount
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='recommendation_gaps'").fetchone():
+            db.execute("DELETE FROM recommendation_gaps WHERE turn_hash=? OR stamp<?",(key,now-31*86400))
         inserted = db.execute("INSERT OR IGNORE INTO recommendation_log VALUES(?,?,?)", (key, now, hint["advice"]))
         # Keep the original three-column log readable by older installations.
         db.execute("""CREATE TABLE IF NOT EXISTS recommendation_metrics(
             turn_hash TEXT PRIMARY KEY, version TEXT, baseline TEXT, task TEXT)""")
-        db.execute("""DELETE FROM recommendation_metrics WHERE turn_hash NOT IN
-            (SELECT turn_hash FROM recommendation_log)""")
+        if expired:
+            db.execute("""DELETE FROM recommendation_metrics WHERE turn_hash NOT IN
+                (SELECT turn_hash FROM recommendation_log)""")
         if inserted.rowcount:
-            try:
-                version = json.loads((HOOKS.parent/"plugin.json").read_bytes())["version"]
-            except (OSError, ValueError, TypeError, KeyError):
-                version = None
             db.execute("INSERT OR REPLACE INTO recommendation_metrics VALUES(?,?,?,?)",
                        (key, version, hint["adviceBaseline"] if hint.get("personalToken") else None,
                         hint["adviceTask"]))
@@ -549,7 +571,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
             "창과 경로 일치" if sid == sidebar == route else
             "접근성 창 선택" if sid == sidebar else "저장 경로" if sid == route else
             "직전 선택 유지" if state and state[3] == sid else "화면 미확인 · 최근 입력"),
-        outsideRecent=sid in extra, windowMatched=bool(follow and sid == sidebar),
+        outsideRecent=sid in extra, windowVerified=bool(follow and sidebar), windowMatched=bool(follow and sid == sidebar),
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,

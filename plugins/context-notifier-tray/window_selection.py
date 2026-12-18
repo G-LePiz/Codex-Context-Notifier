@@ -134,9 +134,9 @@ def find_row(api,hwnd):
                     if header is not None:
                         return None
                     header=index
-                if 'current=page' not in prop(element,ARIA).split(';'):
+                if 'sidebar-thread-selected' not in classes or 'sidebar-item' not in classes.split():
                     continue
-                if 'sidebar-item' not in classes.split() or 'sidebar-thread-selected' not in classes:
+                if 'current=page' not in prop(element,ARIA).split(';'):
                     continue
                 if selected is not None:
                     ambiguous=True
@@ -178,9 +178,11 @@ class Selection:
             return None
         self.row=find_row(self.api,hwnd)
         self.hwnd=hwnd
-        self.expires=time.monotonic()+3
         if self.row:
             title=active_row(self.row)
+            # Revalidate name, visibility and HWND on every poll. Only the
+            # expensive element search is reused; retry sidebar fallback sooner.
+            self.expires=time.monotonic()+(15 if isinstance(title,dict) else 3)
             if hwnd==codex_window():
                 return title
 

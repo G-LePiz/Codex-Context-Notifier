@@ -335,7 +335,7 @@ namespace ContextNotifier {
             text.Text="검사 시각  "+DateTime.Now.ToString("MM-dd HH:mm:ss")+
                 "\n본체 "+(setting==null?"미확인":setting.core)+" · 트레이 "+trayVersion+
                 "\n정식 버전 확인  "+latest+
-                "\n최근 대화 선택  "+source+
+                "\n최근 대화 선택  "+source+screenHealth+
                 (delayed || current==null || String.IsNullOrEmpty(current.selectionReason) ? "" :
                     "\n선택 근거  "+current.selectionReason+(current.outsideRecent?" · 최근 목록 밖":""))+
                 "\n조회 실패 연속 "+failures+"회 · 재시작 "+readerRestarts+"회"+

@@ -249,6 +249,7 @@ def diagnostics(data):
     status = {}
     outcomes = {}
     personal = "미확인"
+    audit = []
     deadline = time.monotonic()+4
     for name in names:
         path = data/(name+".sqlite3")
@@ -272,12 +273,22 @@ def diagnostics(data):
                     if enabled:
                         enabled = db.execute("SELECT 1 FROM personal_state WHERE id=1 AND enabled=1").fetchone()
                     personal = "켜짐" if enabled else "꺼짐"
+                    present = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    since = int(time.time())-7*86400
+                    if "recommendation_log" in present:
+                        saved = db.execute("SELECT count(*) FROM recommendation_log WHERE stamp>=?",(since,)).fetchone()[0]
+                        audit.append("최근 7일 추천 저장  %d건" % saved)
+                    if "recommendation_gaps" in present:
+                        counts = dict(db.execute("SELECT reason,count(*) FROM recommendation_gaps WHERE stamp>=? GROUP BY reason",(since,)))
+                        audit.append("저장 보류(1.3.4부터)  기록 %d · 설정 %d · 요청 ID %d" %
+                                     tuple(counts.get(k,0) for k in ("context","settings","turn")))
         except (sqlite3.Error,OSError) as error:
             code = getattr(error,"sqlite_errorcode",0) or 0
             status[name] = {5:"사용 중",6:"사용 중",9:"시간 초과"}.get(code & 255,"읽기 실패")
     lines = ["DB 검사  %d/%d 정상" % (sum(v=="정상" for v in status.values()),len(names))]
     lines.extend(name+" · "+value for name,value in status.items() if value!="정상")
     lines.append("개인화  "+personal)
+    lines.extend(audit)
     if os.environ.get("CONTEXT_NOTIFIER_HEALTH")=="0":
         lines.append("훅 기록 꺼짐")
     else:

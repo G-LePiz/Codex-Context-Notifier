@@ -4,6 +4,8 @@ from stability_windows import (Path, ct, counters, stats, ThreadPoolExecutor, cl
 from datetime import datetime, timezone
 from threading import Timer
 import shutil
+import hashlib
+from contextlib import closing
 
 
 def awake():
@@ -36,12 +38,38 @@ def soak(home, smoke):
             f.write(json.dumps(msg).encode()+b'\n')
 
     wall = []
+    pressure = dict(delayedLaunches=0, minCommitMiB=None, launchFailures=0)
+    def headroom():
+        # MEMORYSTATUSEX. Avoid starting a burst under system commit pressure.
+        memory = (ct.c_ulonglong*8)()
+        memory[0]=ct.sizeof(memory)
+        if not ct.windll.kernel32.GlobalMemoryStatusEx(ct.byref(memory)):
+            raise OSError("memory status")
+        return memory[4]//(1024**2)
+
     def fire(i, name='PreToolUse'):
         event = dict(session_id=ids[i],transcript_path=str(files[i]),cwd=str(home),
-                     trigger='auto',prompt='fixture',hook_event_name=name)
-        start = clock()
-        r = subprocess.run(hooks[name][0]['hooks'][0]['commandWindows'],env=env,
-                           input=json.dumps(event).encode(),timeout=12,capture_output=True,check=True)
+                     trigger='auto',prompt='fixture',hook_event_name=name,turn_id=turns[i],model='gpt-6.3-astra')
+        deadline=awake()+180
+        while True:
+            capacity=headroom()
+            pressure["minCommitMiB"]=min(capacity,pressure["minCommitMiB"] or capacity)
+            if capacity<512 and awake()<deadline:
+                pressure["delayedLaunches"]+=1
+                time.sleep(3)
+                continue
+            start = clock()
+            try:
+                r = subprocess.run(hooks[name][0]['hooks'][0]['commandWindows'],env=env,
+                                   input=json.dumps(event).encode(),timeout=12,capture_output=True,check=True)
+                break
+            except (OSError,subprocess.CalledProcessError) as exc:
+                # Only retry OS launch failures. Never retry a failed assertion or timeout.
+                if (getattr(exc,"winerror",None) not in (8,1455) and
+                        getattr(exc,"returncode",None)!=0xC000012D) or awake()>=deadline:
+                    raise
+                pressure["launchFailures"]+=1
+                time.sleep(3)
         if r.stderr:
             raise RuntimeError("hook stderr")
         if name=='PreToolUse':
@@ -56,12 +84,27 @@ def soak(home, smoke):
         db.execute("INSERT INTO threads VALUES(?,1,2,0,'test','',?,?,'test')",(sid,str(files[i]),str(home)))
     db.commit()
     db.close()
+    with closing(sqlite3.connect(data/'archive.sqlite3')) as config,config:
+        config.executescript("CREATE TABLE model_advice(id,enabled,min_sol,generation); INSERT INTO model_advice VALUES(1,1,0,'fixture')")
+    turns = ['']*6
+    def recommend(i):
+        turns[i] = str(uuid.uuid4())
+        with files[i].open("ab") as out:
+            out.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),type="turn_context",
+                payload=dict(turn_id=turns[i],model="gpt-6.3-astra",effort="medium"))).encode()+b"\n")
+        sample(i)
+        fire(i,"UserPromptSubmit")
+        fire(i,"Stop")
     for i in range(6):
-        fire(i,'UserPromptSubmit')
+        recommend(i)
     p = subprocess.Popen([sys.executable,'-I','-B',worker,core/'dashboard.py'],env=env,
                          stdin=subprocess.PIPE,stdout=subprocess.PIPE)
     meta = dict(startUTC=datetime.now(timezone.utc).isoformat(), state='running', switches=0,
                 cycles=0, maxGap=0, samples=[], readerPID=p.pid)
+    meta.update(pressure=pressure,profile="synthetic",version=json.loads((core/"plugin.json").read_bytes())["version"],
+                package={str(f.relative_to(home/"package").as_posix()):hashlib.sha256(f.read_bytes()).hexdigest()
+                         for f in (home/"package").rglob("*") if f.is_file() and "__pycache__" not in f.parts},
+                guardChecks=0,recommendations=0)
     started = last = awake()
     elapsed = []
     def save():
@@ -75,8 +118,18 @@ def soak(home, smoke):
     with sqlite3.connect(routes) as route:
         route.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)")
     meta["screenChecks"] = 0
+    def check_logs():
+        with closing(sqlite3.connect(data/"notifications.sqlite3")) as log:
+            count = log.execute("SELECT count(*) FROM recommendation_log JOIN recommendation_metrics USING(turn_hash) WHERE version=?",(meta["version"],)).fetchone()[0]
+            if count != meta["recommendations"]+6:
+                raise RuntimeError(f"recommendation count {count}")
+            meta["recommendations"]=count
+            latest,stamp=log.execute("SELECT session,stamp FROM tray_input").fetchone()
+            if log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 1").fetchone()!=(latest,):
+                raise RuntimeError("wrong input order")
+            return ids.index(latest), stamp
     prev = None
-    def select(i):
+    def select(i, protected=None):
         nonlocal prev
         timer = Timer(12,p.kill)
         timer.start()
@@ -89,6 +142,11 @@ def soak(home, smoke):
             p.stdin.flush()
             item = json.loads(p.stdout.readline())['current']
             elapsed.append(1000*(clock()-start))
+            if protected is not None:
+                if item['sid']!=ids[protected] or item['used']!=used[protected]:
+                    raise RuntimeError("input protection")
+                meta['guardChecks']+=1
+                return
             if item['sid']!=ids[i] or item['used']!=used[i]:
                 raise RuntimeError('wrong session or usage')
             if not item.get("screenMatched"):
@@ -100,7 +158,15 @@ def soak(home, smoke):
             timer.cancel()
 
     try:
-        select(5)  # Observe the last submitted chat before switching.
+        def guard():
+            latest,stamp=check_logs()
+            save()
+            while time.time()-stamp<29:
+                select((latest+1)%6, latest)
+                time.sleep(2)
+            time.sleep(max(0,30.2-(time.time()-stamp)))
+            select(latest)
+        guard()
         for n in range(121):
             select(n%6)
         save()
@@ -112,6 +178,9 @@ def soak(home, smoke):
                 last=now
                 i=n%6
                 if n%60==0:
+                    if n:
+                        list(pool.map(recommend,range(6)))
+                        guard()
                     used[i]=241000
                     sample(i)
                     if sum(bool(x) for x in pool.map(fire,[i]*4))!=1:
@@ -141,6 +210,10 @@ def soak(home, smoke):
                     break
                 if not smoke:
                     time.sleep(max(0,15-(awake()-now)))
+        with closing(sqlite3.connect(data/"notifications.sqlite3")) as final:
+            if final.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
+                raise RuntimeError("integrity")
+            meta["integrity"]="ok"
         meta['end']=counters(int(p._handle))
         p.stdin.close()
         if p.wait(timeout=10)!=0:

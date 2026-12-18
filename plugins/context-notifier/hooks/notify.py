@@ -365,6 +365,7 @@ def handle(event, data_dir, home, delivery=None):
         return
     path = event.get("transcript_path")
     # Inherit the plugin directory ACL on Windows, including the local Codex runtime identity.
+    input_stamp = time.time() if name=="UserPromptSubmit" else None
     data_dir.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
     queue = data_dir / "recovery.sqlite3"
     command = str(event.get("prompt", "")).strip() if name == "UserPromptSubmit" else ""
@@ -424,7 +425,6 @@ def handle(event, data_dir, home, delivery=None):
         remember = name == "UserPromptSubmit"
         if remember:
             route_at_input = screen_thread(home)
-            input_stamp = time.time()
             db.execute("CREATE TABLE IF NOT EXISTS tray_recent (session TEXT UNIQUE)")
         if detailed:
             db.execute("CREATE TABLE IF NOT EXISTS last_compact (session TEXT PRIMARY KEY, stamp TEXT)")
@@ -545,14 +545,25 @@ def handle(event, data_dir, home, delivery=None):
                 if name != "PostCompact" and cycle() != before:
                     continue
                 if remember:
+                    # An earlier hook can acquire the write lock after a newer
+                    # prompt. Keep the newest input first, without losing either.
+                    latest = None
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='tray_input'").fetchone():
+                        latest = db.execute("SELECT session,stamp FROM tray_input WHERE id=1").fetchone()
+                    late = latest and type(latest[1]) in (int,float) and input_stamp < latest[1] <= time.time()+2
+                    if late and latest[0] == session:
+                        advisor = None
                     db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
+                    if late:
+                        db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (latest[0],))
                     db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
                                "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 32)")
                     try:
                         db.execute("""CREATE TABLE IF NOT EXISTS tray_input(
                             id INTEGER PRIMARY KEY,session TEXT,route TEXT,stamp REAL)""")
-                        db.execute("INSERT OR REPLACE INTO tray_input VALUES(1,?,?,?)",
-                                   (session,route_at_input,input_stamp))
+                        if not late:
+                            db.execute("INSERT OR REPLACE INTO tray_input VALUES(1,?,?,?)",
+                                       (session,route_at_input,input_stamp))
                     except sqlite3.Error:
                         pass
                     if advisor:

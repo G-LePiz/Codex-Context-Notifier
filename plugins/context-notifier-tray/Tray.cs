@@ -44,6 +44,7 @@ namespace ContextNotifier {
     public double[][] points;
     public string[][] choices;
     public string revision, error, failure;
+    public int screenSamples, screenFallbacks, screenSlow;
     public long? value;
     public bool missing, saved, navigating;
     public Sample current;
@@ -331,7 +332,10 @@ namespace ContextNotifier {
         Get<TextBlock>("Health").ToolTip="마지막 조회 성공  "+last+"\n최근 오류  "+issue+
             "\n연속 오류  "+failures+"회 · 조회 프로세스 재시작  "+readerRestarts+"회";
     }
+    string screenHealth="";
     Sample ResolveReading(Reply result) {
+        if(result.screenSamples>0)
+            screenHealth="\n자동 조회 "+result.screenSamples+"회 · 창 미확인 "+result.screenFallbacks+"회 · 2초 초과 "+result.screenSlow+"회";
         delayed=!String.IsNullOrEmpty(result.error);
         if(delayed) {
             failures++;

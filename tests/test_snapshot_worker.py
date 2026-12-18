@@ -61,6 +61,24 @@ class WorkerTests(unittest.TestCase):
                             prop=Mock(side_effect=[classes,"A",title])):
                 self.assertEqual(read(1),expected)
 
+    def test_reader_retries_busy_once_and_counts_missing_windows(self):
+        import io
+        from types import SimpleNamespace
+        worker=runpy.run_path(str(TRAY/"snapshot.py"))["serve_requests"]
+        busy=sqlite3.OperationalError()
+        busy.sqlite_errorcode=sqlite3.SQLITE_BUSY
+        read=Mock(side_effect=[busy,{"current":{"windowVerified":False}},
+                               {"current":{"windowVerified":True}},busy,busy])
+        lines=[]
+        with patch.dict(worker.__globals__,read_selection=read,
+                        sys=SimpleNamespace(stdin=SimpleNamespace(buffer=[b"@screen"]*3)),
+                        print=lambda s,**kw:lines.append(json.loads(s))):
+            worker(TRAY.parent/"context-notifier"/"dashboard.py",TRAY,Mock())
+        self.assertEqual(read.call_count,5)
+        self.assertEqual(lines[1]["screenSamples"],2)
+        self.assertEqual(lines[1]["screenFallbacks"],1)
+        self.assertEqual(lines[2]["failure"],"busy")
+
     def test_source_replacement_and_error_privacy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
