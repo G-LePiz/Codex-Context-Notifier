@@ -23,7 +23,7 @@ namespace ContextNotifier {
  public sealed class Sample {
     public long adviceStamp;
     public bool personalEnabled;
-    public string personalToken, personalTask, personalUsage, personalVotes, personalNote, projectName;
+    public string personalToken, personalTask, personalUsage, personalVotes, personalNote, personalCalibration, projectName;
     public int personalBias, personalModel;
     public int? personalVote;
     public string sid, title, time, compact;
@@ -410,8 +410,16 @@ namespace ContextNotifier {
             }));
         };
         win.Deactivated+=OnDeactivated;
-        win.PreviewKeyDown+=(s,e)=>{ if(e.Key==System.Windows.Input.Key.Escape && !modal) {
-            if(StatsOpen) CloseStats();
+        win.PreviewKeyDown+=(s,e)=>{
+            if(Editing && !modal && e.Key==System.Windows.Input.Key.F &&
+               System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control) {
+                var search=Get<TextBox>("FindSetting");
+                search.Focus();search.SelectAll();search.BringIntoView();e.Handled=true;
+                return;
+            }
+            if(e.Key==System.Windows.Input.Key.Escape && !modal) {
+            if(Editing && Get<TextBox>("FindSetting").Text.Length>0)Get<TextBox>("FindSetting").Clear();
+            else if(StatsOpen) CloseStats();
             else if(Editing && Get<StackPanel>("ProjectPage").IsVisible && projectDetail!=null)BackToProject();
             else if(Editing) Cancel(); else if(pickerOpen) TogglePicker(); else Hide();
             e.Handled=true;
@@ -433,6 +441,7 @@ namespace ContextNotifier {
         Click("Dismiss",Hide);
         Click("Reload",()=>{if(StatsOpen)LoadStats();else Refresh();});
         InitStats();
+        Click("CompactView",ToggleCompact);
         Click("Theme",()=>SetTheme(theme=="system"?"light":theme=="light"?"dark":"system"));
         Click("SelectChat",TogglePicker);
         Click("Expand",Expand);
@@ -600,11 +609,14 @@ namespace ContextNotifier {
         set("SelectedInk",ColorOf(light?"#FFFFFF":"#10203A"));
         set("Accent",ColorOf(light?"#095BBB":"#8DC4FF"));
         set("Line",ColorOf(light?"#211C477F":"#30DAEEFF"));
-        set("Edge",ColorOf(light?"#B0FFFFFF":"#32DEF0FF"));
-        set("Card",ColorOf(light?"#BBFFFFFF":"#16C9DCFF"));
+        set("Edge",ColorOf(light?"#22234673":"#24DEF0FF"));
+        set("Card",ColorOf(light?"#EBFFFFFF":"#18C9DCFF"));
         set("Hover",ColorOf(light?"#CCDFF9":"#354E70"));
         set("Track",ColorOf(light?"#221F5C97":"#35C6DFFF"));
-        set("Hero",light?Gradient("#D7E9FF","#DFF8F3"):Gradient("#293F66","#143D47"));
+        set("Hero",light?Gradient("#E3EFFF","#D8F5EE"):Gradient("#203958","#103D43"));
+        set("Tile",ColorOf(light?"#C8FFFFFF":"#60101D2E"));
+        set("Badge",ColorOf(light?"#D6E9FF":"#274263"));
+        set("Mint",ColorOf(light?"#00685E":"#83EAD2"));
         var button=Get<Button>("Theme");
         button.Content=theme=="system"?"\uE7F4":light?"\uE706":"\uE708";
         button.ToolTip="테마 변경 · "+(theme=="system"?"시스템":light?"라이트":"다크");
@@ -661,6 +673,7 @@ namespace ContextNotifier {
         Get<Button>("OpenStats").Visibility=Visibility.Visible;
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
+        ShowPage("컨텍스트");
         setting=null;
     }
     bool detailsOpen;
@@ -878,6 +891,18 @@ namespace ContextNotifier {
         fill.Background=Motion?Blend(fill.Background,gradient,300):gradient;
         if(updateUsage) PaintUsage(ratio,valid,animate);
         Get<TextBlock>("LeftCount").Text=Delta(d.limit,d.used);
+        var scale=Get<Grid>("LimitScale");
+        bool hasLimit=valid && d.limit>0 && d.limit<=d.window;
+        scale.Visibility=hasLimit?Visibility.Visible:Visibility.Collapsed;
+        string caption="압축까지 남은 토큰";
+        if(hasLimit) {
+            double fraction=(double)d.limit.Value/d.window.Value;
+            scale.ColumnDefinitions[0].Width=new GridLength(fraction,GridUnitType.Star);
+            scale.ColumnDefinitions[1].Width=new GridLength(1-fraction,GridUnitType.Star);
+            scale.ToolTip="예상 압축 기준  "+Num(d.limit)+" 토큰";
+            caption+="  ·  기준 "+(fraction*100).ToString("0.#")+"%";
+        }
+        Get<TextBlock>("RemainingCaption").Text=caption;
         string[] fields={Delta(d.window,d.used),Num(d.warning),Num(d.limit),Num(u.input_tokens),Num(u.cached_input_tokens),Num(u.output_tokens),Num(u.reasoning_output_tokens)};
         for(int i=0;i<fields.Length;i++)metrics[i].Text=fields[i];
         var measured=Get<TextBlock>("Updated");
@@ -891,12 +916,27 @@ namespace ContextNotifier {
     static long MaxCompactSetting(long window) {
         return window<10000 ? 0 : Math.Max(400000L,window);
     }
+    void ShowPage(string title) {
+        Get<TextBlock>("PageTitle").Text=title;
+        Get<ScrollViewer>("PageScroll").ScrollToTop();
+    }
+    void ToggleCompact() {
+        bool compact=Get<StackPanel>("DashboardDetails").Visibility==Visibility.Visible;
+        var visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        Get<StackPanel>("DashboardDetails").Visibility=visibility;
+        Get<StackPanel>("AdviceExtras").Visibility=visibility;
+        var button=Get<Button>("CompactView");
+        button.Content=compact?"상세 보기":"간편 보기";
+        button.ToolTip=compact?"추천 근거와 사용량 내역 표시":"사용률과 추천만 표시";
+        Get<ScrollViewer>("PageScroll").ScrollToTop();
+    }
     void Edit() { OpenEditor(false); }
     void OpenEditor(bool notes) {
         HideExplanation();
         string sourceSid=current==null?null:current.sid;
         if(updating){++generation;updating=false;}
         Get<Button>("OpenStats").Visibility=Visibility.Collapsed;
+        ShowPage("설정");
         Page("General");
         long window=current==null || delayed?0:current.window??0;
         Get<Border>("Limits").IsEnabled=window>=10000;
@@ -940,6 +980,7 @@ namespace ContextNotifier {
         Get<Button>("OpenStats").Visibility=Visibility.Visible;
         Get<StackPanel>("Editor").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
+        ShowPage("컨텍스트");
         Refresh();
     }
     void Save() {

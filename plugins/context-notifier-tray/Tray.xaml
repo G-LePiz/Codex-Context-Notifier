@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="컨텍스트 알림" Width="386" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
+ Title="컨텍스트 알림" Width="428" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
  ShowInTaskbar="False" Topmost="True" Background="Transparent" UseLayoutRounding="True"
  FontFamily="Pretendard, Segoe UI, Malgun Gothic" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource Ink}"
  TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Fixed">
@@ -21,11 +21,13 @@
       <Grid x:Name="Surface">
        <Border CornerRadius="10" Background="{TemplateBinding Background}"/>
        <Border x:Name="Highlight" CornerRadius="10" Background="{DynamicResource Hover}" Opacity="0"/>
+       <Border Name="FocusRing" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent"/>
        <Border Padding="{TemplateBinding Padding}">
         <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
        </Border>
       </Grid>
       <ControlTemplate.Triggers>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".6"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".5"/></Trigger>
       </ControlTemplate.Triggers>
@@ -39,24 +41,24 @@
   </Style>
   <Style x:Key="PanelStyle" TargetType="Border">
    <Setter Property="Background" Value="{DynamicResource Card}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
-   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="17"/><Setter Property="Padding" Value="16,13"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="16,13"/>
   </Style>
   <Style x:Key="Quiet" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/>
   </Style>
  </Window.Resources>
  <Border Name="SurfaceFrame" CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{DynamicResource Back}">
-  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-   <StackPanel Margin="17,14,17,13">
-    <Grid Margin="2,0,0,13">
+  <DockPanel LastChildFill="True">
+    <Grid DockPanel.Dock="Top" Margin="18,13,16,12">
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <Grid Width="26" Height="26" Margin="0,0,9,0">
        <Path Data="M 21 7 A 10 10 0 1 0 21 19" Stroke="{DynamicResource Accent}" StrokeThickness="3.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
        <Ellipse Width="6" Height="6" Fill="#FFA642" Margin="10,0,0,0"/>
       </Grid>
-      <TextBlock Text="컨텍스트" FontWeight="Bold" FontSize="19" VerticalAlignment="Center"/>
+      <TextBlock Name="PageTitle" Text="컨텍스트" FontWeight="Bold" FontSize="19" VerticalAlignment="Center"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="CompactView" Visibility="{Binding Visibility, ElementName=Overview}" Content="간편 보기" ToolTip="사용률과 추천만 표시" Padding="9,5" Margin="0,0,5,0" Foreground="{DynamicResource Muted}"/>
       <Button Name="OpenStats" Padding="10,5" Margin="0,0,8,0" Background="{DynamicResource Card}" Foreground="{DynamicResource Accent}" ToolTip="일간·주간 처리 토큰과 프로젝트별 통계">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{x:Null}" FontFamily="Segoe MDL2 Assets" Text="&#xE9D2;" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Name="StatsLabel" Text="통계"/></StackPanel>
       </Button>
@@ -65,8 +67,16 @@
       <Button Name="Dismiss" Style="{StaticResource Glyph}" Content="&#xE711;" ToolTip="닫기 (Esc)" AutomationProperties.Name="닫기"/>
      </StackPanel>
     </Grid>
+    <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Visibility, ElementName=Editor}" Margin="16,10,16,12" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Cancel" Content="취소" Padding="14,9" Margin="0,0,8,0"/>
+      <Button Name="Save" Content="저장" Padding="26,9" Foreground="{DynamicResource SelectedInk}" Background="{DynamicResource Accent}" FontWeight="Bold"/>
+    </StackPanel>
+    <TextBlock Name="Notice" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="18,6" MaxHeight="78" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+    <ScrollViewer Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel Margin="16,0,16,13">
     <StackPanel Name="Statistics" Visibility="Collapsed">
-     <UniformGrid Name="StatsTabs" Columns="3" Margin="0,0,0,9">
+     <Border CornerRadius="13" Padding="4" Background="{DynamicResource Card}" Margin="0,0,0,9">
+     <UniformGrid Name="StatsTabs" Columns="3">
       <Button Name="Stats0" Content="오늘" Padding="0,8"/>
       <Button Name="Stats1" Content="최근 7일" Padding="0,8"/>
       <Button Name="Stats2" Content="이번 주" Padding="0,8"/>
@@ -74,6 +84,7 @@
       <Button Name="Stats4" Content="최근 30일" Padding="0,8"/>
       <Button Name="Stats5" Content="이번 달" Padding="0,8"/>
      </UniformGrid>
+     </Border>
      <TextBlock Name="StatsLoading" TextWrapping="Wrap" Margin="8,18"/>
      <StackPanel Name="StatsBody">
       <UniformGrid Name="InsightTabs" Columns="5" Margin="0,0,0,9">
@@ -89,13 +100,27 @@
          <TextBlock Name="StatsDates" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
          <TextBlock Name="StatsScope" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
         </DockPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-         <TextBlock Name="StatsTotal" FontSize="29" FontWeight="SemiBold"/>
-         <TextBlock Text="처리 토큰 · 실측 합계" Margin="8,0,0,5" Style="{StaticResource Quiet}" VerticalAlignment="Bottom"/>
-        </StackPanel>
+        <DockPanel Margin="0,8,0,0">
+         <Button DockPanel.Dock="Right" Name="MatchJump" Background="{DynamicResource Tile}" ToolTip="모델·절약에서 추천 성과 보기" Margin="8,0,0,0" Padding="12,7">
+          <StackPanel>
+           <TextBlock Text="추천 일치율  ›" Style="{StaticResource Quiet}"/>
+           <TextBlock Name="MatchSummary" FontSize="18" Foreground="{DynamicResource Mint}" FontWeight="Bold" HorizontalAlignment="Right"/>
+           <TextBlock Name="MatchCount" Style="{StaticResource Quiet}" HorizontalAlignment="Right"/>
+          </StackPanel>
+         </Button>
+         <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="처리 토큰" Style="{StaticResource Quiet}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="StatsTotal" FontSize="28" FontWeight="Bold"/></Viewbox>
+         </StackPanel>
+        </DockPanel>
         <TextBlock Name="StatsActivity" TextWrapping="Wrap" Style="{StaticResource Quiet}" Margin="0,4,0,10"/>
         <StackPanel Name="ChartArea">
          <Grid Height="102">
+          <UniformGrid Rows="3" Margin="0,24,0,0">
+           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"/>
+           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"/>
+           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"/>
+          </UniformGrid>
           <UniformGrid Name="StatsBars" Rows="1" VerticalAlignment="Bottom"/>
           <TextBlock Name="StatsEmpty" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="이 기간에 확인된 기록이 없습니다."/>
          </Grid>
@@ -171,37 +196,51 @@
         <TextBlock Text="컨텍스트 사용률" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" FontWeight="SemiBold"/>
        </DockPanel>
        <Grid Margin="0,1,0,11">
-        <TextBlock Name="Percent" Text="—" FontFamily="Segoe UI Semibold" FontSize="35" FontWeight="SemiBold"/>
+        <TextBlock Name="Percent" Text="—" FontFamily="Segoe UI Semibold" FontSize="39" FontWeight="SemiBold"/>
         <TextBlock Name="Size" FontSize="13" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,0,6"/>
        </Grid>
-       <Border Name="Track" Background="{DynamicResource Track}" Height="8" CornerRadius="4">
+       <Grid>
+       <Border Name="Track" Background="{DynamicResource Track}" Height="10" CornerRadius="5">
         <Border Name="Fill" Width="0" HorizontalAlignment="Left" CornerRadius="4"/>
        </Border>
-       <Grid Margin="0,13,0,0">
-        <TextBlock Text="압축까지 남은 토큰" VerticalAlignment="Center"/>
+       <Grid Name="LimitScale" Visibility="Collapsed" Height="16" Background="Transparent">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border HorizontalAlignment="Right" Width="3" Margin="0,0,-1,0" Background="{DynamicResource Ink}" CornerRadius="1.5"/>
+       </Grid>
+       </Grid>
+       <Grid Margin="0,10,0,0">
+        <TextBlock Name="RemainingCaption" Text="압축까지 남은 토큰" VerticalAlignment="Center"/>
         <TextBlock Name="LeftCount" HorizontalAlignment="Right" Foreground="{DynamicResource Accent}" FontSize="19" FontWeight="Bold"/>
        </Grid>
-       <StackPanel Name="AdvicePanel" Visibility="Collapsed" Margin="0,10,0,0">
-        <Border Height="1" Background="{DynamicResource Line}" Margin="0,0,0,9"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Visibility="{Binding Visibility, ElementName=AdvicePanel}">
+      <StackPanel Name="AdvicePanel" Visibility="Collapsed">
+        <DockPanel Margin="0,0,0,10">
+         <Border DockPanel.Dock="Right" CornerRadius="9" Background="{DynamicResource Badge}" Padding="8,3">
+          <TextBlock Name="Confidence" Style="{StaticResource Quiet}" Foreground="{DynamicResource Accent}"
+              ToolTip="요청 단서의 명확성입니다. 통계적 정확도를 뜻하지 않습니다."/>
+         </Border>
+         <TextBlock Text="모델과 추론 수준" VerticalAlignment="Center" FontSize="16" FontWeight="Bold"/>
+        </DockPanel>
         <Grid>
          <Grid.ColumnDefinitions>
           <ColumnDefinition/><ColumnDefinition Width="26"/><ColumnDefinition/>
          </Grid.ColumnDefinitions>
-         <StackPanel>
+         <Border CornerRadius="10" Padding="10,9" Background="{DynamicResource Tile}"><StackPanel>
           <TextBlock Text="최근 요청" Style="{StaticResource Quiet}"/>
-          <TextBlock Name="RequestSetting" Margin="0,3,0,0" FontSize="16" FontWeight="SemiBold"/>
-         </StackPanel>
-         <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" VerticalAlignment="Bottom" FontSize="18" Style="{StaticResource Quiet}"/>
-         <StackPanel Grid.Column="2" Margin="12,0,0,0">
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="RequestSetting" Margin="0,3,0,0" FontSize="16" FontWeight="SemiBold"/></Viewbox>
+         </StackPanel></Border>
+         <TextBlock Grid.Column="1" Text="→" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" Style="{StaticResource Quiet}"/>
+         <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource Badge}" Padding="10,9"><StackPanel>
           <TextBlock Name="AdviceHeading" Text="추천 설정" Style="{StaticResource Quiet}"/>
-          <TextBlock Name="Advice" Margin="0,3,0,0" Foreground="{DynamicResource Accent}" FontSize="16" FontWeight="SemiBold"/>
-         </StackPanel>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Name="Advice" Margin="0,3,0,0" Foreground="{DynamicResource Accent}" FontSize="16" FontWeight="SemiBold"/></Viewbox>
+         </StackPanel></Border>
         </Grid>
         <DockPanel Margin="0,9,0,0">
-         <TextBlock Name="Confidence" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="8,0,0,0"
-                    ToolTip="요청의 단서가 얼마나 분명한지 나타냅니다. 통계적 정확도를 뜻하지 않습니다."/>
          <TextBlock Name="AdviceComparison" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </DockPanel>
+        <StackPanel Name="AdviceExtras">
         <TextBlock Name="AdviceDetail" Style="{StaticResource Quiet}" Margin="0,3,0,0" TextWrapping="Wrap"/>
         <Button Name="WhyAdvice" Content="추천 근거 상세 · 개인화 분석" Background="{DynamicResource Back}" Padding="6,8" Margin="0,7,0,0"/>
         <StackPanel Name="ExplainBody" Visibility="Collapsed" Margin="2,8,2,4">
@@ -227,6 +266,7 @@
        </StackPanel>
       </StackPanel>
      </Border>
+     <StackPanel Name="DashboardDetails">
      <Border Style="{StaticResource PanelStyle}" Margin="0,11,0,0" Padding="15,10,15,6">
       <StackPanel>
        <StackPanel Name="Metrics"/>
@@ -289,6 +329,7 @@
        </StackPanel>
       </StackPanel>
      </Border>
+     </StackPanel>
      <Grid Margin="2,12,0,0">
       <StackPanel VerticalAlignment="Center">
        <TextBlock Name="Updated" Style="{StaticResource Quiet}"/>
@@ -300,6 +341,17 @@
      </Grid>
     </StackPanel>
     <StackPanel Name="Editor" Visibility="Collapsed">
+     <Border Background="{DynamicResource Card}" CornerRadius="10" Padding="11,7" Margin="0,0,0,7">
+      <DockPanel>
+       <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,0,9,0"/>
+       <Button DockPanel.Dock="Right" Name="ClearSearch" Content="지우기" Padding="6,2" Visibility="Collapsed" Foreground="{DynamicResource Accent}"/>
+       <Grid>
+        <TextBlock Name="FindHint" Text="설정 검색     Ctrl+F" IsHitTestVisible="False" Style="{StaticResource Quiet}" VerticalAlignment="Center"/>
+        <TextBox Name="FindSetting" AutomationProperties.Name="설정 검색" MaxLength="48" Padding="0,3" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"/>
+       </Grid>
+      </DockPanel>
+     </Border>
+     <StackPanel Name="FindResults" Visibility="Collapsed" Margin="0,0,0,8"/>
      <UniformGrid Columns="5">
       <Button Name="GeneralTab" Content="일반" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
       <Button Name="PolicyTab" Content="알림 · 보관" Margin="2,3" Padding="2,8" Background="{DynamicResource Card}"/>
@@ -310,6 +362,7 @@
      <StackPanel Name="GeneralPage">
       <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
        <StackPanel>
+        <TextBlock Text="화면 및 동작" FontWeight="Bold" FontSize="16" Margin="0,0,0,6"/>
         <DockPanel LastChildFill="False">
          <TextBlock VerticalAlignment="Center" Text="테마 · 즉시 적용"/>
          <Button DockPanel.Dock="Right" Name="Appearance" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
@@ -322,6 +375,11 @@
          <TextBlock VerticalAlignment="Center" Text="애니메이션"/>
          <Button DockPanel.Dock="Right" Name="MotionOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
+       <StackPanel>
+        <TextBlock Text="추천 및 사용량 알림" FontWeight="Bold" FontSize="16" Margin="0,0,0,6"/>
         <StackPanel Name="AdviceArea" Visibility="Collapsed">
          <DockPanel LastChildFill="False">
           <TextBlock VerticalAlignment="Center" Text="모델·추론 수준 추천"/>
@@ -649,13 +707,9 @@
        </StackPanel>
       </Border>
      </StackPanel>
-     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-      <Button Name="Cancel" Content="취소" Padding="14,9" Margin="0,0,8,0"/>
-      <Button Name="Save" Content="저장" Padding="16,9" Foreground="{DynamicResource Accent}" Background="{DynamicResource Card}" FontWeight="Bold"/>
-     </StackPanel>
     </StackPanel>
-    <TextBlock Name="Notice" TextWrapping="Wrap" Margin="2,10,2,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
    </StackPanel>
   </ScrollViewer>
+  </DockPanel>
  </Border>
 </Window>

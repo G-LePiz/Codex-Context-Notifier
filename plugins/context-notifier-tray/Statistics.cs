@@ -66,12 +66,14 @@ namespace ContextNotifier {
     TokenTotals statsFocus;
     bool StatsOpen {get {return Get<StackPanel>("Statistics").Visibility==Visibility.Visible;}}
     void InitStats() {
+        Click("MatchJump",()=>{insightTab=3;DrawStats();Get<ScrollViewer>("PageScroll").ScrollToTop();});
         Click("OpenStats",()=>{
             if(StatsOpen){CloseStats();return;}
             if(Editing || modal)return;
             SetPicker(false,false);
             Get<StackPanel>("Overview").Visibility=Visibility.Collapsed;
             Get<StackPanel>("Statistics").Visibility=Visibility.Visible;
+            ShowPage("사용 통계");
             Get<TextBlock>("StatsLabel").Text="돌아가기";
             LoadStats();
         });
@@ -101,6 +103,7 @@ namespace ContextNotifier {
         Get<TextBlock>("StatsScope").Text="";
         Get<TextBlock>("StatsScope").ToolTip=null;
         Get<Button>("Reload").IsEnabled=true;
+        ShowPage("컨텍스트");
         Get<TextBlock>("StatsLabel").Text="통계";
         Get<StackPanel>("Statistics").Visibility=Visibility.Collapsed;
         Get<StackPanel>("Overview").Visibility=Visibility.Visible;
@@ -144,10 +147,17 @@ namespace ContextNotifier {
                 values=new long?[]{0,0,0,0,0},bars=new long[periodData.overall.bars.Length]};
         }
         var slice=statsFocus??periodData.overall;
+        var jump=Get<Button>("MatchJump");
+        var summary=Get<TextBlock>("MatchSummary");
+        var routingSummary=slice.routing;
+        jump.Visibility=routingSummary!=null && periodData.overall.analysis!=null?Visibility.Visible:Visibility.Collapsed;
+        summary.Text=routingSummary!=null && routingSummary.matchPct.HasValue?routingSummary.matchPct.Value.ToString("0.#")+"%":"대기 중";
+        Get<TextBlock>("MatchCount").Text=routingSummary==null || routingSummary.compared==0?"":Num(routingSummary.same)+" / "+Num(routingSummary.compared)+"건";
+        jump.ToolTip=routingSummary==null?"":Num(routingSummary.same)+" / "+Num(routingSummary.compared)+"건 일치 · 추천 성과 보기";
         for(int i=0;i<6;i++){
             var tab=Get<Button>("Stats"+i);
-            tab.SetResourceReference(Control.ForegroundProperty,i==statsPeriod?"Accent":"Muted");
-            if(i==statsPeriod)tab.SetResourceReference(Control.BackgroundProperty,"Card");
+            tab.SetResourceReference(Control.ForegroundProperty,i==statsPeriod?"SelectedInk":"Muted");
+            if(i==statsPeriod)tab.SetResourceReference(Control.BackgroundProperty,"Accent");
             else tab.Background=Brushes.Transparent;
         }
         var scope=Get<TextBlock>("StatsScope");
@@ -298,7 +308,7 @@ namespace ContextNotifier {
         for(int i=0;i<insightTabs.Length;i++) {
             var button=Get<Button>(insightTabs[i]);
             button.SetResourceReference(Control.ForegroundProperty,i==insightTab?"Accent":"Muted");
-            if(i==insightTab)button.SetResourceReference(Control.BackgroundProperty,"Card");
+            if(i==insightTab)button.SetResourceReference(Control.BackgroundProperty,"Badge");
             else button.Background=Brushes.Transparent;
         }
         Get<StackPanel>("ChartArea").Visibility=Get<Border>("UsagePanel").Visibility=
@@ -364,7 +374,7 @@ namespace ContextNotifier {
             var column=new Grid {Height=100,Background=Brushes.Transparent,ToolTip=tick(i)+"  ·  "+(future?"집계 전":Num(n)+" 토큰")};
             var bar=new Border {CornerRadius=new CornerRadius(4,4,0,0),MaxWidth=42,
                 Margin=new Thickness(series.Length>7?1:4,0,series.Length>7?1:4,0),VerticalAlignment=VerticalAlignment.Bottom,
-                Height=n==0?0:Math.Max(2,78.0*n/peak),Background=Gradient("#3989F3","#12BCA6"),Opacity=n==peak?1:.7};
+                Height=n==0?0:Math.Max(2,78.0*n/peak),Background=n==peak?Gradient("#17BBA1","#18A995"):Gradient("#428BE9","#459BDA"),Opacity=n==peak?1:.78};
             column.Children.Add(bar);
             if(n>0 && n==peak && series.Length<=7) {
                 string high=n>=100000000?(n/100000000.0).ToString("0.#")+"억":

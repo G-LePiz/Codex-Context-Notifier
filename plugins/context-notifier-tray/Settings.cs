@@ -81,7 +81,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!="1.2.13"?"\n권장 본체 1.2.13 · 조합 확인 필요":"");
+            (setting!=null && setting.core!="1.3.0"?"\n권장 본체 1.3.0 · 조합 확인 필요":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
@@ -170,7 +170,7 @@ namespace ContextNotifier {
         shownToken=d.personalToken;
         if(!ready)return;
         Get<Button>("PersonalShow").Content=d.personalTask+" · 추천 평가 및 선호 설정";
-        Get<TextBlock>("PersonalNote").Text=d.personalNote;
+        Get<TextBlock>("PersonalNote").Text=String.IsNullOrEmpty(d.personalCalibration)?d.personalNote:d.personalCalibration;
         Get<TextBlock>("PersonalNote").Visibility=String.IsNullOrEmpty(d.personalNote)?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("PersonalProject").Text="프로젝트 · "+d.projectName;
         Get<TextBlock>("PersonalTask").Text=d.personalTask+" 작업의 선호 모델";
@@ -257,12 +257,64 @@ namespace ContextNotifier {
         Get<TextBlock>("BoundsInfo").Text=(On("SuggestOn")?"저장 후 다음 요청부터 적용됩니다.":"일반에서 모델·추론 수준 추천을 켜면 적용됩니다.")+
             " 최소와 최대를 같게 설정하면 해당 값으로 추천합니다. 실제 모델은 자동으로 변경되지 않습니다.";
     }
+    void SearchSettings() {
+        var box=Get<TextBox>("FindSetting");
+        var results=Get<StackPanel>("FindResults");
+        string query=box.Text.Replace(" ","").Trim();
+        results.Children.Clear();
+        results.Visibility=Get<Button>("ClearSearch").Visibility=query==""?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("FindHint").Visibility=query==""?Visibility.Visible:Visibility.Collapsed;
+        if(query=="")return;
+        string[][] links={
+            new[]{"테마 · 화면 모드","GeneralTab","Appearance"},
+            new[]{"작업표시줄 위젯","GeneralTab","WidgetOn"},
+            new[]{"애니메이션","GeneralTab","MotionOn"},
+            new[]{"모델·추론 수준 추천 켜기","GeneralTab","SuggestOn"},
+            new[]{"추천 성향 · 최소·최대 모델과 추론 범위","AdviceSettings","Choice0"},
+            new[]{"개인화 추천 · 평가 초기화","AdviceSettings","PersonalSettings"},
+            new[]{"추천 알림 · 신뢰도 · 간격 · 이력","AdviceSettings","AlertLevel"},
+            new[]{"사용량 이상 징후 알림","GeneralTab","WatchOn"},
+            new[]{"자동 실행 · 시작 메뉴 · 바로가기 복구","GeneralTab","LaunchState"},
+            new[]{"자동 압축 기준 · 토큰","GeneralTab","Limits"},
+            new[]{"압축 알림 · 경고 비율","PolicyTab","Policies"},
+            new[]{"자동 보관 · 미사용 기간","PolicyTab","Days"},
+            new[]{"채팅 · 인수인계 · 제외","ChatsTab","ChatsPage"},
+            new[]{"프로젝트 관리","ProjectTab","ProjectPage"},
+            new[]{"버전 · 업데이트 · 진단","UpdateTab","UpdatePage"}
+        };
+        foreach(var entry in links) {
+            if(entry[0].Replace(" ","").IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
+            var link=entry;
+            var button=new Button {Content=link[0]+"  ›",HorizontalContentAlignment=HorizontalAlignment.Left,
+                Padding=new Thickness(10,7,10,7)};
+            button.SetResourceReference(Control.ForegroundProperty,"Accent");
+            button.Click+=delegate {
+                var tab=Get<Button>(link[1]);
+                if(setting==null || !tab.IsEnabled)return;
+                box.Clear();
+                tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                win.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
+                    if(!Editing)return;
+                    var target=Get<FrameworkElement>(link[2]);
+                    if(target.IsVisible)target.BringIntoView();
+                    else Notice("현재 사용할 수 없는 설정입니다.");
+                }));
+            };
+            WireHover(button);
+            results.Children.Add(button);
+        }
+        if(results.Children.Count==0)results.Children.Add(InsightLine("일치하는 설정이 없습니다."));
+    }
     void Page(string name) {
+        Get<TextBox>("FindSetting").Clear();
+        Get<ScrollViewer>("PageScroll").ScrollToTop();
         Notice("");
         Get<StackPanel>("AdvicePage").Visibility=name=="Advice"?Visibility.Visible:Visibility.Collapsed;
         foreach(var page in new[]{"General","Policy","Chats","Project","Update"}) {
             Get<StackPanel>(page+"Page").Visibility=name==page?Visibility.Visible:Visibility.Collapsed;
-            Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,name==page || (page=="General" && name=="Advice")?"Accent":"Muted");
+            bool active=name==page || (page=="General" && name=="Advice");
+            Get<Button>(page+"Tab").SetResourceReference(Control.ForegroundProperty,active?"SelectedInk":"Muted");
+            Get<Button>(page+"Tab").SetResourceReference(Control.BackgroundProperty,active?"Accent":"Card");
         }
         ShowVersions();
     }
@@ -291,6 +343,16 @@ namespace ContextNotifier {
         });
     }
     void SetupSettings() {
+        var find=Get<TextBox>("FindSetting");
+        find.TextChanged+=delegate {SearchSettings();};
+        find.KeyDown+=(s,e)=>{
+            var results=Get<StackPanel>("FindResults").Children;
+            if(e.Key==System.Windows.Input.Key.Enter && results.Count>0 && results[0] is Button) {
+                ((Button)results[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                e.Handled=true;
+            }
+        };
+        Click("ClearSearch",()=>{find.Clear();find.Focus();});
         InitLaunch();
         InitChats();
         InitProject();

@@ -368,6 +368,7 @@ namespace ContextNotifier {
             if(t.historyLines.Count!=1 || !t.historyLines[0].Contains("추천과 일치") ||
                File.ReadAllText(t.logPath).Contains(other.sid))throw new Exception("Pending log");
             Console.WriteLine("Advice alert checks passed");
+            t.timer.Stop(); // Keep live polling from replacing the comparison fixture.
             t.Paint(demo,false,false);
             if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Visible ||
                t.Get<TextBlock>("AdviceHeading").Text!="추천 · Plus 정책" ||
@@ -383,7 +384,16 @@ namespace ContextNotifier {
             t.Paint(demo,false,false);t.Press("PersonalShow");
             if(t.Get<StackPanel>("PersonalBody").Visibility!=Visibility.Visible)throw new Exception("Personal open");
             t.Capture(export,"model-comparison");
+            t.Press("CompactView");t.Pump();
+            if(t.Get<StackPanel>("DashboardDetails").IsVisible || t.Get<StackPanel>("AdviceExtras").IsVisible ||
+               !t.Get<TextBlock>("Advice").IsVisible)throw new Exception("Compact comparison");
+            t.Capture(export,"compact");
+            t.Press("CompactView");t.Pump();
+            if(!t.Get<StackPanel>("DashboardDetails").IsVisible)throw new Exception("Restore details");
             t.Press("PersonalShow");
+            t.Capture(export,"dashboard");
+            if(!t.Get<Grid>("LimitScale").IsVisible ||
+               !t.Get<TextBlock>("RemainingCaption").Text.Contains("%"))throw new Exception("Compression marker");
             demo.adviceDetail="결과 확인·검증";
             demo.personalNote=null;
             demo.personalModel=-1;
@@ -405,6 +415,7 @@ namespace ContextNotifier {
             t.Paint(demo,false,false);
             if(t.Get<TextBlock>("RequestSetting").Text!="Astra · 미확인")throw new Exception("Unknown effort");
             t.Paint(t.current,false,false);
+            t.timer.Start();
             if(t.Get<StackPanel>("AdvicePanel").Visibility!=Visibility.Collapsed)throw new Exception("Advice isolation");
             Console.WriteLine("Opened "+t.current.sid+" "+t.current.used+" / "+t.current.window+" "+t.Get<TextBlock>("Percent").Text+" left "+t.Get<TextBlock>("LeftCount").Text);
             int first=t.reader.Id;
@@ -435,6 +446,10 @@ namespace ContextNotifier {
             if(!t.Get<StackPanel>("Efficiency").IsVisible || !t.Get<TextBlock>("EfficiencyInfo").Text.Contains("기록당 평균"))
                 throw new Exception("Efficiency");
             t.Capture(export,"statistics");
+            if(!t.Get<TextBlock>("MatchSummary").Text.Contains("%"))throw new Exception("Match summary");
+            t.Press("MatchJump");t.Pump();
+            if(t.insightTab!=3)throw new Exception("Jump to routing");
+            t.Press("UsageView");t.Pump();
             var coverage=t.statistics.coverage;
             int savedSkip=coverage.accountSkipped, savedEvidence=coverage.accountEvidence;
             coverage.accountSkipped=2;coverage.accountEvidence=3;t.DrawStats();
@@ -535,6 +550,25 @@ namespace ContextNotifier {
             }
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            var scroll=t.Get<ScrollViewer>("PageScroll");
+            scroll.MaxHeight=460;t.Pump();
+            scroll.ScrollToBottom();t.Pump();
+            if(scroll.VerticalOffset<=0 || !t.Get<Button>("Save").IsVisible ||
+               t.Get<Button>("Save").TranslatePoint(new Point(),t.win).Y<scroll.ActualHeight)
+                throw new Exception("Pinned settings actions");
+            scroll.MaxHeight=Double.PositiveInfinity;scroll.ScrollToTop();t.Pump();
+            var search=t.Get<TextBox>("FindSetting");
+            search.Text="개인화";t.Pump();
+            var links=t.Get<StackPanel>("FindResults");
+            if(links.Children.Count!=1)throw new Exception("Search links");
+            t.Capture(export,"search");
+            ((Button)links.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
+            if(!t.Get<StackPanel>("AdvicePage").IsVisible || search.Text!="")throw new Exception("Search navigation");
+            t.Press("GeneralTab");t.Pump();
+            search.Text="no-such-setting";t.Pump();
+            if(!(links.Children[0] is TextBlock))throw new Exception("Empty results");
+            t.Press("ClearSearch");t.Pump();
+            Console.WriteLine("Compact, match shortcut and settings search passed");
             t.Press("GeneralTab");
             t.RegisterMenuOnce(Path.Combine(export,"menu-created.txt"));
             if(!File.Exists(LinkPath(t.menuFolder)) || !File.Exists(Path.Combine(export,"menu-created.txt")))
@@ -721,8 +755,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.13"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.3.0",latestTray="1.3.0"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.3.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.3.1",latestTray="1.3.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
