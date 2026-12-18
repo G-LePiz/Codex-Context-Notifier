@@ -371,6 +371,32 @@
          <TextBlock VerticalAlignment="Center" Text="작업표시줄 위젯"/>
          <Button DockPanel.Dock="Right" Name="WidgetOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>
         </DockPanel>
+        <StackPanel Name="WidgetLayout" Margin="0,4,0,8">
+         <UniformGrid Columns="3">
+          <Button Name="WidgetMode0" Content="기본형" Margin="1,2" Padding="3,7"/>
+          <Button Name="WidgetMode1" Content="추천형" Margin="1,2" Padding="3,7"/>
+          <Button Name="WidgetMode2" Content="확장형" Margin="1,2" Padding="3,7"/>
+         </UniformGrid>
+         <Border CornerRadius="9" Margin="0,5" Background="{DynamicResource Card}" Padding="0,8">
+          <StackPanel>
+           <ContentControl Name="WidgetPreview" HorizontalAlignment="Center" Height="40"/>
+           <TextBlock Text="미리보기 · 예시 데이터" HorizontalAlignment="Center" Style="{StaticResource Quiet}" Margin="0,5,0,0"/>
+          </StackPanel>
+         </Border>
+         <DockPanel LastChildFill="False">
+          <TextBlock Text="위젯 테마" VerticalAlignment="Center"/>
+          <Button Name="WidgetTheme" DockPanel.Dock="Right" Padding="10,6" Margin="2" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
+          <TextBlock Text="불투명도" VerticalAlignment="Center"/>
+          <Button Name="WidgetOpacity" DockPanel.Dock="Right" Padding="10,6" Margin="2" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
+          <TextBlock Text="표시할 모니터" VerticalAlignment="Center"/>
+          <Button Name="WidgetDisplay" DockPanel.Dock="Right" Padding="10,6" Margin="2" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,5,0,0" Text="빈자리가 부족하면 기본형 또는 숫자 아이콘으로 표시됩니다."/>
+        </StackPanel>
         <DockPanel LastChildFill="False">
          <TextBlock VerticalAlignment="Center" Text="애니메이션"/>
          <Button DockPanel.Dock="Right" Name="MotionOn" Content="켜짐" Margin="2,3" Padding="10,8" Background="{DynamicResource Card}"/>

@@ -34,11 +34,11 @@ namespace ContextNotifier {
         if(handle==IntPtr.Zero || !IsWindowVisible(handle) || !GetWindowRect(handle,out r))return Draw.Rectangle.Empty;
         return Draw.Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
     }
-    static Draw.Rectangle Slot(Draw.Rectangle bar,Draw.Rectangle tray,Draw.Rectangle battery,double scale) {
+    static Draw.Rectangle Slot(Draw.Rectangle bar,Draw.Rectangle tray,Draw.Rectangle battery,double scale,int mode=0) {
         if(tray.IsEmpty || !bar.IntersectsWith(tray) || bar.Width<=bar.Height || bar.Height<24*scale)
             return Draw.Rectangle.Empty;
         int right=bar.IntersectsWith(battery)?Math.Min(battery.Left,tray.Left):tray.Left;
-        int w=(int)Math.Round(74*scale),h=Math.Min(bar.Height,(int)Math.Round(40*scale));
+        int w=(int)Math.Round(WidgetWidth(mode)*scale),h=Math.Min(bar.Height,(int)Math.Round(40*scale));
         var box=new Draw.Rectangle(right-w-(int)Math.Round(2*scale),bar.Top+(bar.Height-h)/2,w,h);
         return bar.Contains(box)?box:Draw.Rectangle.Empty;
     }
@@ -79,7 +79,7 @@ namespace ContextNotifier {
             EndHover();
             icon.ContextMenuStrip.Show(Forms.Cursor.Position,Forms.ToolStripDropDownDirection.AboveLeft);
         };
-        var surface=(Border)widget.FindName("WidgetSurface");
+        var surface=(Border)widget.FindName("HoverLayer");
         widget.MouseEnter+=delegate { surface.Background=ColorOf(widgetDay?"#16000000":"#18FFFFFF"); };
         widget.MouseLeave+=delegate { surface.Background=ColorOf("#01000000"); };
         PaintWidget();
@@ -89,21 +89,108 @@ namespace ContextNotifier {
         LocateWidget();
     }
     string widgetKey;
+    static int WidgetWidth(int mode) {return mode==2?244:mode==1?224:74;}
+    static bool WidgetLight(int mode) {
+        return mode==1 || (mode==0 && Convert.ToInt32(Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme",0))!=0);
+    }
+    static string ShortEffort(string effort) {
+        return effort=="Low"?"L":effort=="Medium"?"M":effort=="High"?"H":effort=="Extra High"?"XH":effort??"?";
+    }
+    static string WidgetCompareText(Sample d,bool stale) {
+        if(stale)return "조회 지연";
+        if(d==null)return "측정 대기";
+        string actual=String.IsNullOrEmpty(d.requestModel)?"":d.requestModel+" "+ShortEffort(d.requestEffort);
+        if(String.IsNullOrEmpty(d.advice))return actual==""?"추천 없음":actual;
+        int space=d.advice.IndexOf(' ');
+        string target=space<0?d.advice:d.advice.Substring(0,space)+" "+ShortEffort(d.advice.Substring(space+1));
+        if(actual=="")return "추천  "+target;
+        return actual==target?actual+"  ·  일치":actual+"  →  "+target;
+    }
+    static string WidgetRemaining(Sample d) {
+        if(!Known(d))return "사용량 측정 대기";
+        return d.limit.HasValue?"압축까지 약 "+Delta(d.limit,d.used)+" 토큰":"여유 "+Delta(d.window,d.used)+" 토큰";
+    }
+    static void RenderWidget(Window host,Sample d,int mode,bool day,bool stale) {
+        var surface=(Border)host.FindName("WidgetSurface");
+        surface.Width=host.Width=WidgetWidth(mode);
+        var r=surface.Resources;
+        r["Fill"]=ColorOf(day?"#F1F6FC":"#142339");
+        r["TextColor"]=ColorOf(day?"#101521":"#FFFFFF");
+        r["Rail"]=ColorOf(day?"#39000000":"#49FFFFFF");
+        r["Tone"]=ColorOf(stale?(day?"#984B00":"#FFCA81"):Tint(Level(d),day));
+        var label=(TextBlock)host.FindName("WidgetNumber");
+        label.Text=Known(d)?Math.Min(100,Math.Floor(Rate(d))).ToString("0")+"%":"—";
+        ((Border)host.FindName("WidgetBar")).Width=36*Math.Min(1,Rate(d)/100);
+        var details=(Grid)host.FindName("WidgetDetails");
+        details.Visibility=mode==0?Visibility.Collapsed:Visibility.Visible;
+        details.Width=Math.Max(0,WidgetWidth(mode)-82);
+        ((TextBlock)host.FindName("WidgetCompare")).Text=WidgetCompareText(d,stale);
+        var left=(TextBlock)host.FindName("WidgetLeft");
+        left.Visibility=mode==2?Visibility.Visible:Visibility.Collapsed;
+        left.Text=stale?"마지막 측정값":WidgetRemaining(d);
+    }
+    int activeWidgetMode;
     void PaintWidget() {
         if(widget==null)return;
-        widgetDay=Convert.ToInt32(Registry.GetValue(
-            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme",0))!=0;
-        string key=widgetDay+"/"+IconTitle()+"/"+Level(reading)+"/"+Rate(reading);
+        widgetDay=WidgetLight(options.widgetTheme);
+        string key=widgetDay+"/"+activeWidgetMode+"/"+IconTitle()+"/"+Level(reading)+"/"+Rate(reading)
+            +"/"+WidgetCompareText(reading,delayed)+"/"+WidgetRemaining(reading);
         if(widgetKey==key)return;
         widgetKey=key;
-        var r=widget.Resources;
-        r["TextColor"]=ColorOf(widgetDay?"#101521":"#FFFFFF");
-        r["Rail"]=ColorOf(widgetDay?"#39000000":"#49FFFFFF");
-        r["Tone"]=ColorOf(delayed?(widgetDay?"#984B00":"#FFCA81"):Tint(Level(reading),widgetDay));
-        var label=(TextBlock)widget.FindName("WidgetNumber");
-        label.Text=Known(reading)?Math.Min(100,Math.Floor(Rate(reading))).ToString("0")+"%":"—";
-        ((Border)widget.FindName("WidgetBar")).Width=36*Math.Min(1,Rate(reading)/100);
-        AutomationProperties.SetName(widget,IconTitle());
+        RenderWidget(widget,reading,activeWidgetMode,widgetDay,delayed);
+        AutomationProperties.SetName(widget,IconTitle()+" · "+WidgetCompareText(reading,delayed)+" · "+WidgetRemaining(reading));
+    }
+    Window widgetPreview;
+    int layoutMode,layoutTheme,layoutOpacity,layoutDisplay;
+    static int MonitorNumber(Forms.Screen screen) {
+        string name=screen.DeviceName;
+        int i=name.Length,n;
+        while(i>0 && Char.IsDigit(name[i-1]))i--;
+        return int.TryParse(name.Substring(i),out n) && n>0 && n<=9999?n:0;
+    }
+    void SetupWidgetOptions() {
+        for(int i=0;i<3;i++) {
+            int choice=i;
+            Click("WidgetMode"+i,()=>{layoutMode=choice;PreviewLayout();});
+        }
+        Click("WidgetTheme",()=>{layoutTheme=(layoutTheme+1)%3;PreviewLayout();});
+        Click("WidgetOpacity",()=>{layoutOpacity=layoutOpacity==100?85:layoutOpacity==85?70:100;PreviewLayout();});
+        Click("WidgetDisplay",()=>{
+            var ids=new System.Collections.Generic.SortedSet<int>();
+            foreach(var screen in Forms.Screen.AllScreens)ids.Add(MonitorNumber(screen));
+            int next=0;
+            foreach(int id in ids)if(id>layoutDisplay){next=id;break;}
+            layoutDisplay=next;PreviewLayout();
+        });
+    }
+    void LoadWidgetOptions(Preferences o) {
+        layoutMode=o.widgetMode;layoutTheme=o.widgetTheme;
+        layoutOpacity=o.widgetOpacity;layoutDisplay=o.widgetDisplay;
+        PreviewLayout();
+    }
+    void StoreWidgetOptions(Preferences o) {
+        o.widgetMode=layoutMode;o.widgetTheme=layoutTheme;
+        o.widgetOpacity=layoutOpacity;o.widgetDisplay=layoutDisplay;
+    }
+    void PreviewLayout() {
+        for(int i=0;i<3;i++) {
+            var b=Get<Button>("WidgetMode"+i);
+            b.SetResourceReference(Control.BackgroundProperty,layoutMode==i?"Accent":"Card");
+            b.SetResourceReference(Control.ForegroundProperty,layoutMode==i?"SelectedInk":"Ink");
+        }
+        Get<Button>("WidgetTheme").Content=new[]{"Windows","라이트","다크"}[layoutTheme];
+        Get<Button>("WidgetOpacity").Content=layoutOpacity+"%";
+        Get<Button>("WidgetDisplay").Content=layoutDisplay==0?"주 모니터":"디스플레이 "+layoutDisplay;
+        if(widgetPreview==null) {
+            widgetPreview=(Window)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(Path.Combine(dir,"Widget.xaml")));
+            var child=(Border)widgetPreview.Content;
+            widgetPreview.Content=null;
+            Get<ContentControl>("WidgetPreview").Content=child;
+        }
+        RenderWidget(widgetPreview,new Sample {used=151164,window=258400,limit=244800,requestModel="Astra",
+            requestEffort="Medium",advice="Sol Low"},layoutMode,WidgetLight(layoutTheme),false);
+        Get<ContentControl>("WidgetPreview").Opacity=layoutOpacity/100.0;
     }
     bool OverWidget(Draw.Point point) {
         var hwnd=new WindowInteropHelper(widget).Handle;
@@ -131,9 +218,22 @@ namespace ContextNotifier {
         icon.Visible=true;
         PaintWidget();
     }
+    IntPtr WidgetTaskbar() {
+        var main=FindWindow("Shell_TrayWnd",null);
+        if(options.widgetDisplay==0)return main;
+        foreach(var screen in Forms.Screen.AllScreens) {
+            if(MonitorNumber(screen)!=options.widgetDisplay)continue;
+            if(screen.Primary)return main;
+            IntPtr h=IntPtr.Zero;
+            while((h=FindWindowEx(IntPtr.Zero,h,"Shell_SecondaryTrayWnd",null))!=IntPtr.Zero)
+                if(screen.Bounds.IntersectsWith(Area(h)))return h;
+            return IntPtr.Zero;
+        }
+        return main;
+    }
     void LocateWidget() {
         if(!options.widget){slot=Draw.Rectangle.Empty; Fallback(); return;}
-        var bar=FindWindow("Shell_TrayWnd",null);
+        var bar=WidgetTaskbar();
         if(taskbar!=IntPtr.Zero && bar!=taskbar)ResetPlacement();
         var area=Area(bar);
         if(area.IsEmpty){ slot=Draw.Rectangle.Empty; Fallback(); return; }
@@ -141,7 +241,15 @@ namespace ContextNotifier {
         var battery=Area(FindWindowEx(bar,IntPtr.Zero,"WirelessBatteryWidget",null));
         double scale=1;
         try { scale=Math.Max(1,GetDpiForWindow(bar)/96.0); } catch(EntryPointNotFoundException) {}
-        var candidate=Slot(area,tray,battery,scale);
+        // Reserve the clock and status area on secondary taskbars without TrayNotifyWnd.
+        if(tray.IsEmpty && bar!=FindWindow("Shell_TrayWnd",null)) {
+            int reserved=(int)Math.Ceiling(160*scale);
+            tray=new Draw.Rectangle(area.Right-reserved,area.Top,reserved,area.Height);
+        }
+        var compact=Slot(area,tray,battery,scale);
+        int mode=options.widgetMode;
+        var candidate=Slot(area,tray,battery,scale,mode);
+        if(candidate.IsEmpty || (mode==2 && area.Height<36*scale)){candidate=compact;mode=0;}
         if(candidate.IsEmpty || !Forms.Screen.FromRectangle(area).Bounds.Contains(candidate)) {
             slot=Draw.Rectangle.Empty; Fallback(); return;
         }
@@ -157,26 +265,30 @@ namespace ContextNotifier {
         slot=candidate; taskbar=bar; placementTicks=9;
         int revision=placementRevision;
         checkingSpace=true;
-        Task.Run(()=>SpaceAvailable(bar,candidate)).ContinueWith(t=>{
-            bool free=t.Status==TaskStatus.RanToCompletion && t.Result;
+        Task.Run(()=>SpaceAvailable(bar,candidate)?mode:
+            mode!=0 && !compact.IsEmpty && SpaceAvailable(bar,compact)?0:-1).ContinueWith(t=>{
+            int fit=t.Status==TaskStatus.RanToCompletion?t.Result:-1;
             if(disposed)return;
             win.Dispatcher.BeginInvoke(new Action(()=>{
                 checkingSpace=false;
                 if(disposed || revision!=placementRevision || !options.widget || slot!=candidate || Area(bar)!=area)return;
-                if(!free) { Fallback(); return; }
+                if(fit<0) { Fallback(); return; }
+                var actual=fit==0?compact:candidate;
+                activeWidgetMode=fit;
+                PaintWidget();
                 if(GetAncestor(WindowFromPoint(probe),2)!=bar || icon.ContextMenuStrip.Visible)return;
                 var hwnd=new WindowInteropHelper(widget).EnsureHandle();
                 if(!widget.IsVisible) {
                     widget.Opacity=0;
                     widget.Show();
                 }
-                var center=new Draw.Point(slot.X+slot.Width/2,slot.Y+slot.Height/2);
+                var center=new Draw.Point(actual.X+actual.Width/2,actual.Y+actual.Height/2);
                 bool covered=GetAncestor(WindowFromPoint(center),2)==bar;
-                if((covered || Area(hwnd)!=slot) &&
-                   !SetWindowPos(hwnd,new IntPtr(-1),slot.X,slot.Y,slot.Width,slot.Height,0x0010)) {
+                if((covered || Area(hwnd)!=actual) &&
+                   !SetWindowPos(hwnd,new IntPtr(-1),actual.X,actual.Y,actual.Width,actual.Height,0x0010)) {
                     Fallback(); return;
                 }
-                widget.Opacity=1;
+                widget.Opacity=options.widgetOpacity/100.0;
                 if(icon.Visible && alertIcon!=icon)icon.Visible=false;
             }));
         });

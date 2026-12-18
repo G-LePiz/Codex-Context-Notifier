@@ -109,11 +109,24 @@ namespace ContextNotifier {
            !Slot(bar,tray,new System.Drawing.Rectangle(15,1392,74,48),1).IsEmpty)
             throw new Exception("Widget fallback");
         if(Slot(bar,tray,battery,1.5).Width!=111)throw new Exception("Widget scaling");
+        foreach(double dpi in new[]{1.0,1.25,1.5,2.0}) {
+            var left=new System.Drawing.Rectangle(-2560,-48,2560,48);
+            var end=new System.Drawing.Rectangle(-248,-48,248,48);
+            for(int mode=0;mode<3;mode++) {
+                var check=Slot(left,end,empty,dpi,mode);
+                if(!left.Contains(check) || check.Right>end.Left || check.Width!=(int)Math.Round(WidgetWidth(mode)*dpi))
+                    throw new Exception("Secondary placement");
+            }
+        }
+        if(WidgetCompareText(null,false)!="측정 대기" || WidgetCompareText(null,true)!="조회 지연" ||
+            WidgetRemaining(new Sample {used=45000,window=100000,limit=40000})!="압축까지 약 0 토큰")
+            throw new Exception("Widget missing/limit");
         Console.WriteLine("Widget placement, fallback and scaling passed");
     }
     void CheckWidgetAlerts() {
         FinishAlert(false);
         options.widget=true;
+        options.widgetOpacity=100; options.widgetMode=0; options.widgetDisplay=0;
         InitWidget();
         Pump(2400);
         if(!widget.IsVisible || icon.Visible || widget.Opacity!=1)
@@ -408,7 +421,7 @@ namespace ContextNotifier {
             if(t.Get<StackPanel>("PersonalCard").Visibility!=Visibility.Collapsed)throw new Exception("Profile isolation");
             var originalReading=t.reading;
             t.reading=demo; t.PaintMini();
-            if(!t.Label("MiniAdvice").Text.Contains("Plus 정책") || !t.Label("MiniAdvice").Text.Contains("Sol · Medium") ||
+            if(String.IsNullOrWhiteSpace(t.Label("MiniConfidence").Text) || !t.Label("MiniAdvice").Text.Contains("Plus 정책") || !t.Label("MiniAdvice").Text.Contains("Sol · Medium") ||
                !t.Label("MiniAdvice").Text.Contains("Astra · Medium"))throw new Exception("Mini comparison");
             t.reading=originalReading;
             demo.requestEffort=null;
@@ -550,6 +563,20 @@ namespace ContextNotifier {
             }
             t.Press("Settings"); t.Capture(export,"settings");
             if(t.setting==null)throw new Exception("Cannot read settings");
+            t.Press("WidgetMode1"); t.Pump();
+            var preview=t.widgetPreview;
+            var detail=(TextBlock)preview.FindName("WidgetCompare");
+            if(detail.Text!="Astra M  →  Sol L" || !detail.IsVisible || ((TextBlock)preview.FindName("WidgetLeft")).IsVisible)
+                throw new Exception("Recommendation preview");
+            t.Capture(export,"widget-recommend");
+            t.Press("WidgetMode2");t.Press("WidgetTheme");t.Press("WidgetDisplay");t.Pump();
+            if(!((TextBlock)preview.FindName("WidgetLeft")).Text.Contains("93,636") || t.layoutDisplay==0)
+                throw new Exception("Expanded preview");
+            t.Capture(export,"widget-expanded");
+            t.Press("WidgetOpacity");t.Press("Cancel");t.Pump();t.Press("Settings");t.Pump();
+            if(t.layoutMode!=0 || t.layoutOpacity!=100 || t.layoutTheme!=0 || t.layoutDisplay!=0)
+                throw new Exception("Cancel widget edits");
+            Console.WriteLine("Three widget modes, theme, monitor, opacity and cancel passed");
             var scroll=t.Get<ScrollViewer>("PageScroll");
             scroll.MaxHeight=460;t.Pump();
             scroll.ScrollToBottom();t.Pump();
@@ -755,17 +782,20 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.3.4"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.3.4",latestTray="1.3.4"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.1",latestTray="1.4.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
             t.release=null;
             t.Press("Automatic"); t.Press("GeneralTab"); t.Press("MotionOn");
             if(t.On("WatchOn") || !t.Get<Button>("WatchOn").IsVisible)throw new Exception("Watch default");
+            t.Press("WidgetMode2");t.Press("WidgetTheme");t.Press("WidgetOpacity");
             t.Press("WatchOn"); t.Press("Save"); t.Pump();
             if(t.Editing || t.options.automatic || t.options.motion)throw new Exception("Save failed "+t.Get<TextBlock>("Notice").Text);
             t.Press("Settings"); t.Pump();
+            if(t.layoutMode!=2 || t.layoutOpacity!=85 || t.layoutTheme!=1)
+                throw new Exception("Saved widget settings");
             if(!t.On("WatchOn") || t.On("Automatic") || t.On("MotionOn") || (t.setting.supportsOptions &&
                (t.On("Warn") || t.Get<TextBox>("Days").Text!="45")))throw new Exception("Persistence");
             if(t.setting.profiles!=null) {

@@ -2,8 +2,10 @@
  Title="컨텍스트 사용률 위젯" WindowStyle="None" ResizeMode="NoResize" ShowActivated="False"
  ShowInTaskbar="False" Focusable="False" AllowsTransparency="True" Topmost="True"
  Width="74" Height="40" Background="Transparent" UseLayoutRounding="True"
- FontFamily="Segoe UI" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextFormattingMode="Display">
- <Border Name="WidgetSurface" CornerRadius="6" Background="#01000000" Cursor="Hand">
+ FontFamily="Segoe UI, Malgun Gothic" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextFormattingMode="Display">
+ <Border Name="WidgetSurface" CornerRadius="8" Background="{DynamicResource Fill}" Cursor="Hand" Height="40">
+ <Grid>
+  <Border Name="HoverLayer" CornerRadius="8" IsHitTestVisible="False"/>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
    <Grid Height="18" Width="18" Margin="0,0,5,0">
     <Path Stroke="{DynamicResource Tone}" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -16,6 +18,15 @@
      <Border Name="WidgetBar" Background="{DynamicResource Tone}" CornerRadius="1" HorizontalAlignment="Left" Width="0"/>
     </Border>
    </StackPanel>
+   <Grid Name="WidgetDetails" Margin="8,0,0,0" VerticalAlignment="Center">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Margin="0,3" Background="{DynamicResource Rail}"/>
+    <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
+     <TextBlock Name="WidgetCompare" FontSize="12" Foreground="{DynamicResource TextColor}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Name="WidgetLeft" FontSize="11" Foreground="{DynamicResource Tone}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+   </Grid>
   </StackPanel>
+ </Grid>
  </Border>
 </Window>

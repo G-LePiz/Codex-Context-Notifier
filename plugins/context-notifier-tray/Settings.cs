@@ -11,6 +11,7 @@ namespace ContextNotifier {
  public sealed class Preferences {
     public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup, anomaly;
     public int percent=90, days=30;
+    public int widgetMode, widgetTheme, widgetOpacity=100, widgetDisplay;
     public bool suggest;
     public int bias=1, minModel, maxModel=2, minEffort, maxEffort=2;
  }
@@ -268,6 +269,7 @@ namespace ContextNotifier {
         string[][] links={
             new[]{"테마 · 화면 모드","GeneralTab","Appearance"},
             new[]{"작업표시줄 위젯","GeneralTab","WidgetOn"},
+            new[]{"위젯 크기 · 표시 항목 · 테마 · 불투명도 · 모니터","GeneralTab","WidgetLayout"},
             new[]{"애니메이션","GeneralTab","MotionOn"},
             new[]{"모델·추론 수준 추천 켜기","GeneralTab","SuggestOn"},
             new[]{"추천 성향 · 최소·최대 모델과 추론 범위","AdviceSettings","Choice0"},
@@ -373,6 +375,7 @@ namespace ContextNotifier {
         Click("InstallTray",()=>Install("tray"));
         Click("InstallAll",()=>Install("both"));
         SetupAdvice();
+        SetupWidgetOptions();
         foreach(var name in new[]{"WatchOn","MotionOn","WidgetOn","Automatic","Login","Warn","Done","Archive"})
             Click(name,()=>Toggle(name,!On(name)));
     }
@@ -395,6 +398,7 @@ namespace ContextNotifier {
         PaintChoices();
         Get<StackPanel>("AdviceArea").Visibility=r.supportsAdvice?Visibility.Visible:Visibility.Collapsed;
         Get<StackPanel>("WatchArea").Visibility=r.supportsWatch?Visibility.Visible:Visibility.Collapsed;
+        LoadWidgetOptions(o);
         Toggle("MotionOn",o.motion); Toggle("WidgetOn",o.widget); Toggle("Automatic",o.automatic);
         Toggle("Login",o.startup); Toggle("Warn",o.warning); Toggle("Done",o.completion); Toggle("Archive",o.archive);
         Get<TextBox>("WarnAt").Text=o.percent.ToString();
@@ -420,6 +424,7 @@ namespace ContextNotifier {
         o.suggest=On("SuggestOn");
         o.bias=picks[0]; o.minModel=picks[1]; o.maxModel=picks[2];
         o.minEffort=picks[3]; o.maxEffort=picks[4];
+        StoreWidgetOptions(o);
         o.motion=On("MotionOn"); o.widget=On("WidgetOn"); o.automatic=On("Automatic");
         o.startup=On("Login"); o.archive=On("Archive");
         return true;

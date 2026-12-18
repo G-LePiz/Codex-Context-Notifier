@@ -896,6 +896,25 @@ class AdviceTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 1").fetchone()[0],self.ids[1])
             self.assertEqual(db.execute("SELECT count(*) FROM advice_context").fetchone()[0],2)
 
+    def test_widget_settings_and_legacy_schema(self):
+        with closing(sqlite3.connect(self.data/"archive.sqlite3")) as db,db:
+            db.executescript("CREATE TABLE options(id,percent,warning,completion,days,widget,motion,automatic);"
+                             "INSERT INTO options VALUES(1,85,1,1,20,0,1,0);")
+        with patch.dict(manager["load"].__globals__,startup=lambda:False):
+            old=manager["load"](self.data)
+            self.assertEqual(old["widgetMode"],0)
+            self.assertFalse(old["widget"])
+            for change in (dict(widgetMode=3),dict(widgetTheme=-1),dict(widgetDisplay=-1),dict(widgetOpacity=0)):
+                with self.assertRaises(ValueError):
+                    manager["save"](self.data,dict(old,**change),manager["revision"](old),True)
+            self.options(widgetMode=2,widgetTheme=2,widgetOpacity=70,widgetDisplay=3)
+            self.assertEqual(manager["load"](self.data)["percent"],85)
+            with self.assertRaises(ValueError):
+                manager["save"](self.data,old,manager["revision"](old),True)
+            with closing(sqlite3.connect(self.data/"archive.sqlite3")) as db,db:
+                db.execute("UPDATE widget_layout SET opacity=0")
+            self.assertEqual(manager["load"](self.data),old)
+
     def test_gap_diagnosis_dedup_and_recovery(self):
         self.options(suggest=True)
         sid=self.ids[0]
@@ -940,7 +959,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.4","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.0","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

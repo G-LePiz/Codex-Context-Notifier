@@ -1024,7 +1024,7 @@ namespace ContextNotifier {
                     Notice("기본 설정은 저장했지만 추천 알림 설정을 저장하지 못했습니다.");return;
                 }
             }
-            if(widget!=null){ LocateWidget(); if(options.automatic)Check(true); }
+            if(widget!=null){ ResetPlacement(); LocateWidget(); if(options.automatic)Check(true); }
             Cancel();
         },input);
     }
@@ -1040,6 +1040,7 @@ namespace ContextNotifier {
         placement.Stop();
         FinishAlert(false);
         if(widget!=null)widget.Close();
+        if(widgetPreview!=null)widgetPreview.Close();
         mini.Close();
         icon.Visible=false;
         icon.ContextMenuStrip.Dispose();

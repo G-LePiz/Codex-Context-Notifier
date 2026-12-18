@@ -12,9 +12,19 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
+                widgetMode=0, widgetTheme=0, widgetOpacity=100, widgetDisplay=0,
                 motion=True, automatic=True, anomaly=False, archive=True, startup=False,
                 suggest=False, bias=1, minModel=0, maxModel=2, minEffort=0, maxEffort=2)
 ADVICE_KEYS = ("bias", "minModel", "maxModel", "minEffort", "maxEffort")
+
+
+WIDGET_KEYS = ("widgetMode","widgetTheme","widgetOpacity","widgetDisplay")
+
+
+def valid_widget(v):
+    return (all(type(v[k]) is int for k in WIDGET_KEYS)
+            and v["widgetMode"] in range(3) and v["widgetTheme"] in range(3)
+            and v["widgetOpacity"] in (70,85,100) and 0 <= v["widgetDisplay"] <= 9999)
 
 
 def valid_bounds(v):
@@ -90,6 +100,10 @@ def read_options(db):
             if row:
                 for key, value in zip(("percent","warning","completion","days","widget","motion","automatic"), row):
                     values[key] = bool(value) if type(DEFAULTS[key]) is bool else value
+        if "widget_layout" in tables:
+            row = db.execute("SELECT mode,theme,opacity,display FROM widget_layout WHERE id=1").fetchone()
+            if row and valid_widget(dict(zip(WIDGET_KEYS,row))):
+                values.update(zip(WIDGET_KEYS,row))
         if "usage_watch" in tables:
             values["anomaly"] = bool(db.execute("SELECT 1 FROM usage_watch WHERE id=1").fetchone())
         if "model_advice" in tables:
@@ -160,7 +174,7 @@ def write_profiles(db,context,profiles,expected,old):
 
 def save(data, values, previous, modern, update=None):
     if (set(values) != set(DEFAULTS) or any(type(values[k]) is not type(v) for k, v in DEFAULTS.items())
-            or not valid_bounds(values) or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
+            or not valid_widget(values) or not valid_bounds(values) or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
         raise ValueError("invalid preferences")
     data.mkdir(parents=True, exist_ok=True)
     changed = False
@@ -180,6 +194,11 @@ def save(data, values, previous, modern, update=None):
                     motion INTEGER,automatic INTEGER)""")
                 db.execute("""INSERT OR REPLACE INTO options VALUES
                     (1,:percent,:warning,:completion,:days,:widget,:motion,:automatic)""", values)
+                if any(old[k] != values[k] for k in WIDGET_KEYS):
+                    db.execute("""CREATE TABLE IF NOT EXISTS widget_layout(
+                        id INTEGER PRIMARY KEY CHECK(id=1),mode INTEGER,theme INTEGER,opacity INTEGER,display INTEGER)""")
+                    db.execute("""INSERT OR REPLACE INTO widget_layout VALUES
+                        (1,:widgetMode,:widgetTheme,:widgetOpacity,:widgetDisplay)""", values)
                 if any(old[k] != values[k] for k in ("suggest",) + ADVICE_KEYS):
                     db.execute("""CREATE TABLE IF NOT EXISTS model_advice(
                         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, min_sol INTEGER, generation TEXT)""")

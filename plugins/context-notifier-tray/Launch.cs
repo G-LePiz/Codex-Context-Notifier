@@ -64,7 +64,9 @@ namespace ContextNotifier {
             Get<Button>("MenuLink").Content=File.Exists(LinkPath(menuFolder))?"다시 등록":"등록";
         } catch(IOException) {}
         Get<TextBlock>("WidgetState").Text=!options.widget?"위젯 꺼짐":
-            widget!=null && widget.IsVisible && widget.Opacity>0?"위젯 표시 중":
+            widget!=null && widget.IsVisible && widget.Opacity>0?
+                (activeWidgetMode!=options.widgetMode?"기본형 표시 중 · 공간 부족":
+                 activeWidgetMode==2?"확장형 표시 중":activeWidgetMode==1?"추천형 표시 중":"기본형 표시 중"):
             icon.Visible?"숫자 아이콘 사용 중":"표시 대기";
     }
     void MakeLink(string folder,string label) {

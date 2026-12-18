@@ -220,6 +220,10 @@ namespace ContextNotifier {
         var hint=Label("MiniAdvice");
         hint.Visibility=d==null || String.IsNullOrEmpty(d.advice)?Visibility.Collapsed:Visibility.Visible;
         hint.Text=d==null || String.IsNullOrEmpty(d.advice)?"":"최근 요청   "+d.Requested()+"\n추천 설정   "+d.Suggested()+(String.IsNullOrEmpty(d.advicePolicy)?"":"  ("+d.advicePolicy+" 정책)");
+        var confidence=Label("MiniConfidence");
+        confidence.Text=d==null || delayed || String.IsNullOrEmpty(d.advice) || String.IsNullOrEmpty(d.adviceConfidence)
+            ? "" : "추천 신뢰도 "+d.adviceConfidence+(String.IsNullOrEmpty(d.adviceComparison)?"":"  ·  "+d.adviceComparison);
+        confidence.Visibility=confidence.Text==""?Visibility.Collapsed:Visibility.Visible;
         Label("Badge").Text=delayed?"조회 지연":level<0?"측정 대기":level==2?"압축 임박":level==3?"경고":level==1?"주의":"여유";
         Label("Rate").Text=Known(d)?Rate(d).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         Label("Tokens").Text=Known(d)?Num(d.used)+" / "+Num(d.window):"";
