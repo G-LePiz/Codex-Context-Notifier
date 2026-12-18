@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
-                widgetMode=0, widgetTheme=0, widgetOpacity=100, widgetDisplay=0,
+                widgetTitle=False, widgetMode=0, widgetTheme=0, widgetOpacity=100, widgetDisplay=0,
                 motion=True, automatic=True, anomaly=False, archive=True, startup=False,
                 suggest=False, bias=1, minModel=0, maxModel=2, minEffort=0, maxEffort=2)
 ADVICE_KEYS = ("bias", "minModel", "maxModel", "minEffort", "maxEffort")
@@ -100,6 +100,8 @@ def read_options(db):
             if row:
                 for key, value in zip(("percent","warning","completion","days","widget","motion","automatic"), row):
                     values[key] = bool(value) if type(DEFAULTS[key]) is bool else value
+        if "widget_title" in tables:
+            values["widgetTitle"] = bool(db.execute("SELECT 1 FROM widget_title WHERE id=1").fetchone())
         if "widget_layout" in tables:
             row = db.execute("SELECT mode,theme,opacity,display FROM widget_layout WHERE id=1").fetchone()
             if row and valid_widget(dict(zip(WIDGET_KEYS,row))):
@@ -194,6 +196,10 @@ def save(data, values, previous, modern, update=None):
                     motion INTEGER,automatic INTEGER)""")
                 db.execute("""INSERT OR REPLACE INTO options VALUES
                     (1,:percent,:warning,:completion,:days,:widget,:motion,:automatic)""", values)
+                if old["widgetTitle"] != values["widgetTitle"]:
+                    db.execute("CREATE TABLE IF NOT EXISTS widget_title(id INTEGER PRIMARY KEY CHECK(id=1))")
+                    db.execute("INSERT OR IGNORE INTO widget_title VALUES(1)" if values["widgetTitle"]
+                               else "DELETE FROM widget_title WHERE id=1")
                 if any(old[k] != values[k] for k in WIDGET_KEYS):
                     db.execute("""CREATE TABLE IF NOT EXISTS widget_layout(
                         id INTEGER PRIMARY KEY CHECK(id=1),mode INTEGER,theme INTEGER,opacity INTEGER,display INTEGER)""")

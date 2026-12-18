@@ -304,7 +304,7 @@ SCREEN = "@screen"
 
 
 screen_thread = notify["screen_thread"]
-# One serial snapshot reader, one input generation. Keep only verified IDs.
+# One serial reader. A verified visible chat survives unrelated input generations.
 _selection = None
 
 
@@ -332,8 +332,21 @@ def choose_screen(row, route, window, valid, previous, header=False):
     # A title from the visible conversation is stronger than a stored route.
     # The same stale sidebar and route can repeat indefinitely without a switch.
     agreed = None
+    # A new hook can belong to a background chat. Once a visible title
+    # has been confirmed, navigation needs fresh corroboration, even if
+    # the input row changes or UI Automation temporarily loses the header.
+    if previous and previous[6] and previous[3] in valid:
+        _, last_route, last_window, chosen, candidate, _, _ = previous
+        if header and window:
+            agreed = ("header", window)
+        elif not header and window and window == route and (
+                route != last_route or candidate == ("switch", window)):
+            agreed = ("switch", window)
+        if agreed and agreed == candidate:
+            chosen = agreed[1]
+        return chosen, False, (row, route or last_route, window, chosen, agreed, None, True)
     if previous and previous[0] == row:
-        _, last_route, last_window, chosen, confirmed, pending = previous
+        _, last_route, last_window, chosen, confirmed, pending, _ = previous
     else:
         last_route, last_window, chosen = row[1] or route, None, row[0]
         confirmed = pending = None
@@ -351,6 +364,8 @@ def choose_screen(row, route, window, valid, previous, header=False):
         changed = None
     elif not guarded and pending and pending == window == route:
         agreed = ("switch",pending)
+    if guarded and header and window == row[0]:
+        agreed = ("header", window)
     if guarded:
         chosen = row[0]
         pending = changed or pending
@@ -367,7 +382,8 @@ def choose_screen(row, route, window, valid, previous, header=False):
     if chosen not in valid:
         chosen = row[0]
     state = (row, route or last_route, None if header else window or last_window,
-             chosen, agreed, pending)
+             chosen, agreed, pending,
+             bool(header and window == chosen and agreed and agreed == confirmed))
     preferred = chosen == row[0] and chosen != window and (header or chosen != route)
     return chosen, preferred, state
 
@@ -563,6 +579,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
         selectionReason=("직접 고정" if selected else "최근 입력 순서") if not follow else (
+            "본문 재확인 대기 · 선택 유지" if state and state[6] and not header and sidebar != sid else
             "입력 후 30초 보호" if input_first and -2 <= time.time()-row_input[2] < 30 else
             "본문 제목 식별 불가 · 선택 유지" if header and not sidebar else
             "본문 제목 재확인" if header and sidebar != sid else

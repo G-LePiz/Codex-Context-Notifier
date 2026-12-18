@@ -384,6 +384,10 @@
           </StackPanel>
          </Border>
          <DockPanel LastChildFill="False">
+          <TextBlock Text="대화 제목 · 추천형 및 확장형" VerticalAlignment="Center"/>
+          <Button Name="WidgetTitleToggle" DockPanel.Dock="Right" Padding="10,6" Margin="2" Background="{DynamicResource Card}"/>
+         </DockPanel>
+         <DockPanel LastChildFill="False">
           <TextBlock Text="위젯 테마" VerticalAlignment="Center"/>
           <Button Name="WidgetTheme" DockPanel.Dock="Right" Padding="10,6" Margin="2" Background="{DynamicResource Card}"/>
          </DockPanel>

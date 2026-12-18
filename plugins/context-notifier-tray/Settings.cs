@@ -12,7 +12,7 @@ namespace ContextNotifier {
     public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup, anomaly;
     public int percent=90, days=30;
     public int widgetMode, widgetTheme, widgetOpacity=100, widgetDisplay;
-    public bool suggest;
+    public bool suggest, widgetTitle;
     public int bias=1, minModel, maxModel=2, minEffort, maxEffort=2;
  }
  public sealed partial class Reply {

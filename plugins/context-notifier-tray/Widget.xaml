@@ -22,6 +22,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Margin="0,3" Background="{DynamicResource Rail}"/>
     <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
+     <TextBlock Name="WidgetTitle" Visibility="Collapsed" FontSize="11" LineHeight="12" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource TextColor}" TextTrimming="CharacterEllipsis"/>
      <TextBlock Name="WidgetCompare" FontSize="12" Foreground="{DynamicResource TextColor}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
      <TextBlock Name="WidgetLeft" FontSize="11" Foreground="{DynamicResource Tone}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
     </StackPanel>

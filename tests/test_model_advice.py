@@ -2,6 +2,7 @@ import runpy
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -122,6 +123,33 @@ class AdviceTests(unittest.TestCase):
         row=(a,b,44)
         self.assertEqual(read(44,b),a)
         self.assertEqual(read(500,None),a)
+
+    def test_verified_chat_survives_background_inputs_and_weak_signals(self):
+        a,b=self.ids
+        state=None
+        def read(row,route,title,header=True,valid=None):
+            nonlocal state
+            sid,_,state=core["choose_screen"](row,route,title,valid or {a,b},state,header)
+            return sid
+        first=(a,a,time.time())
+        other=(b,b,time.time())
+        self.assertEqual([read(first,a,a),read(first,a,a)],[a,a])
+        self.assertEqual(read(other,b,a),a)
+        self.assertEqual(read(other,b,None),a)
+        self.assertEqual(read(other,a,None,False),a)
+        self.assertEqual(read(other,b,None,False),a)
+        self.assertEqual(read(other,b,b),a)
+        self.assertEqual(read(other,b,None),a)
+        self.assertEqual([read(other,b,b),read(other,b,b)],[a,b])
+        self.assertEqual(read(first,a,a,valid={a}),a)
+
+    def test_confirmed_chat_accepts_correlated_sidebar_navigation(self):
+        a,b=self.ids
+        row=(a,a,100)
+        state=None
+        for w,header,expected in [(a,True,a),(a,True,a),(b,False,a),(b,False,b)]:
+            sid,_,state=core["choose_screen"](row,w,w,{a,b},state,header)
+            self.assertEqual(sid,expected)
 
     def test_header_overrides_stale_route_and_rechecks_switch(self):
         a,b=self.ids
@@ -904,6 +932,10 @@ class AdviceTests(unittest.TestCase):
             old=manager["load"](self.data)
             self.assertEqual(old["widgetMode"],0)
             self.assertFalse(old["widget"])
+            self.assertFalse(old["widgetTitle"])
+            self.options(widgetTitle=True)
+            self.assertTrue(manager["load"](self.data)["widgetTitle"])
+            self.options(widgetTitle=False)
             for change in (dict(widgetMode=3),dict(widgetTheme=-1),dict(widgetDisplay=-1),dict(widgetOpacity=0)):
                 with self.assertRaises(ValueError):
                     manager["save"](self.data,dict(old,**change),manager["revision"](old),True)
@@ -959,7 +991,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.0","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.1","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

@@ -111,7 +111,7 @@ namespace ContextNotifier {
         if(!Known(d))return "사용량 측정 대기";
         return d.limit.HasValue?"압축까지 약 "+Delta(d.limit,d.used)+" 토큰":"여유 "+Delta(d.window,d.used)+" 토큰";
     }
-    static void RenderWidget(Window host,Sample d,int mode,bool day,bool stale) {
+    static void RenderWidget(Window host,Sample d,int mode,bool day,bool stale,bool showTitle) {
         var surface=(Border)host.FindName("WidgetSurface");
         surface.Width=host.Width=WidgetWidth(mode);
         var r=surface.Resources;
@@ -125,8 +125,18 @@ namespace ContextNotifier {
         var details=(Grid)host.FindName("WidgetDetails");
         details.Visibility=mode==0?Visibility.Collapsed:Visibility.Visible;
         details.Width=Math.Max(0,WidgetWidth(mode)-82);
-        ((TextBlock)host.FindName("WidgetCompare")).Text=WidgetCompareText(d,stale);
+        var title=(TextBlock)host.FindName("WidgetTitle");
+        var compare=(TextBlock)host.FindName("WidgetCompare");
+        bool named=showTitle && mode!=0 && d!=null && !String.IsNullOrWhiteSpace(d.title);
+        title.Text=named?d.title:"";
+        title.Visibility=named?Visibility.Visible:Visibility.Collapsed;
+        compare.Text=WidgetCompareText(d,stale);
         var left=(TextBlock)host.FindName("WidgetLeft");
+        foreach(var line in new[]{compare,left}) {
+            bool dense=named && mode==2;
+            line.LineStackingStrategy=dense?LineStackingStrategy.BlockLineHeight:LineStackingStrategy.MaxHeight;
+            line.LineHeight=dense?13:Double.NaN;
+        }
         left.Visibility=mode==2?Visibility.Visible:Visibility.Collapsed;
         left.Text=stale?"마지막 측정값":WidgetRemaining(d);
     }
@@ -135,13 +145,14 @@ namespace ContextNotifier {
         if(widget==null)return;
         widgetDay=WidgetLight(options.widgetTheme);
         string key=widgetDay+"/"+activeWidgetMode+"/"+IconTitle()+"/"+Level(reading)+"/"+Rate(reading)
-            +"/"+WidgetCompareText(reading,delayed)+"/"+WidgetRemaining(reading);
+            +"/"+WidgetCompareText(reading,delayed) +"/"+WidgetRemaining(reading)+"/"+(options.widgetTitle && reading!=null?reading.title:"");
         if(widgetKey==key)return;
         widgetKey=key;
-        RenderWidget(widget,reading,activeWidgetMode,widgetDay,delayed);
-        AutomationProperties.SetName(widget,IconTitle()+" · "+WidgetCompareText(reading,delayed)+" · "+WidgetRemaining(reading));
+        RenderWidget(widget,reading,activeWidgetMode,widgetDay,delayed,options.widgetTitle);
+        AutomationProperties.SetName(widget,(options.widgetTitle && activeWidgetMode!=0 && reading!=null?reading.title+" · ":"")+IconTitle()+" · "+WidgetCompareText(reading,delayed)+" · "+WidgetRemaining(reading));
     }
     Window widgetPreview;
+    bool layoutTitle;
     int layoutMode,layoutTheme,layoutOpacity,layoutDisplay;
     static int MonitorNumber(Forms.Screen screen) {
         string name=screen.DeviceName;
@@ -154,6 +165,7 @@ namespace ContextNotifier {
             int choice=i;
             Click("WidgetMode"+i,()=>{layoutMode=choice;PreviewLayout();});
         }
+        Click("WidgetTitleToggle",()=>{layoutTitle=!layoutTitle;PreviewLayout();});
         Click("WidgetTheme",()=>{layoutTheme=(layoutTheme+1)%3;PreviewLayout();});
         Click("WidgetOpacity",()=>{layoutOpacity=layoutOpacity==100?85:layoutOpacity==85?70:100;PreviewLayout();});
         Click("WidgetDisplay",()=>{
@@ -165,12 +177,12 @@ namespace ContextNotifier {
         });
     }
     void LoadWidgetOptions(Preferences o) {
-        layoutMode=o.widgetMode;layoutTheme=o.widgetTheme;
+        layoutTitle=o.widgetTitle;layoutMode=o.widgetMode;layoutTheme=o.widgetTheme;
         layoutOpacity=o.widgetOpacity;layoutDisplay=o.widgetDisplay;
         PreviewLayout();
     }
     void StoreWidgetOptions(Preferences o) {
-        o.widgetMode=layoutMode;o.widgetTheme=layoutTheme;
+        o.widgetTitle=layoutTitle;o.widgetMode=layoutMode;o.widgetTheme=layoutTheme;
         o.widgetOpacity=layoutOpacity;o.widgetDisplay=layoutDisplay;
     }
     void PreviewLayout() {
@@ -179,6 +191,7 @@ namespace ContextNotifier {
             b.SetResourceReference(Control.BackgroundProperty,layoutMode==i?"Accent":"Card");
             b.SetResourceReference(Control.ForegroundProperty,layoutMode==i?"SelectedInk":"Ink");
         }
+        Get<Button>("WidgetTitleToggle").Content=layoutTitle?"켜짐":"꺼짐";
         Get<Button>("WidgetTheme").Content=new[]{"Windows","라이트","다크"}[layoutTheme];
         Get<Button>("WidgetOpacity").Content=layoutOpacity+"%";
         Get<Button>("WidgetDisplay").Content=layoutDisplay==0?"주 모니터":"디스플레이 "+layoutDisplay;
@@ -189,7 +202,7 @@ namespace ContextNotifier {
             Get<ContentControl>("WidgetPreview").Content=child;
         }
         RenderWidget(widgetPreview,new Sample {used=151164,window=258400,limit=244800,requestModel="Astra",
-            requestEffort="Medium",advice="Sol Low"},layoutMode,WidgetLight(layoutTheme),false);
+            requestEffort="Medium",title="작업표시줄 위젯 검증",advice="Sol Low"},layoutMode,WidgetLight(layoutTheme),false,layoutTitle);
         Get<ContentControl>("WidgetPreview").Opacity=layoutOpacity/100.0;
     }
     bool OverWidget(Draw.Point point) {

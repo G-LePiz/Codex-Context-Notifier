@@ -100,6 +100,10 @@ namespace ContextNotifier {
     void CheckMonitors() {
         options.widget=true;
         options.widgetOpacity=100;
+        options.widgetTitle=true;
+        background.Stop();
+        UpdateMeter(new Sample {title="위젯 표시 검증",used=72810,window=258400,limit=244800,
+            requestModel="Astra",requestEffort="Medium",advice="Astra Medium"});
         InitWidget();
         int count=0;
         foreach(var screen in System.Windows.Forms.Screen.AllScreens) {
@@ -121,6 +125,9 @@ namespace ContextNotifier {
                 bool hit=hwnd!=IntPtr.Zero && GetAncestor(WindowFromPoint(point),2)==hwnd;
                 Console.WriteLine("Display {0} mode {1} actual {2} bar {3} box {4} hit {5} visible {6} dpi {7}",
                     number,mode,activeWidgetMode,bar,box,hit,widget.IsVisible,GetDpiForWindow(WidgetTaskbar()));
+                var title=(TextBlock)widget.FindName("WidgetTitle");
+                if(title.IsVisible!=(mode!=0) || (mode!=0 && title.Text!="위젯 표시 검증"))
+                    throw new Exception("Physical widget title");
                 if(!hit || !widget.IsVisible || widget.Opacity<=0 || !screen.Bounds.Contains(box) ||
                    !bar.Contains(box) || mode!=activeWidgetMode || box.Width!=(int)Math.Round(WidgetWidth(mode)*GetDpiForWindow(WidgetTaskbar())/96.0))
                     throw new Exception("Physical widget placement");
@@ -604,13 +611,20 @@ namespace ContextNotifier {
             var detail=(TextBlock)preview.FindName("WidgetCompare");
             if(detail.Text!="Astra M  →  Sol L" || !detail.IsVisible || ((TextBlock)preview.FindName("WidgetLeft")).IsVisible)
                 throw new Exception("Recommendation preview");
+            var chatLabel=(TextBlock)preview.FindName("WidgetTitle");
+            if(chatLabel.IsVisible || chatLabel.Text!="")throw new Exception("Title privacy default");
+            t.Press("WidgetTitleToggle");t.Pump();
+            if(!chatLabel.IsVisible || chatLabel.Text!="작업표시줄 위젯 검증")throw new Exception("Title preview");
             t.Capture(export,"widget-recommend");
             t.Press("WidgetMode2");t.Press("WidgetTheme");t.Press("WidgetDisplay");t.Pump();
             if(!((TextBlock)preview.FindName("WidgetLeft")).Text.Contains("93,636") || t.layoutDisplay==0)
                 throw new Exception("Expanded preview");
+            var remaining=(TextBlock)preview.FindName("WidgetLeft");
+            if(!chatLabel.IsVisible || !detail.IsVisible || !remaining.IsVisible ||
+               chatLabel.ActualHeight+detail.ActualHeight+remaining.ActualHeight>40)throw new Exception("Title fit");
             t.Capture(export,"widget-expanded");
             t.Press("WidgetOpacity");t.Press("Cancel");t.Pump();t.Press("Settings");t.Pump();
-            if(t.layoutMode!=0 || t.layoutOpacity!=100 || t.layoutTheme!=0 || t.layoutDisplay!=0)
+            if(t.layoutTitle || t.layoutMode!=0 || t.layoutOpacity!=100 || t.layoutTheme!=0 || t.layoutDisplay!=0)
                 throw new Exception("Cancel widget edits");
             Console.WriteLine("Three widget modes, theme, monitor, opacity and cancel passed");
             var scroll=t.Get<ScrollViewer>("PageScroll");
@@ -818,7 +832,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.0"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.1"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.1",latestTray="1.4.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)

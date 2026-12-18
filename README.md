@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.4.0 · 본체 1.4.0 / Windows 트레이 1.4.0** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.4.1 · 본체 1.4.1 / Windows 트레이 1.4.1** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.4.0 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.4.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.4.1 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.4.1 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.1) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 ## Windows에서 트레이 다시 열기
 
@@ -32,7 +32,15 @@ Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면
 
 **Windows 키**를 누르고 **컨텍스트 알림**을 검색하세요. 이미 실행 중이면 기존 창이 열립니다. 바탕화면과 시작 메뉴에서 파란색 C와 주황색 점이 있는 아이콘을 찾으세요.
 
-**v1.4.0에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+**v1.4.1에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+
+### v1.4.1 다중 대화 자동 선택
+
+- 본문 제목으로 두 번 확인한 대화는 다른 대화의 입력이나 일시적인 감지 실패가 있어도 유지합니다. 처음 화면을 확인하기 전에는 기존 30초 입력 보호를 적용합니다.
+- 다른 본문 제목이 두 번 연속 확인되면 전환합니다. 본문 감지 신호가 없을 때는 변경된 저장 경로와 사이드바 선택이 두 번 연속 일치해야 전환합니다.
+- 설정 → 일반 → **대화 제목 · 추천형 및 확장형**에서 선택한 대화 제목을 표시할 수 있습니다. 기본값은 꺼짐입니다. 화면 공유 중에는 제목이 보일 수 있습니다.
+
+[제목 표시 미리보기](docs/widget-title-141.png)
 
 ### v1.4.0 작업표시줄 위젯
 
@@ -290,21 +298,21 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 <a id="upgrade-v1"></a>
 
-본체와 트레이를 모두 1.4.0으로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
+본체와 트레이를 모두 1.4.1으로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.4.0으로 업데이트하기
+#### 1. 초기 버전에서 v1.4.1으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.4.0으로 업데이트해 줘.
+정식 버전 v1.4.1으로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.0
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.1
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -324,13 +332,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.0
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.4.0과 트레이 1.4.0 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.4.1과 트레이 1.4.1 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.4.0과 트레이 1.4.0으로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.4.1과 트레이 1.4.1으로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -350,7 +358,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.4.0 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.4.1 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -564,15 +572,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.4.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.0)의 **ContextNotifier-v1.4.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.4.1을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.4.1)의 **ContextNotifier-v1.4.1-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.4.0-pinned.zip'
+$zip = 'ContextNotifier-v1.4.1-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.4.0'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.4.1'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -646,7 +654,7 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.4.0의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.4.1의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
@@ -654,13 +662,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
     if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
-    git -C $dir fetch --no-tags origin refs/tags/v1.4.0
+    git -C $dir fetch --no-tags origin refs/tags/v1.4.1
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
     if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
     git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch v1.4.0 --single-branch $repo $dir
+    git clone --sparse --branch v1.4.1 --single-branch $repo $dir
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir switch -c main
 }
@@ -910,7 +918,7 @@ codex plugin add context-notifier@context-notifier-local
 
 - **현재 화면**은 Windows 접근성 API로 Codex 본문 제목 또는 사이드바 선택을 확인한 경우입니다. 창이 여러 개면 앞에 있는 Codex 창만 확인합니다. 제목은 로컬에서 비교하고 감지 이력에 기록하지 않습니다.
 - **최근 화면**은 앱이 마지막으로 기록한 로컬 경로입니다. 창 선택이 불확실하거나 표시 이름이 중복되면 이 표시로 구분합니다. 창 감지는 자동 선택 모드에서만 동작합니다. 선택 표시가 있는 항목의 이름만 로컬에서 대조하며 별도 파일이나 로그에 저장하지 않습니다. 같은 계정·사용자의 보관되지 않은 대화 한 건과 전체 이름이 일치해야 합니다. 표시 이름은 짧게 잘라 비교하지 않습니다.
-- **입력 우선**은 최근 입력과 화면이 다를 때 표시됩니다. 입력 후 30초 동안 자동 전환을 보류합니다. 이후 다른 본문 제목이 두 번 연속 확인되면 전환합니다. 본문 제목을 읽을 수 없으면 사이드바 선택과 저장 경로의 변화를 확인합니다. 조회 중 경로가 바뀌면 두 번까지 다시 확인합니다.
+- **입력 우선**은 최근 입력과 화면이 다를 때 표시됩니다. 본문이 아직 확인되지 않았다면 입력 후 30초 동안 입력 대화를 보호합니다. 이미 본문으로 확인한 대화는 다른 입력만으로 바뀌지 않습니다. 새 본문 제목 또는 바뀐 경로와 사이드바의 일치를 두 번 연속 확인한 뒤 전환합니다. 조회 중 경로가 바뀌면 두 번까지 다시 확인합니다.
 - **최근 입력**은 화면 경로를 확인하지 못했거나 최근 입력 자동 선택을 직접 고른 경우입니다. **고정**은 목록에서 직접 선택한 대화를 유지합니다.
 
 앱 버전, 창 최소화, 접근성 응답 지연 또는 빠른 전환으로 직접 감지가 어려우면 최근 화면과 실제 대화가 다를 수 있습니다. 이 경우 목록에서 원하는 채팅을 고정하세요. 프로젝트 탭은 진입 당시의 기준 채팅을 유지합니다. 입력 우선 판단을 위해 로컬 알림 DB에 마지막 입력의 채팅 ID, 당시 화면 경로의 채팅 ID와 시각을 한 행만 보관하고 다음 입력 때 교체합니다. 입력 원문은 이 기록에 저장하지 않습니다.
