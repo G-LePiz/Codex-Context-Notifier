@@ -72,7 +72,7 @@ def capture(db, sid, project):
     # Called inside the prompt transaction. Keep this turn stable across feedback edits.
     if not enabled(db):
         return
-    db.execute("DELETE FROM personal_current WHERE sid=? OR sid NOT IN (SELECT session FROM tray_recent)", (sid,))
+    db.execute("DELETE FROM personal_current WHERE sid=? OR sid NOT IN (SELECT session FROM advice_context)", (sid,))
     db.execute("CREATE TABLE IF NOT EXISTS "+PATTERN)
     db.execute("""DELETE FROM personal_pattern WHERE token NOT IN (SELECT token FROM personal_current)
         AND token NOT IN (SELECT token FROM personal_use)""")

@@ -199,7 +199,8 @@ def model_hint(db, sid, rules, path, matched=None):
     except sqlite3.Error:
         return dict(adviceStatus="생략 · 추천 기록 조회 실패")
     if not row:
-        return dict(adviceStatus="생략 · 현재 설정의 추천 기록 없음")
+        exists = db.execute("SELECT 1 FROM advice_context WHERE session=?", (sid,)).fetchone()
+        return dict(adviceStatus="생략 · 이전 설정의 추천만 있음" if exists else "생략 · 보관된 추천 없음")
     if row[0] not in (0, 1, 2, 3, 4) or type(row[3]) is not int:
         return dict(adviceStatus="생략 · 요청 분류 미확인")
     level, family, intent, stamp = row
@@ -299,18 +300,24 @@ def input_record(db, recent):
 def choose_screen(row, route, window, valid, previous):
     if not row or row[0] not in valid:
         return window or route, False, None
+    # A cold reader may have missed the switch. Require two consecutive
+    # matching observations from both sources, never elapsed time alone.
+    agreed = window if window and window == route and time.time()-row[2] >= 30 else None
     if previous and previous[0] == row:
-        _, last_route, last_window, chosen = previous
+        _, last_route, last_window, chosen, confirmed = previous
     else:
+        confirmed = None
         # The first sidebar sample may predate the prompt. It is a baseline.
         last_route, last_window, chosen = row[1] or route, None, row[0]
-    if window and last_window and window != last_window:
+    if agreed and agreed == confirmed:
+        chosen = agreed
+    elif window and last_window and window != last_window:
         chosen = window
     elif route and route != last_route:
         chosen = route
     if chosen not in valid:
         chosen = row[0]
-    state = (row, route or last_route, window or last_window, chosen)
+    state = (row, route or last_route, window or last_window, chosen, agreed)
     preferred = chosen == row[0] and chosen != window and chosen != route
     return chosen, preferred, state
 
@@ -375,7 +382,7 @@ def window_session(home, title):
         if not state:
             return None
         with closing(archive["readonly"](data/"notifications.sqlite3")) as log:
-            recent = log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12").fetchall()
+            recent = log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32").fetchall()
         with closing(archive["readonly"](state)) as meta:
             meta.execute("BEGIN")
             # As in dashboard(), a transient session may not be in threads yet.
@@ -402,7 +409,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     with closing(archive["readonly"](logdb)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='tray_recent'").fetchone():
             return [], {}
-        recent = db.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12").fetchall()
+        recent = db.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32").fetchall()
         state = archive["latest_store"](home, "state")
         if not state:
             return [], {}
@@ -502,7 +509,12 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     caution, early, urgent = archive["thresholds"](rules, limit)
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
-        windowMatched=bool(follow and sid == sidebar),
+        selectionReason=("직접 고정" if selected else "최근 입력 순서") if not follow else (
+            "입력 보호 · 화면 전환 확인 대기" if input_first else
+            "창과 경로 일치" if sid == sidebar == route else
+            "접근성 창 선택" if sid == sidebar else "저장 경로" if sid == route else
+            "직전 선택 유지" if state and state[3] == sid else "화면 미확인 · 최근 입력"),
+        outsideRecent=sid in extra, windowMatched=bool(follow and sid == sidebar),
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,

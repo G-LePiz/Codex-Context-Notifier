@@ -290,7 +290,7 @@ def save_advice(db, advisor, event, parsed, prefs, policy, stamp=None):
         session TEXT PRIMARY KEY,turn TEXT,recovered INTEGER)""")
     db.execute("INSERT OR REPLACE INTO advice_turn VALUES(?,?,?)",
                (session,event.get("turn_id"),int(stamp is not None)))
-    db.execute("DELETE FROM advice_turn WHERE session NOT IN (SELECT session FROM tray_recent)")
+    db.execute("DELETE FROM advice_turn WHERE session NOT IN (SELECT session FROM advice_context)")
 
 
 def recover_advice(db, home, event, prefs, policy):
@@ -547,7 +547,7 @@ def handle(event, data_dir, home, delivery=None):
                 if remember:
                     db.execute("INSERT OR REPLACE INTO tray_recent VALUES (?)", (session,))
                     db.execute("DELETE FROM tray_recent WHERE rowid NOT IN "
-                               "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 12)")
+                               "(SELECT rowid FROM tray_recent ORDER BY rowid DESC LIMIT 32)")
                     try:
                         db.execute("""CREATE TABLE IF NOT EXISTS tray_input(
                             id INTEGER PRIMARY KEY,session TEXT,route TEXT,stamp REAL)""")

@@ -97,6 +97,60 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(self.screen()["sid"],self.ids[0])
         self.assertTrue(self.screen()["inputPreferred"])
 
+    def test_cold_reader_requires_consecutive_agreement(self):
+        a,b=self.ids
+        row=(a,b,10)
+        state=None
+        def read(now,window,route=b):
+            nonlocal state
+            with patch("time.time",return_value=now):
+                chosen,_,state=core["choose_screen"](row,route,window,{a,b},state)
+            return chosen
+        self.assertEqual(read(39,b),a)
+        self.assertEqual(read(40,b),a)
+        self.assertEqual(read(41,None),a)
+        self.assertEqual(read(42,b),a)
+        self.assertEqual(read(43,b),b)
+        row=(a,b,44)
+        self.assertEqual(read(44,b),a)
+        self.assertEqual(read(500,None),a)
+
+    def test_retained_advice_outside_recent_and_bounded(self):
+        a,b=self.ids
+        self.options(suggest=True)
+        self.sample("세 줄로 요약해 줘")
+        path=self.data/"notifications.sqlite3"
+        with closing(sqlite3.connect(path)) as db, db:
+            core["personal"]["schema"](db)
+            db.execute("INSERT OR REPLACE INTO personal_state VALUES(1,1)")
+        self.sample("세 줄로 요약해 줘")
+        def more(count):
+            for _ in range(count):
+                sid=str(uuid4())
+                (self.home/"sessions"/(sid+".jsonl")).touch()
+                core["notify"]["handle"](dict(hook_event_name="UserPromptSubmit",session_id=sid,
+                    prompt="test",cwd=str(self.home),model="astra",
+                    transcript_path=str(self.home/"sessions"/(sid+".jsonl"))),self.data,self.home)
+        more(31)
+        self.route("/local/"+b)
+        self.sample("another",1)
+        self.route("/local/"+a)
+        view=self.screen()
+        self.assertEqual(view["sid"],a)
+        self.assertTrue(view["outsideRecent"])
+        self.assertTrue(view.get("advice"),view.get("adviceStatus"))
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tray_recent").fetchone()[0],32)
+            self.assertTrue(db.execute("SELECT 1 FROM personal_current WHERE sid=?",(a,)).fetchone())
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(a,))
+        self.assertEqual(self.screen()["sid"],b)
+        more(96)
+        with closing(sqlite3.connect(path)) as db:
+            for table in ("advice_context","advice_turn","personal_current"):
+                self.assertEqual(db.execute("SELECT count(*) FROM "+table).fetchone()[0],128,table)
+                self.assertFalse(db.execute("SELECT 1 FROM "+table+" WHERE "+("sid" if table=="personal_current" else "session")+"=?",(a,)).fetchone())
+
     def test_elapsed_time_is_not_navigation(self):
         self.sample("first",1)
         self.route("/local/"+self.ids[1])
@@ -770,7 +824,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.0","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.3.1","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

@@ -282,4 +282,4 @@ def remember(db, session, parsed, model, generation, stamp=None):
         family = None
     db.execute("INSERT OR REPLACE INTO advice_context VALUES(?,?,?,?,?,?,?)",
                (session, generation, level, family, reason, focus, now))
-    db.execute("DELETE FROM advice_context WHERE session NOT IN (SELECT session FROM tray_recent)")
+    db.execute("DELETE FROM advice_context WHERE rowid NOT IN (SELECT rowid FROM advice_context ORDER BY stamp DESC,rowid DESC LIMIT 128)")

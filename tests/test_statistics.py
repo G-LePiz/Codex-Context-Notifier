@@ -329,7 +329,7 @@ class StatisticsTests(unittest.TestCase):
 
     def test_route_alone_cannot_choose_account(self):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as log,log:
-            log.executemany("INSERT INTO tray_recent VALUES(?)",[(str(uuid4()),) for _ in range(12)])
+            log.executemany("INSERT INTO tray_recent VALUES(?)",[(str(uuid4()),) for _ in range(32)])
         result=REPORT(dict(CORE,screen_thread=lambda home:self.sid),self.home,self.data,None,
                       self.now.timestamp(),automatic=True)
         self.assertIn("error",result)

@@ -88,7 +88,7 @@ def sources(policy,home,data,sid,automatic):
         raise ValueError("Missing account anchor")
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as db:
         db.execute("BEGIN")
-        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
+        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32")]
         # Older snapshot readers may skip a new rollout filename and fall back to an
         # unrelated account. Derive automatic scope from hook order, never that fallback.
         if not recent:

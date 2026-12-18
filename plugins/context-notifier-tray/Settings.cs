@@ -336,6 +336,8 @@ namespace ContextNotifier {
                 "\n본체 "+(setting==null?"미확인":setting.core)+" · 트레이 "+trayVersion+
                 "\n정식 버전 확인  "+latest+
                 "\n최근 대화 선택  "+source+
+                (delayed || current==null || String.IsNullOrEmpty(current.selectionReason) ? "" :
+                    "\n선택 근거  "+current.selectionReason+(current.outsideRecent?" · 최근 목록 밖":""))+
                 "\n조회 실패 연속 "+failures+"회 · 재시작 "+readerRestarts+"회"+
                 "\n추천 표시  "+(delayed?"조회 지연":current==null?"대화 없음":current.adviceStatus??"미확인")+
                 "\nWindows 알림  "+NotificationState()+"\n"+r.diagnosis;

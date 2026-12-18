@@ -70,7 +70,7 @@ def overview(core,home,data,payload):
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as meta:
         log.execute("BEGIN")
         meta.execute("BEGIN")
-        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
+        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32")]
         if sid not in recent:
             return unavailable
         owner = meta.execute("SELECT creator_account_id,creator_user_id,cwd FROM threads WHERE id=? AND archived=0",

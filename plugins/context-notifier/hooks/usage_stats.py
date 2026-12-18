@@ -270,7 +270,7 @@ def account_snapshot(policy,home,data,sid,automatic,screen=None,coverage=None,*,
         raise ValueError("Missing account anchor")
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as db:
         db.execute("BEGIN")
-        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
+        recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32")]
         columns,condition = main_threads(db)
         owner,_ = resolve_owner(db,recent,screen,sid,automatic,coverage,condition)
         if verify_only:
