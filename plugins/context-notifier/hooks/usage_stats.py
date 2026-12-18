@@ -204,58 +204,81 @@ class AccountError(ValueError):
     pass
 
 
-def resolve_owner(db,recent,screen,sid,automatic):
-    """A route may corroborate an owner but may never supply one on its own."""
+def main_threads(db):
+    """Use identical exclusions for account evidence and usage totals."""
+    columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
+    conditions = []
+    if "source" in columns:
+        conditions.append("coalesce(source,'') NOT LIKE '%subagent%'")
+    if "attached_thread_parent_id" in columns:
+        conditions.append("attached_thread_parent_id IS NULL")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").fetchone():
+        conditions.append("id NOT IN (SELECT child_thread_id FROM thread_spawn_edges WHERE child_thread_id IS NOT NULL)")
+    return columns, " AND ".join(conditions) or "1"
+
+
+def resolve_owner(db,recent,screen,sid,automatic,coverage=None,condition=None):
+    """A screen or pin never establishes ownership by itself."""
     if not recent:
         raise AccountError("최근 입력 기록이 없습니다. 로컬 채팅에서 메시지를 보낸 뒤 다시 열어 주세요.")
-    lookup = "SELECT creator_account_id,creator_user_id,archived FROM threads WHERE id=?"
-    skipped = 0
-    owner = None
-    for key in recent:
-        row = db.execute(lookup,(key,)).fetchone()
-        if row is None:
-            skipped += 1
-            continue
-        # A known thread with an incomplete identity can mark an account change.
-        if not all(row[:2]):
-            raise AccountError("최근 대화의 계정 또는 사용자 정보가 불완전합니다. 계정을 확인해 주세요.")
-        owner = row[:2]
-        break
-    if not owner:
+    if condition is None:
+        _,condition = main_threads(db)
+    keys = list(dict.fromkeys(recent + ([screen] if screen else [])))
+    marks = ",".join("?" for _ in keys)
+    rows = {r[0]:r[1:] for r in db.execute(
+        f"SELECT id,creator_account_id,creator_user_id,archived FROM threads WHERE id IN ({marks}) AND {condition}",keys)}
+    found = [(i,rows[k]) for i,k in enumerate(recent) if k in rows]
+    if not found:
         raise AccountError("최근 입력과 일치하는 로컬 대화가 없습니다. 열린 채팅에서 다시 입력해 주세요.")
+    skipped,first = found[0]
+    owner = first[:2]
+    if not all(owner):
+        raise AccountError("최근 대화의 계정 또는 사용자 정보가 불완전합니다. 계정을 확인해 주세요.")
+    active = rows.get(screen)
+    if active and (not all(active[:2]) or active[:2]!=owner):
+        raise AccountError("화면과 최근 입력의 계정 또는 사용자가 다릅니다. 현재 계정에서 다시 입력하세요.")
+    evidence = 0
     if skipped:
-        active = db.execute(lookup,(screen,)).fetchone() if screen else None
-        if not active or active[2]!=0 or not all(active[:2]):
-            raise AccountError("화면의 계정을 확인할 수 없습니다. 보관되지 않은 로컬 채팅을 열고 다시 시도하세요.")
-        if active[:2]!=owner:
-            raise AccountError("화면과 최근 입력의 계정 또는 사용자가 다릅니다. 현재 계정에서 다시 입력하세요.")
+        if screen:
+            if not active or active[2]!=0:
+                raise AccountError("화면의 계정을 확인할 수 없습니다. 보관되지 않은 로컬 채팅을 열고 다시 시도하세요.")
+        else:
+            # With no route, never vote across accounts or reuse an archived
+            # conversation, repeated ID or child thread as independent evidence.
+            known = {k:rows[k] for k in recent if k in rows}
+            if any(r[:2]!=owner for r in known.values()):
+                raise AccountError("최근 대화의 계정 또는 사용자가 일치하지 않습니다. 현재 로컬 채팅에서 다시 입력하세요.")
+            evidence = sum(r[2]==0 for r in known.values())
+            if evidence<2:
+                raise AccountError("화면 경로가 없고 계정을 대조할 대화가 부족합니다. 현재 로컬 채팅에서 다시 입력하세요.")
     if not automatic:
-        pinned = db.execute(lookup,(sid,)).fetchone()
+        pinned = rows.get(sid)
         if sid not in recent or not pinned or pinned[2]!=0 or pinned[:2]!=owner:
             raise AccountError("고정한 대화와 최근 입력의 계정을 함께 확인할 수 없습니다. 자동 선택으로 다시 시도하세요.")
+    if coverage is not None:
+        coverage.update(accountSkipped=skipped,accountEvidence=evidence)
     return owner,skipped
 
 
 def sources(policy,home,data,sid,automatic,screen=None,coverage=None):
+    return account_snapshot(policy,home,data,sid,automatic,screen,coverage)[1]
+
+
+def account_snapshot(policy,home,data,sid,automatic,screen=None,coverage=None,*,verify_only=False):
     state = policy["latest_store"](home,"state")
     if not state or (not automatic and not sid):
         raise ValueError("Missing account anchor")
     with closing(policy["readonly"](data/"notifications.sqlite3")) as log, closing(policy["readonly"](state)) as db:
         db.execute("BEGIN")
         recent = [r[0] for r in log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 12")]
-        owner,skipped = resolve_owner(db,recent,screen,sid,automatic)
-        if coverage is not None:
-            coverage["accountSkipped"] = skipped
-        columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
-        conditions = ["creator_account_id=?", "creator_user_id=?"]
-        if "source" in columns:
-            conditions.append("coalesce(source,'') NOT LIKE '%subagent%'")
-        if "attached_thread_parent_id" in columns:
-            conditions.append("attached_thread_parent_id IS NULL")
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").fetchone():
-            conditions.append("id NOT IN (SELECT child_thread_id FROM thread_spawn_edges WHERE child_thread_id IS NOT NULL)")
+        columns,condition = main_threads(db)
+        owner,_ = resolve_owner(db,recent,screen,sid,automatic,coverage,condition)
+        if verify_only:
+            return owner
         title = "title" if "title" in columns else "NULL"
-        return db.execute("SELECT id,cwd,rollout_path,created_at,archived,"+title+" FROM threads WHERE "+" AND ".join(conditions),owner).fetchall()
+        rows = db.execute(f"""SELECT id,cwd,rollout_path,created_at,archived,{title} FROM threads
+            WHERE creator_account_id=? AND creator_user_id=? AND {condition}""",owner).fetchall()
+        return owner,rows
 
 
 def project_path(cwd):
@@ -580,7 +603,7 @@ def report(core,home,data,sid,now=None,automatic=False):
     issues = dict(files=0,compressed=0,unavailable=0,duplicates=0,discontinuities=0,skipped=0)
     try:
         screen = core["screen_thread"](home) if "screen_thread" in core else None
-        rows = sources(core["archive"],home,data,sid,automatic,screen,issues)
+        owner,rows = account_snapshot(core["archive"],home,data,sid,automatic,screen,issues)
     except AccountError as exc:
         return {"error":str(exc)}
     except (ValueError,sqlite3.Error):
@@ -636,6 +659,16 @@ def report(core,home,data,sid,now=None,automatic=False):
                 name += " · "+project_key[-6:]
             projects.append(build(key,name,project_key))
         reports.append(dict(first=first.isoformat(),last=last.isoformat(),overall=overall,projects=projects))
+    # A long scan must not return the previous account's data after a switch.
+    try:
+        screen = core["screen_thread"](home) if "screen_thread" in core else None
+        current = account_snapshot(core["archive"],home,data,sid,automatic,screen,verify_only=True)
+        if current != owner:
+            raise AccountError("집계 중 계정 또는 사용자가 변경됐습니다. 통계를 다시 열어 주세요.")
+    except AccountError as exc:
+        return {"error":str(exc)}
+    except (ValueError,sqlite3.Error):
+        return {"error":"집계 후 계정을 다시 확인할 수 없습니다. 잠시 후 다시 시도하세요."}
     return dict(reports=reports,coverage=issues,checkedAt=datetime.fromtimestamp(now).strftime("%H:%M:%S"))
 
 
@@ -716,7 +749,9 @@ def describe(result,selection,cwd):
         title += " · 현재 프로젝트"
     lines = ["컨텍스트 알림 · 플러그인 집계", title]
     c = result["coverage"]
-    if c.get("accountSkipped"):
+    if c.get("accountEvidence"):
+        lines.append(f'계정 확인 · 최근 대화 {c["accountEvidence"]}개의 계정·사용자 일치')
+    elif c.get("accountSkipped"):
         lines.append("계정 확인 · 화면과 최근 입력 일치")
     if c.get("compressed"):
         lines.append(f'압축 기록 {c["compressed"]}개 포함')

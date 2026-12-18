@@ -770,7 +770,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.2.12","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.2.13","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

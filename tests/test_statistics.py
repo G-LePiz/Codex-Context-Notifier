@@ -268,6 +268,65 @@ class StatisticsTests(unittest.TestCase):
         self.meta.commit()
         self.assertIn("error",run(active))
 
+    def recent(self,*keys):
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as log,log:
+            log.executemany("INSERT INTO tray_recent VALUES(?)",[(key,) for key in keys])
+
+    def test_missing_route_uses_distinct_confirmed_threads(self):
+        peer,path=self.chat()
+        self.append(self.path,self.now,12,12)
+        self.append(path,self.now,30,30)
+        for params in (dict(account=3),dict(user=3)):
+            _,other=self.chat(**params)
+            self.append(other,self.now,700,700)
+        self.recent(peer,str(uuid4()),str(uuid4()))
+        for pin in (None,self.sid,peer):
+            result=REPORT(CORE,self.home,self.data,pin,self.now.timestamp(),automatic=pin is None)
+            self.assertEqual(result["coverage"]["accountEvidence"],2)
+            self.assertEqual(result["coverage"]["accountSkipped"],2)
+            self.assertEqual(result["reports"][0]["overall"]["values"][0],42)
+            self.assertIn("최근 대화 2개",STATS["describe"](result,(0,None),None))
+            self.assertNotIn(self.sid,json.dumps(result))
+        self.assertIn("error",REPORT(CORE,self.home,self.data,str(uuid4()),self.now.timestamp()))
+
+    def test_missing_route_rejects_ambiguous_history(self):
+        peer,_=self.chat()
+        self.recent(peer,str(uuid4()))
+        for field,value in (("creator_account_id",2),("creator_user_id",7),("creator_account_id",None)):
+            self.meta.execute(f"UPDATE threads SET creator_account_id=1,creator_user_id=2 WHERE id=?",(peer,))
+            self.meta.execute(f"UPDATE threads SET {field}=? WHERE id=?",(value,peer))
+            self.meta.commit()
+            self.assertIn("error",self.report())
+
+    def test_duplicate_archived_and_child_not_evidence(self):
+        child,_=self.chat()
+        self.meta.execute("INSERT INTO thread_spawn_edges VALUES(?)",(child,))
+        self.meta.commit()
+        self.recent(self.sid,self.chat(archive=1)[0],self.chat(parent=self.sid)[0],
+                    self.chat(source="subagent")[0],child,str(uuid4()))
+        self.assertIn("error",self.report())
+        self.recent(self.chat()[0],str(uuid4()))
+        self.assertEqual(self.report()["coverage"]["accountEvidence"],2)
+
+    def test_conflicting_screen_even_with_known_latest(self):
+        for other in (self.chat(account=4)[0],self.chat(user=4)[0]):
+            result=REPORT(dict(CORE,screen_thread=lambda home:other),self.home,self.data,None,
+                          self.now.timestamp(),automatic=True)
+            self.assertIn("error",result)
+
+    def test_account_switch_during_scan_discards_result(self):
+        other,_=self.chat(account=9)
+        calls=[]
+        def screen(home):
+            if calls:
+                self.recent(other)
+            calls.append(True)
+            return None
+        result=REPORT(dict(CORE,screen_thread=screen),self.home,self.data,None,
+                      self.now.timestamp(),automatic=True)
+        self.assertIn("변경",result["error"])
+        self.assertNotIn("reports",result)
+
     def test_route_alone_cannot_choose_account(self):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as log,log:
             log.executemany("INSERT INTO tray_recent VALUES(?)",[(str(uuid4()),) for _ in range(12)])

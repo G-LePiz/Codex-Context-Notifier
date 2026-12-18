@@ -52,7 +52,7 @@ namespace ContextNotifier {
     public TokenTotals[] projects;
  }
  public sealed class Coverage {
-    public int accountSkipped,files,compressed,unavailable,duplicates,discontinuities,skipped;
+    public int accountSkipped,accountEvidence,files,compressed,unavailable,duplicates,discontinuities,skipped;
  }
  public sealed partial class Reply {
     public TokenPeriod[] reports;
@@ -189,7 +189,8 @@ namespace ContextNotifier {
         var c=statistics.coverage;
         var footer=Get<TextBlock>("StatsCoverage");
         footer.Text=(selected==null?"이 PC · 최근 활동 계정":"이 PC · 고정 채팅 계정")+"  ·  "+statistics.checkedAt+" 집계";
-        if(c.accountSkipped>0)footer.Text=footer.Text.Replace("최근 활동 계정","화면 대조 계정");
+        if(c.accountSkipped>0)footer.Text=footer.Text.Replace("최근 활동 계정",
+            c.accountEvidence>0?"최근 대화 대조":"화면 대조 계정");
         if(c.compressed>0)footer.Text+="  ·  압축 기록 "+c.compressed+"개 포함";
         if(partialData) {
             footer.Text+="\n부분 집계";
@@ -197,7 +198,8 @@ namespace ContextNotifier {
             if(c.discontinuities>0)footer.Text+="  ·  누적 불연속 "+c.discontinuities+"건";
             if(c.skipped>0)footer.Text+="  ·  제외 "+c.skipped+"건";
         }
-        footer.ToolTip=(c.accountSkipped>0?"대화 목록에 없는 최근 입력 "+c.accountSkipped+"건을 건너뛰고 화면과 계정·사용자 일치를 확인했습니다.\n":"")+"로컬 기록 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
+        string evidence=c.accountEvidence>0?"최근 대화 "+c.accountEvidence+"개의 계정과 사용자가 일치합니다.":"화면과 최근 입력의 계정·사용자가 일치합니다.";
+        footer.ToolTip=(c.accountSkipped>0?"계정 확인에서 최근 입력 "+c.accountSkipped+"건을 건너뛰었습니다. "+evidence+"\n":"")+"로컬 기록 조사 · 파일 "+c.files+"개 확인 · 중복 "+c.duplicates+"건 제외";
     }
     TextBlock InsightLine(string text,bool accent=false) {
         var line=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,LineHeight=20,Margin=new Thickness(0,2,0,3)};

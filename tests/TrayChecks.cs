@@ -435,6 +435,12 @@ namespace ContextNotifier {
             if(!t.Get<StackPanel>("Efficiency").IsVisible || !t.Get<TextBlock>("EfficiencyInfo").Text.Contains("기록당 평균"))
                 throw new Exception("Efficiency");
             t.Capture(export,"statistics");
+            var coverage=t.statistics.coverage;
+            int savedSkip=coverage.accountSkipped, savedEvidence=coverage.accountEvidence;
+            coverage.accountSkipped=2;coverage.accountEvidence=3;t.DrawStats();
+            if(!t.Get<TextBlock>("StatsCoverage").ToolTip.ToString().Contains("최근 대화 3개"))
+                throw new Exception("Missing account recovery explanation");
+            coverage.accountSkipped=savedSkip;coverage.accountEvidence=savedEvidence;t.DrawStats();
             t.Press("CompareView");t.Pump();
             var insight=t.Get<StackPanel>("InsightRows").Children;
             int firstChat=0;
@@ -715,7 +721,7 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.12"))throw new Exception("Versions");
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.2.13"))throw new Exception("Versions");
             t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.3.0",latestTray="1.3.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
