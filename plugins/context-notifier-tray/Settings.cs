@@ -87,7 +87,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!=trayVersion?"\n본체와 트레이 버전을 확인하세요.":"");
+            (setting!=null && setting.core!=trayVersion?"\n조합 확인 필요 · 본체와 트레이 버전을 확인하세요.":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
