@@ -344,6 +344,7 @@ namespace ContextNotifier {
                 "\n추천 표시  "+(delayed?"조회 지연":current==null?"대화 없음":current.adviceStatus??"미확인")+
                 (delayed || current==null || String.IsNullOrEmpty(current.advice) ? "" :
                     "\n추천 경로  "+(current.adviceRecovered?"대화 기록에서 복구":"입력 훅"))+
+                (delayed || current==null || String.IsNullOrEmpty(current.syncHealth) ? "" : "\n"+current.syncHealth)+
                 "\nWindows 알림  "+NotificationState()+"\n"+r.diagnosis+screenHistory.Summary();
             copy.IsEnabled=true;
         });

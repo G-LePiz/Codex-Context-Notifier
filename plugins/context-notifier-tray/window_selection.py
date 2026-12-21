@@ -210,6 +210,22 @@ class Selection:
             invoke(self.row,2,ret=c.c_ulong)
             self.row=None
 
+    def prime(self):
+        # Keep only a short-lived header handle. A sidebar observation made
+        # before the request must never outrank a newly visible header.
+        hwnd = codex_window()
+        if not hwnd:
+            return
+        try:
+            self.row = find_row(self.api, hwnd)
+            if not self.row or hwnd != codex_window() or not header_class(prop(self.row, CLASS, False)):
+                self.clear()
+                return
+            self.hwnd = hwnd
+            self.expires = time.monotonic() + 6
+        except (OSError, ValueError):
+            self.clear()
+
     def read(self):
         hwnd=codex_window()
         self.miss="window"
@@ -260,6 +276,8 @@ def serve():
     try:
         ole.CoCreateInstance(guid('ff48dba4-60ef-4201-aa87-54103eef594e'),None,1,
                              guid('30cbe57d-d9d0-452a-ab13-7ac5ac4825ee'),c.byref(api))
+        if os.environ.get("CONTEXT_NOTIFIER_UI_PRIME")=="1":
+            state.prime()
         for line in sys.stdin.buffer:
             if line!=b"read\n":
                 break

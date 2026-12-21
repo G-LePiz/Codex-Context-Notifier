@@ -643,7 +643,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
             "창과 경로 일치" if sid == sidebar == route else
             "접근성 창 선택" if sid == sidebar else "저장 경로" if sid == route else
             "직전 선택 유지" if state and state[3] == sid else "화면 미확인 · 최근 입력"),
-        outsideRecent=sid in extra, windowVerified=bool(follow and sidebar), windowMatched=bool(follow and sid == sidebar),
+        outsideRecent=sid in extra, headerMatched=bool(follow and header and sid == sidebar), windowVerified=bool(follow and sidebar), windowMatched=bool(follow and sid == sidebar),
         time=notify["local_time"](stamp), compact=notify["local_time"](last[0] if last else None),
         limit=limit, warning=warning, multi=rules["multi"], caution=caution, early=early,
         urgent=urgent, projectKey=archive["scope_keys"](cwd,sid)[1] if cwd else None,

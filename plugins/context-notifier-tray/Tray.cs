@@ -23,6 +23,7 @@ namespace ContextNotifier {
  public sealed class Sample {
     public long adviceStamp;
     public bool adviceRecovered;
+    public string syncHealth;
     public bool personalEnabled;
     public string personalToken, personalTask, personalUsage, personalVotes, personalNote, personalCalibration, personalEvidence, projectName;
     public int personalBias, personalModel;
@@ -776,7 +777,7 @@ namespace ContextNotifier {
                 if(reader==null || reader.HasExited) {
                     CloseReader();
                     string script=Path.Combine(dir,"snapshot.py");
-                    reader=Process.Start(new ProcessStartInfo(python,"-I -B \""+script+"\" \""+dashboard+"\"") {
+                    reader=Process.Start(new ProcessStartInfo(python,"-I -B \""+script+"\" \""+dashboard+"\" --tray-sync") {
                         UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
                         RedirectStandardOutput=true, WorkingDirectory=Path.GetTempPath()
                     });

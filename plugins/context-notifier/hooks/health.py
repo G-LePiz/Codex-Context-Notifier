@@ -8,11 +8,33 @@ HOOKS = ("UserPromptSubmit", "PreToolUse", "PreCompact", "PostCompact", "Stop")
 LABELS = {
     "settings": "압축 기준 설정", "transcript": "채팅 기록 읽기",
     "recovery": "복구 대기열", "archive": "보관 정책", "store": "알림 DB",
-    "runtime": "실행 환경", "advice": "추천 동기화",
+    "runtime": "실행 환경", "advice": "추천 동기화", "recommendation_log": "추천 저장",
 }
 
 
-def record(data, name, problem):
+def trace(db, event, name, stage, now):
+    import hashlib
+    sid = (event or {}).get("session_id")
+    if not isinstance(sid,str) or not sid:
+        return
+    turn = event.get("turn_id")
+    digest = lambda value: hashlib.sha256(value.encode()).hexdigest()
+    session = digest(sid)
+    key = digest(sid+"\0"+turn) if isinstance(turn,str) and turn else ""
+    label = LABELS.get(stage,"기타") if stage else "성공"
+    db.execute("""CREATE TABLE IF NOT EXISTS hook_trace(
+        session TEXT, request TEXT, hook TEXT, status TEXT, stamp TEXT,
+        PRIMARY KEY(session,request,hook,status))""")
+    if name=="PreToolUse" and not stage:
+        prev = db.execute("SELECT stamp FROM hook_trace WHERE session=? AND request=? AND hook=? AND status=?",
+                          (session,key,name,label)).fetchone()
+        if prev and (datetime.fromisoformat(now)-datetime.fromisoformat(prev[0])).total_seconds()<60:
+            return
+    db.execute("INSERT OR REPLACE INTO hook_trace VALUES(?,?,?,?,?)",(session,key,name,label,now))
+    db.execute("DELETE FROM hook_trace WHERE rowid <= (SELECT rowid FROM hook_trace ORDER BY rowid DESC LIMIT 1 OFFSET 512)")
+
+
+def record(data, name, problem, event=None):
     if not data or name not in HOOKS or os.environ.get("CONTEXT_NOTIFIER_HEALTH") == "0":
         return False
     instant = datetime.now(timezone.utc)
@@ -20,6 +42,8 @@ def record(data, name, problem):
     stage, reason = problem or (None, None)
     try:
         with closing(sqlite3.connect(data / "health.sqlite3", timeout=.01 if name=="PreToolUse" else .04)) as db, db:
+            if event:
+                trace(db,event,name,stage,now)
             if name=="PreToolUse" and not problem:
                 # Never request a writer lock for a repeated success within a minute.
                 try:

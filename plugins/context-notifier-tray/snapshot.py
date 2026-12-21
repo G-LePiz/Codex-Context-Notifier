@@ -1,4 +1,4 @@
-"""Private stdio pipe. Only support read-only snapshots, one request at a time."""
+"""Private snapshot pipe. Only the tray opts into background repair."""
 from collections import deque
 import json
 import os
@@ -25,6 +25,7 @@ def failure(exc):
 class WindowProbe:
     """One isolated UIA helper per serial reader. Never return a prior response."""
     def __init__(self, script=None, timeout=1.5):
+        self.can_prime = script is None
         self.script = script or Path(__file__).with_name("window_selection.py")
         self.timeout = timeout
         self.miss = None
@@ -48,6 +49,23 @@ class WindowProbe:
         finally:
             proc.stdout.close()
 
+    def start(self, prime=False):
+        env = dict(os.environ, CONTEXT_NOTIFIER_UI_PIPE="1",
+                   CONTEXT_NOTIFIER_UI_PRIME="1" if prime else "0")
+        self.process = subprocess.Popen([sys.executable,"-I","-B","-S",str(self.script)],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def after_reply(self):
+        # A cold UIA tree may take longer to walk than the interactive budget.
+        # Only prime a replacement after a timeout. Never queue a read or
+        # retain its title. The next request still has the normal watchdog.
+        if self.can_prime and self.miss=="timeout" and self.process is None:
+            try:
+                self.start(prime=True)
+            except (OSError,subprocess.SubprocessError):
+                pass  # Start on demand on the next eligible poll.
+
     def __call__(self):
         from threading import Timer
         self.miss = None
@@ -61,9 +79,7 @@ class WindowProbe:
         try:
             if self.process is None or self.process.poll() is not None:
                 self.close()
-                self.process = subprocess.Popen([sys.executable,"-I","-B","-S",str(self.script)],
-                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                    env=dict(os.environ,CONTEXT_NOTIFIER_UI_PIPE="1"),creationflags=subprocess.CREATE_NO_WINDOW)
+                self.start()
             proc=self.process
             # One watchdog covers both reads. A transient UIA failure can
             # settle during a repaint, but must not buy another full timeout.
@@ -214,6 +230,7 @@ def serve_requests(dashboard, home, probe):
     def signature():
         return [(s.st_mtime_ns, s.st_size, s.st_ino) for s in (p.stat() for p in sources)]
 
+    worker = None
     revision = request = None
     samples = missing = slow = 0
     misses = {}
@@ -228,6 +245,12 @@ def serve_requests(dashboard, home, probe):
                         tuple(map(int, info["version"].split("-")[0].split("."))) < (0,6,3)):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
+                if sys.argv[2:] == ["--tray-sync"] and not os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC"):
+                    helper = dashboard.parent / "hooks/resync.py"
+                    if helper.is_file():
+                        worker = runpy.run_path(str(Path(__file__).with_name("sync_worker.py")))["Worker"](home,helper)
+                    else:
+                        worker = None
                 revision = current
             if sid!="@screen":
                 probe.close()
@@ -257,6 +280,8 @@ def serve_requests(dashboard, home, probe):
                 result.update(screenSamples=samples,screenFallbacks=missing,screenSlow=slow)
                 if isinstance(probe,WindowProbe):
                     result["screenLatency"] = latency_summary(probe.durations)
+            if worker and result.get("current"):
+                worker.poll(result["current"], sid=="@screen")
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
@@ -264,6 +289,8 @@ def serve_requests(dashboard, home, probe):
             revision = request = None
             result = {"failure": failure(exc), "error": "로컬 기록이나 설정을 확인할 수 없습니다. 권한과 파일을 확인하세요."}
         print(json.dumps(result, ensure_ascii=True), flush=True)
+        if isinstance(probe, WindowProbe) and "screenSamples" in result:
+            probe.after_reply()
 
 
 if __name__ == "__main__":

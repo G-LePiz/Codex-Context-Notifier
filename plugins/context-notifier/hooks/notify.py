@@ -743,7 +743,7 @@ if __name__ == "__main__":
         error = problem[1]
     try:
         health = runpy.run_path(str(Path(__file__).with_name("health.py")))
-        saved = health["record"](data, event.get("hook_event_name"), problem)
+        saved = health["record"](data, event.get("hook_event_name"), problem, event)
         if command == "컨텍스트 진단" and data:
             note = health["summary"](data, local_time)
             if not saved and os.environ.get("CONTEXT_NOTIFIER_HEALTH") != "0":
