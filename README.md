@@ -22,9 +22,9 @@
 
 Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면 한 번, 끝나면 한 번** 알려줍니다. 현재 채팅의 토큰 사용량을 확인하고 오래된 채팅도 자동으로 정리할 수 있습니다.
 
-**정식 버전 v1.5.0 · 본체 1.5.0 / Windows 트레이 1.5.0** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
+**정식 버전 v1.6.0 · 본체 1.6.0 / Windows 트레이 1.6.0** · [사용량 통계](#사용량-통계)에서 같은 시간까지의 변화, 상위 채팅 5개와 최적화 제안을 확인하세요. [이상 징후 알림](#사용량-이상-징후-알림)은 기본으로 꺼져 있습니다.
 
-**[초기 사용자용 v1.5.0 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.5.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.5.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
+**[초기 사용자용 v1.6.0 업데이트 요청문 복사하기](#upgrade-v1)** · [v1.6.0 릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.6.0) · [변경 이력](CHANGELOG.md) · [고정 ZIP 설치와 제거](#고정-zip-설치와-제거)
 
 ## Windows에서 트레이 다시 열기
 
@@ -32,7 +32,14 @@ Codex 데스크톱에서 긴 대화를 이어갈 때 **압축이 가까워지면
 
 **Windows 키**를 누르고 **컨텍스트 알림**을 검색하세요. 이미 실행 중이면 기존 창이 열립니다. 바탕화면과 시작 메뉴에서 파란색 C와 주황색 점이 있는 아이콘을 찾으세요.
 
-**v1.5.0에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+**v1.6.0에서는 본체와 트레이를 함께 업데이트하세요.** 설정 → 업데이트 → **지금 확인**에서 두 항목을 확인하세요. Codex가 요청하면 훅 5개를 검토하고 다시 신뢰하세요. 고정 ZIP 사용자는 [고정 ZIP 안내](#고정-zip-설치와-제거)를 확인하세요.
+
+### v1.6.0 통합 검증과 배포 자동화
+
+- Codex가 앞에 있고 같은 창이 계속 활성 상태이면 다른 창을 전부 조회하는 과정을 생략합니다. 포커스가 바뀌거나 창을 확인할 수 없으면 기존 다중 창 검사를 수행합니다.
+- GitHub Actions가 Windows에서 Python·Node 테스트와 고정 ZIP 검증을 실행합니다. main 및 정식 태그에서는 이전 1.x 정식 태그의 가상 프로필로 업그레이드도 확인합니다.
+- main에 포함된 커밋의 새 정식 태그(vX.Y.Z)에서 검사를 통과하면 ZIP과 SHA256SUMS.txt를 게시합니다. 기존 릴리스는 덮어쓰지 않습니다. 태그를 선택해 워크플로를 수동 재실행할 수 있습니다.
+- 로컬에서 빈 출력 폴더를 지정해 `python -I -B tools/release.py build --output dist` 실행 후 같은 명령의 `build`를 `verify`로 바꾸면 HEAD와 파일을 대조합니다. Windows 연속 실행 검사는 별도로 `python -E -s -B -X utf8 tests/soak_windows.py --24h`를 실행합니다. 단기 확인은 `--24h` 대신 `--smoke`를 사용합니다.
 
 ### v1.5.0 추천 엔진 및 성과 분석
 
@@ -333,21 +340,21 @@ README의 ‘처음 설치하기’에 따라 본체를 설치하고,
 
 <a id="upgrade-v1"></a>
 
-본체와 트레이를 모두 1.5.0으로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
+본체와 트레이를 모두 1.6.0으로 업데이트하세요. 수동으로 교체할 때는 설정을 저장하고 위젯 우클릭 → **트레이 종료**를 선택하세요. 강제 종료 시 기존 실행기가 오류 코드 4294967295를 표시할 수 있습니다.
 
-#### 1. 초기 버전에서 v1.5.0으로 업데이트하기
+#### 1. 초기 버전에서 v1.6.0으로 업데이트하기
 
 트레이에 업데이트 버튼이 없거나 본체에 트레이가 포함된 **초기 Windows 버전**을 사용 중이라면 아래 블록 오른쪽 위의 **복사** 버튼을 누르세요. 전체 문구를 Codex 채팅창에 붙여 넣고 보내면 됩니다. 설치 버전을 몰라도 괜찮습니다.
 
 ```text
 내 PC에 설치된 컨텍스트 알림(Context Notifier) 본체와 Windows 트레이를
-정식 버전 v1.5.0으로 업데이트해 줘.
+정식 버전 v1.6.0으로 업데이트해 줘.
 
 공식 저장소
 https://github.com/G-LePiz/Codex-Context-Notifier
 
 정식 릴리스
-https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.5.0
+https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.6.0
 
 1. 기존 본체와 트레이의 설치 경로, 설치 방식, 버전을 확인해 줘.
 2. 설치 경로와 실행 명령으로 이 트레이와 전용 실행기를 찾아 줘.
@@ -367,13 +374,13 @@ https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.5.0
 4. 설치 파일, 설정, 알림 이력, 사용 통계, 개인화 데이터를 백업해 줘.
    기존 대화 기록과 로컬 변경은 보존해 줘.
 5. 공식 README와 릴리스 안내를 확인하고 기존 설치 방식에 맞춰
-   본체 1.5.0과 트레이 1.5.0 중 이전 버전인 항목만 업데이트해 줘.
+   본체 1.6.0과 트레이 1.6.0 중 이전 버전인 항목만 업데이트해 줘.
    이미 더 높은 버전이라면 내려받아 덮어쓰지 말고 알려줘.
 6. 본체에 포함된 트레이를 쓰고 있었다면 별도 Windows 트레이로 전환해 줘.
    마켓플레이스를 중복 등록하거나 트레이를 두 번 실행하지 않도록 해 줘.
 7. 기존 바로 가기와 로그인 시 자동 시작이 있다면 새 경로에 맞춰 줘.
    꺼 둔 기능은 그대로 유지해 줘.
-8. 트레이를 실행하고 본체 1.5.0과 트레이 1.5.0으로 표시되는지 확인해 줘.
+8. 트레이를 실행하고 본체 1.6.0과 트레이 1.6.0으로 표시되는지 확인해 줘.
    위젯이나 숫자 아이콘이 기존 설정대로 동작하는지도 확인해 줘.
 
 훅은 자동으로 신뢰하지 말고 내가 직접 검토할 수 있도록 안내해 줘.
@@ -393,7 +400,7 @@ Codex **설정 → Hooks → 컨텍스트 알림**에서 [훅 5개의 실행 내
 
 ```text
 컨텍스트 알림 훅 5개를 모두 검토하고 신뢰했어.
-이 대화에서 v1.5.0 정식 버전이 정상적으로 동작하는지 확인해 줘.
+이 대화에서 v1.6.0 정식 버전이 정상적으로 동작하는지 확인해 줘.
 
 - 본체와 Windows 트레이의 설치 버전 및 실행 상태
 - 작업표시줄 위젯 또는 숫자 아이콘과 현재 대화 자동 선택
@@ -607,15 +614,15 @@ Codex CLI에서는 `/hooks`로 검토할 수 있습니다. [Codex 훅 안내](ht
 
 ### 고정 ZIP 설치와 제거
 
-Windows에서 정확히 v1.5.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.5.0)의 **ContextNotifier-v1.5.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
+Windows에서 정확히 v1.6.0을 설치하려면 [릴리스](https://github.com/G-LePiz/Codex-Context-Notifier/releases/tag/v1.6.0)의 **ContextNotifier-v1.6.0-pinned.zip**과 **SHA256SUMS.txt**를 같은 폴더에 받으세요. Codex CLI, Python 3.11 이상, .NET Framework 4.8이 필요합니다. 같은 이름의 마켓플레이스가 이미 있으면 중복 등록하지 말고 위의 업데이트 안내를 따르세요.
 
 파일을 받은 폴더에서 PowerShell을 열고 아래 명령을 실행합니다. 체크섬이 일치하지 않거나 설치 경로가 이미 있으면 중단합니다.
 
 ```powershell
-$zip = 'ContextNotifier-v1.5.0-pinned.zip'
+$zip = 'ContextNotifier-v1.6.0-pinned.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
 if ((Get-Content -LiteralPath SHA256SUMS.txt -ErrorAction Stop) -ne "$hash  $zip") { throw '체크섬 불일치' }
-$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.5.0'
+$fixed = Join-Path $env:LOCALAPPDATA 'ContextNotifier-fixed-v1.6.0'
 if (Test-Path -LiteralPath $fixed) { throw '기존 폴더를 확인하세요.' }
 Expand-Archive -LiteralPath $zip -DestinationPath $fixed -ErrorAction Stop
 codex plugin marketplace add "$fixed"
@@ -689,7 +696,7 @@ foreach ($file in $core,$ui) {
 ### 트레이만 업데이트
 
 1. **컨텍스트 위젯(구버전은 숫자 또는 C 아이콘) 우클릭 → 트레이 종료**를 선택하세요. 팝업의 ×는 창만 숨깁니다.
-2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.5.0의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
+2. **첫 설치와 업데이트 모두** 아래 블록을 PowerShell에서 실행하세요. Git이 필요합니다. 본체 0.6.3 이상에서 사용할 수 있습니다. 트레이 전용 폴더에 정식 태그 v1.6.0의 파일을 받습니다. 기존 설치는 먼저 백업하세요.
 
 ```powershell
 $repo = 'https://github.com/G-LePiz/Codex-Context-Notifier.git'
@@ -697,13 +704,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'ContextNotifier/TraySource'
 if (Test-Path (Join-Path $dir '.git')) {
     if ((git -C $dir remote get-url origin) -ne $repo) { throw '트레이 저장소 주소를 확인하세요.' }
     if ((git -C $dir branch --show-current) -ne 'main' -or (git -C $dir status --porcelain)) { throw '브랜치와 로컬 변경을 확인하세요.' }
-    git -C $dir fetch --no-tags origin refs/tags/v1.5.0
+    git -C $dir fetch --no-tags origin refs/tags/v1.6.0
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir merge-base --is-ancestor HEAD 'FETCH_HEAD^{commit}'
     if ($LASTEXITCODE -ne 0) { throw '기존 설치가 더 최신이거나 이력이 다릅니다.' }
     git -C $dir merge --ff-only 'FETCH_HEAD^{commit}'
 } else {
-    git clone --sparse --branch v1.5.0 --single-branch $repo $dir
+    git clone --sparse --branch v1.6.0 --single-branch $repo $dir
     if ($LASTEXITCODE -ne 0) { throw '릴리스 다운로드 실패' }
     git -C $dir switch -c main
 }

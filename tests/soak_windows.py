@@ -101,6 +101,8 @@ def soak(home, smoke):
                          stdin=subprocess.PIPE,stdout=subprocess.PIPE)
     meta = dict(startUTC=datetime.now(timezone.utc).isoformat(), state='running', switches=0,
                 cycles=0, maxGap=0, samples=[], readerPID=p.pid)
+    target = 86400 if '--24h' in sys.argv else 28800
+    meta['targetSeconds'] = None if smoke else target
     meta.update(pressure=pressure,profile="synthetic",version=json.loads((core/"plugin.json").read_bytes())["version"],
                 package={str(f.relative_to(home/"package").as_posix()):hashlib.sha256(f.read_bytes()).hexdigest()
                          for f in (home/"package").rglob("*") if f.is_file() and "__pycache__" not in f.parts},
@@ -206,7 +208,7 @@ def soak(home, smoke):
                 if n%4==0:
                     save()
                 n+=1
-                if (smoke and n>=6) or now-started>=28800:
+                if (smoke and n>=6) or now-started>=target:
                     break
                 if not smoke:
                     time.sleep(max(0,15-(awake()-now)))

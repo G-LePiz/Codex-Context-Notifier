@@ -53,6 +53,14 @@ def codex_window():
             finally:
                 kernel.CloseHandle(proc)
         return True
+    # Most polls happen while Codex is foreground. Apply the same checks
+    # and recheck focus before skipping the full desktop enumeration.
+    front = user.GetForegroundWindow()
+    if front:
+        visit(front, 0)
+        if windows and user.GetForegroundWindow() == front:
+            return front
+        windows.clear()
     user.EnumWindows(visit,0)
     front = user.GetForegroundWindow()
     return front if front in windows else windows[0] if len(windows)==1 else None

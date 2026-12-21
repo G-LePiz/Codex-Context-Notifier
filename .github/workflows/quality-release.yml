@@ -1,0 +1,95 @@
+name: Windows quality and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require a stable tag on main
+        if: github.ref_type == 'tag'
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Expected a stable vX.Y.Z tag'
+          }
+          git merge-base --is-ancestor HEAD origin/main
+      - run: python -I -B -X utf8 -m unittest discover -s tests
+      - run: node --test tests/archive-desktop.test.cjs
+      - run: python -I -B -X utf8 tests/check_freeze.py
+      - name: Check previous releases in temporary profiles
+        if: github.event_name != 'pull_request'
+        run: python -I -B -X utf8 tests/upgrade_matrix.py
+      - name: Build and verify the pinned package
+        run: |
+          $options = @('--output', 'dist')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $options += @('--tag', $env:GITHUB_REF_NAME) }
+          python -I -B -X utf8 tools/release.py build @options
+          if ($LASTEXITCODE) { throw 'Package build failed' }
+          python -I -B -X utf8 tools/release.py verify @options
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            dist/ContextNotifier-*-pinned.zip
+            dist/SHA256SUMS.txt
+
+  publish:
+    needs: quality
+    if: github.ref_type == 'tag' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.created))
+    concurrency: release-${{ github.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Publish once without replacing existing releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          zip="ContextNotifier-$tag-pinned.zip"
+          sha256sum "$zip" | diff -u - SHA256SUMS.txt
+          ref=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | [.type, .sha] | @tsv')
+          read -r kind current <<< "$ref"
+          if [[ "$kind" == tag ]]; then
+            ref=$(gh api "repos/$GH_REPO/git/tags/$current" --jq '.object | [.type, .sha] | @tsv')
+            read -r kind current <<< "$ref"
+          fi
+          test "$kind" = commit && test "$current" = "$GITHUB_SHA" || exit 1
+          tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<< "$tags"; then
+            echo 'Release already exists, leaving it unchanged.'
+            exit 0
+          fi
+          gh release create "$tag" --verify-tag --title "Context Notifier $tag" \
+            --generate-notes "$zip" SHA256SUMS.txt

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -48,13 +49,19 @@ def check(tag,home):
     u.update(APP=home/"app",HOME=home,ROOT=tray,INSTALLED=old)
     target=u["local"](CORE,CORE.name)
     assert u["version"](u["local"](old,CORE.name))<u["version"](target)
-    assert u["version"](u["local"](tray,TRAY.name))<u["version"](target)
+    assert u["version"](u["local"](tray,TRAY.name))<u["version"](u["local"](TRAY,TRAY.name))
     saved=u["snapshot"]()
     db="notifications.sqlite3"
+    for name, package in (("tray",tray),("core",old)):
+        assert (saved/name/"plugin.json").read_bytes()==(package/"plugin.json").read_bytes()
     with closing(sqlite3.connect((saved/"data"/db).as_uri()+"?mode=ro",uri=True)) as con:
         assert con.execute("SELECT session FROM tray_recent").fetchone()==(sid,)
-    fire(CORE)
-    result=subprocess.run([sys.executable,"-I","-B",TRAY/"snapshot.py",CORE/"dashboard.py"],
+    # Exercise the replacement files from a separate, isolated installation.
+    installed = home/"new"
+    for package in (CORE,TRAY):
+        shutil.copytree(package,installed/package.name,ignore=shutil.ignore_patterns("__pycache__"))
+    fire(installed/CORE.name)
+    result=subprocess.run([sys.executable,"-I","-B",installed/TRAY.name/"snapshot.py",installed/CORE.name/"dashboard.py"],
                           cwd=home,env=env,input=b"@screen\n",capture_output=True,check=True,timeout=20)
     current=json.loads(result.stdout)["current"]
     assert current["sid"]==sid and current["used"]==12345
@@ -64,8 +71,17 @@ def check(tag,home):
 
 
 if __name__=="__main__":
+    if not __debug__:
+        sys.exit("Run without -O so upgrade assertions are enabled")
+    target=json.loads((TRAY/"plugin.json").read_bytes())["version"]
+    limit=tuple(map(int,target.split(".")))
     tags=git("tag","--list","v1.*","--sort=version:refname").decode().splitlines()
-    for tag in tags:
-        if re.fullmatch(r'v1\.\d+\.\d+',tag) and tuple(map(int,tag[1:].split(".")))<(1,3,4):
-            with tempfile.TemporaryDirectory() as tmp:
-                check(tag,Path(tmp))
+    previous=[tag for tag in tags if re.fullmatch(r'v1\.\d+\.\d+',tag)
+              and tuple(map(int,tag[1:].split(".")))<limit]
+    if not previous:
+        sys.exit("No historical stable tags found. Fetch tags before testing upgrades.")
+    for tag in previous:
+        print(tag,"->",target,flush=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            check(tag,Path(tmp))
+    print(len(previous),"upgrades OK",flush=True)
