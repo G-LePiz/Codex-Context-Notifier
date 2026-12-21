@@ -112,7 +112,7 @@ namespace ContextNotifier {
             sentKey=null;
         }
         string Skip(string why) {reason=why;return null;}
-        public string Decide(Sample d,long now,string today) {
+        public string Decide(Sample d,long now,string today,bool quiet=false) {
             reason=null;
             if(d==null || String.IsNullOrEmpty(d.sid) || d.adviceStamp<=started ||
                d.adviceStamp>now || now-d.adviceStamp>90 || String.IsNullOrEmpty(d.advice) ||
@@ -126,6 +126,7 @@ namespace ContextNotifier {
             string change=d.adviceComparison;
             if(level==0)return Skip("추천 알림 꺼짐");
             if(muted==today)return Skip("오늘 일시 중지");
+            if(quiet)return Skip("방해 금지 시간");
             if(change.Contains("미확인") || change.Contains("불가") || String.IsNullOrEmpty(d.requestEffort) ||
                String.IsNullOrEmpty(d.requestModel))return Skip("사용 설정 확인 불가");
             if(rank<0 || rank>=level)return Skip("신뢰도 기준 미달");
@@ -319,7 +320,8 @@ namespace ContextNotifier {
         foreach(var sample in result.pending)NotifyAdvice(sample);
     }
     void NotifyAdvice(Sample d) {
-        string title=alerts.Decide(d,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),TodayKey());
+        var clock=DateTime.Now;
+        string title=alerts.Decide(d,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),TodayKey(),QuietAt(options,clock.Hour*60+clock.Minute));
         if(title==null) {
             if(alerts.reason!=null)LogAlert("생략 · "+alerts.reason);
             return;
@@ -497,7 +499,7 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? 1 : 5);
+            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? (options.eco?3:1) : 5);
             if(win.IsVisible && (StatsOpen || Editing || pickerOpen) && !updating && !modal && !DeferSnapshot())
                 PollAlerts();
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
@@ -508,7 +510,7 @@ namespace ContextNotifier {
         };
         win.IsVisibleChanged+=delegate {
             if(win.IsVisible) {
-                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?1:5);
+                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?(options.eco?3:1):5);
                 timer.Start();
             } else timer.Stop();
         };

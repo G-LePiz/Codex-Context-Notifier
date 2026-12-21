@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULTS = dict(percent=90, warning=True, completion=True, days=30, widget=True,
                 widgetTitle=False, widgetMode=0, widgetTheme=0, widgetOpacity=100, widgetDisplay=0,
                 motion=True, automatic=True, anomaly=False, archive=True, startup=False,
+                autoInstall=False, eco=False, quiet=False, quietStart=1320, quietEnd=480, cleanup=True,
                 suggest=False, bias=1, minModel=0, maxModel=2, minEffort=0, maxEffort=2)
 ADVICE_KEYS = ("bias", "minModel", "maxModel", "minEffort", "maxEffort")
 
@@ -123,6 +124,11 @@ def read_options(db):
             row = db.execute("SELECT enabled FROM policy WHERE id=1").fetchone()
             if row:
                 values["archive"] = bool(row[0])
+        if "maintenance" in tables:
+            row=db.execute("SELECT install,eco,quiet,start,end,cleanup FROM maintenance WHERE id=1").fetchone()
+            if row:
+                values.update(autoInstall=bool(row[0]),eco=bool(row[1]),quiet=bool(row[2]),
+                              quietStart=row[3],quietEnd=row[4],cleanup=bool(row[5]))
     values["startup"] = startup()
     return values
 
@@ -174,10 +180,17 @@ def write_profiles(db,context,profiles,expected,old):
                        (key,json.dumps(policy["validate_rule"](rule))))
 
 
-def save(data, values, previous, modern, update=None):
+def validate_options(values):
     if (set(values) != set(DEFAULTS) or any(type(values[k]) is not type(v) for k, v in DEFAULTS.items())
             or not valid_widget(values) or not valid_bounds(values) or not 50 <= values["percent"] <= 99 or not 1 <= values["days"] <= 365):
         raise ValueError("invalid preferences")
+    if not (0<=values["quietStart"]<1440 and 0<=values["quietEnd"]<1440) or (
+            values["quiet"] and values["quietStart"]==values["quietEnd"]):
+        raise ValueError("quiet hours")
+
+
+def save(data, values, previous, modern, update=None):
+    validate_options(values)
     data.mkdir(parents=True, exist_ok=True)
     changed = False
     with closing(sqlite3.connect(data / "archive.sqlite3", timeout=1)) as db:
@@ -228,6 +241,9 @@ def save(data, values, previous, modern, update=None):
                                enabled INTEGER,day TEXT,permit TEXT)""")
                     db.execute("INSERT OR REPLACE INTO policy VALUES(1,?,?, '')",
                                (int(values["archive"]), date.today().isoformat()))
+                db.execute("""CREATE TABLE IF NOT EXISTS maintenance(
+                    id INTEGER PRIMARY KEY,install INTEGER,eco INTEGER,quiet INTEGER,start INTEGER,end INTEGER,cleanup INTEGER)""")
+                db.execute("INSERT OR REPLACE INTO maintenance VALUES(1,:autoInstall,:eco,:quiet,:quietStart,:quietEnd,:cleanup)",values)
                 if old["startup"] != values["startup"]:
                     startup(values["startup"])
                     changed = True
@@ -264,6 +280,25 @@ def chats(core,home,data,dashboard,payload):
         policy["exclude"](data,target,enabled)
         result=policy["preview"](data,home,sid)
     return result
+
+
+def cleanup_history(data):
+    """Drop only expired diagnostic records. Leave chats, votes and backups intact."""
+    import time
+    cutoff=int(time.time())-31*86400
+    for file,tables in (("health",("hook_trace",)),("notifications",("recommendation_gaps","recovered_turns"))):
+        path=data/(file+".sqlite3")
+        if not path.is_file():
+            continue
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=rw",uri=True,timeout=.05)) as db, db:
+                for table in tables:
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+                        stamp="CAST(strftime('%s',stamp) AS INTEGER)" if table=="hook_trace" else "stamp"
+                        db.execute("DELETE FROM "+table+" WHERE rowid IN (SELECT rowid FROM "+table+
+                                   " WHERE "+stamp+"<? LIMIT 500)",(cutoff,))
+        except (OSError,sqlite3.Error):
+            continue
 
 
 def diagnostics(data):
@@ -532,8 +567,16 @@ def manage(home, dashboard, action, payload):
     if action == "boot":
         if payload.get("first") is True:
             launch_state(first=True)
-        return {"options": load(data)}
+        values=load(data)
+        if values["cleanup"]:
+            cleanup_history(data)
+        return {"options": values}
     core = runpy.run_path(str(dashboard))
+    if action=="portable":
+        try:
+            return runpy.run_path(str(ROOT/"portable.py"))["transfer"](core,home,data,payload,globals())
+        except (ValueError,KeyError,TypeError,RecursionError,sqlite3.Error,OSError):
+            return {"error":"자료 형식과 프로젝트를 확인하세요. 가져오기를 완료하지 못했습니다."}
     if action=="learning-export" and "personal" in core:
         return learning_export(data,core["personal"])
     if action=="personal":

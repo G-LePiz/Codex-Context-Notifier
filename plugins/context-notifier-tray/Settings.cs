@@ -10,12 +10,15 @@ using System.Windows.Threading;
 namespace ContextNotifier {
  public sealed class Preferences {
     public bool motion=true, widget=true, automatic=true, warning=true, completion=true, archive=true, startup, anomaly;
+    public bool autoInstall, quiet, eco, cleanup=true;
+    public int quietStart=1320, quietEnd=480;
     public int percent=90, days=30;
     public int widgetMode, widgetTheme, widgetOpacity=100, widgetDisplay;
     public bool suggest, widgetTitle;
     public int bias=1, minModel, maxModel=2, minEffort, maxEffort=2;
  }
  public sealed partial class Reply {
+    public string portableJson, transferNote;
     public string learningJson, beforeChoice, afterChoice;
     public NotificationRule[] profiles;
     public string launchState;
@@ -74,6 +77,7 @@ namespace ContextNotifier {
                 checking=false;
                 release=result;
                 ShowVersions();
+                if(auto)TryUnattended();
             }));
         });
     }
@@ -83,7 +87,7 @@ namespace ContextNotifier {
         Get<TextBlock>("SettingsLabel").Text=core || tray?"설정 · 새 버전":"설정";
         Get<TextBlock>("Versions").Text="본체    "+(setting==null?"—":setting.core)+(ok?"    /    최신 "+release.latestCore:"")+
             "\n실행 트레이    "+trayVersion+(ok?"    /    최신 "+release.latestTray:"")+
-            (setting!=null && setting.core!="1.3.0"?"\n권장 본체 1.3.0 · 조합 확인 필요":"");
+            (setting!=null && setting.core!=trayVersion?"\n본체와 트레이 버전을 확인하세요.":"");
         Get<TextBlock>("Result").Text=checking?"버전 확인 중…":release==null?"아직 확인하지 않았습니다.":
             release.error??(core || tray?"새 버전이 있습니다.":"사용 가능한 업데이트가 없습니다.");
         Get<Button>("CheckNow").IsEnabled=!checking;
@@ -377,7 +381,101 @@ namespace ContextNotifier {
             copy.IsEnabled=true;
         });
     }
+    static bool QuietAt(Preferences o, int minute) {
+        if(o==null || !o.quiet || o.quietStart==o.quietEnd)return false;
+        return o.quietStart<o.quietEnd ? minute>=o.quietStart && minute<o.quietEnd :
+            minute>=o.quietStart || minute<o.quietEnd;
+    }
+    static string ClockLabel(int n) { return (n/60).ToString("00")+":"+(n%60).ToString("00"); }
+    static bool ClockMinutes(string text,out int value) {
+        DateTime dt;
+        bool ok=DateTime.TryParseExact(text.Trim(),"HH:mm",System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,out dt);
+        value=dt.Hour*60+dt.Minute;
+        return ok;
+    }
+    static bool Eligible(Preferences o,Reply r) {
+        return o!=null && o.automatic && o.autoInstall && r!=null && r.error==null &&
+            r.coreNew && r.trayNew && !String.IsNullOrEmpty(r.latestCore) && r.latestCore==r.latestTray &&
+            System.Text.RegularExpressions.Regex.IsMatch(r.sha??"",@"\A[a-f0-9]{40}\z");
+    }
+    void TryUnattended() {
+        if(!Eligible(options,release) || win.IsVisible || Editing || modal || updating || closing || disposed)return;
+        // Record before shutting down. The previous build may restart after rollback.
+        try {
+            string marker=Path.Combine(Path.GetDirectoryName(themeFile),"auto-attempt.txt");
+            if(File.Exists(marker) && File.ReadAllText(marker)==release.sha)return;
+            File.WriteAllText(marker,release.sha);
+        } catch(Exception){return;}
+        Install("both");
+    }
+    void SetupAssistant() {
+        if(setting==null || updating || modal)return;
+        modal=true;
+        try {
+            var a=MessageBox.Show(win,"1 / 2    화면 갱신\n\n저부하 모드를 사용할까요?\n트레이 갱신 간격을 늘리고 애니메이션을 줄입니다.",
+                "빠른 설정",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
+            if(a==MessageBoxResult.Cancel)return;
+            var b=MessageBox.Show(win,"2 / 2    모델 추천\n\n대화별 추천을 표시할까요?\n개인화 학습 설정은 유지됩니다. 설정 화면에서 저장해야 적용됩니다.",
+                "빠른 설정",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
+            if(b==MessageBoxResult.Cancel)return;
+            Toggle("Eco",a==MessageBoxResult.Yes);
+            if(a==MessageBoxResult.Yes)Toggle("MotionOn",false);
+            if(setting.supportsAdvice)Toggle("SuggestOn",b==MessageBoxResult.Yes);
+            Notice("빠른 설정을 확인한 후 저장하세요.");
+        } finally {modal=false;}
+    }
+    void Transfer(string kind,bool restore) {
+        if(setting==null || updating || modal)return;
+        bool project=kind=="project";
+        if(project && (String.IsNullOrEmpty(setting.project)||String.IsNullOrEmpty(setting.sid))) {
+            Notice("현재 프로젝트를 확인한 후 설정을 다시 열어 주세요.");return;
+        }
+        modal=true;
+        string body=null;
+        try {
+            if(restore) {
+                var dialog=new Microsoft.Win32.OpenFileDialog {Filter="JSON (*.json)|*.json"};
+                if(dialog.ShowDialog(win)!=true){modal=false;return;}
+                if(new FileInfo(dialog.FileName).Length>262144)throw new InvalidDataException();
+                body=File.ReadAllText(dialog.FileName);
+                if(String.IsNullOrWhiteSpace(body))throw new InvalidDataException();
+                string ask=project?"현재 프로젝트("+setting.project+")의 학습 자료를 교체할까요?\n이전 자료는 자동 백업됩니다. 즉시 적용되며 개인화 켜짐 여부는 유지됩니다.":
+                    "저장하지 않은 편집을 취소하고 파일의 기본 설정을 미리 볼까요?\n확인 후 저장해야 적용됩니다.";
+                if(MessageBox.Show(win,ask,"가져오기",MessageBoxButton.YesNo,MessageBoxImage.Question,
+                        MessageBoxResult.No)!=MessageBoxResult.Yes){modal=false;return;}
+            }
+        } catch(Exception){modal=false;Notice("가져올 JSON 파일을 확인하세요 (최대 256 KB).");return;}
+        Request("portable",r=>{
+            try {
+                if(r.error!=null){Notice(r.error);return;}
+                if(!restore) {
+                    var save=new Microsoft.Win32.SaveFileDialog {FileName="ContextNotifier-"+kind+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json",
+                        Filter="JSON (*.json)|*.json",AddExtension=true,OverwritePrompt=true};
+                    if(!String.IsNullOrEmpty(r.portableJson) && save.ShowDialog(win)==true) {
+                        File.WriteAllText(save.FileName,r.portableJson,new System.Text.UTF8Encoding(false));
+                        Notice("저장된 자료를 내보냈습니다.");
+                    }
+                } else if(project)Notice(r.transferNote??"가져오지 못했습니다.");
+                else if(r.options!=null) {
+                    setting.options=r.options;
+                    if(setting.profiles!=null && setting.profiles.Length>0) {
+                        var g=setting.profiles[0];
+                        g.warning=r.options.warning;g.completion=r.options.completion;g.percent=r.options.percent;
+                    }
+                    LoadOptions(setting);
+                    Notice("불러온 설정을 확인한 뒤 저장하세요.");
+                }
+            } catch(Exception){Notice("파일 또는 설정을 확인하세요.");}
+            finally {modal=false;}
+        },new {kind=kind,body=body,sid=setting.sid,project=setting.project});
+    }
     void SetupSettings() {
+        Click("SetupAssistant",SetupAssistant);
+        Click("ExportDefaults",()=>Transfer("settings",false));
+        Click("ImportDefaults",()=>Transfer("settings",true));
+        Click("ExportProfile",()=>Transfer("project",false));
+        Click("ImportProfile",()=>Transfer("project",true));
         var find=Get<TextBox>("FindSetting");
         find.TextChanged+=delegate {SearchSettings();};
         find.KeyDown+=(s,e)=>{
@@ -407,7 +505,7 @@ namespace ContextNotifier {
         Click("InstallAll",()=>Install("both"));
         SetupAdvice();
         SetupWidgetOptions();
-        foreach(var name in new[]{"WatchOn","MotionOn","WidgetOn","Automatic","Login","Warn","Done","Archive"})
+        foreach(var name in new[]{"WatchOn","MotionOn","WidgetOn","Automatic","AutoInstall","Eco","Cleanup","QuietHours","Login","Warn","Done","Archive"})
             Click(name,()=>Toggle(name,!On(name)));
     }
     void Appearance() {Get<Button>("Appearance").Content=theme=="light"?"라이트":theme=="dark"?"다크":"Windows";}
@@ -420,6 +518,9 @@ namespace ContextNotifier {
     void LoadOptions(Reply r) {
         DisplayLaunch(r.launchState);
         var o=r.options;
+        Toggle("AutoInstall",o.autoInstall);Toggle("Eco",o.eco);Toggle("QuietHours",o.quiet);Toggle("Cleanup",o.cleanup);
+        Get<TextBox>("QuietStart").Text=ClockLabel(o.quietStart);
+        Get<TextBox>("QuietEnd").Text=ClockLabel(o.quietEnd);
         Toggle("WatchOn",o.anomaly);
         Toggle("SuggestOn",o.suggest);
         PaintPersonalSwitch();
@@ -451,6 +552,12 @@ namespace ContextNotifier {
            !int.TryParse(Get<TextBox>("Days").Text,out o.days) || o.days<1 || o.days>365) {
             Page("Policy"); Notice("알림 비율은 50~99, 보관 기간은 1~365 사이의 정수로 입력하세요.");return false;
         }
+        o.eco=On("Eco");o.quiet=On("QuietHours");o.cleanup=On("Cleanup");
+        if(!ClockMinutes(Get<TextBox>("QuietStart").Text,out o.quietStart) ||
+           !ClockMinutes(Get<TextBox>("QuietEnd").Text,out o.quietEnd) || (o.quiet && o.quietStart==o.quietEnd)) {
+            Page("General");Notice("방해 금지 시작과 종료를 서로 다른 HH:mm 시각으로 입력하세요."); return false;
+        }
+        o.autoInstall=On("Automatic") && On("AutoInstall");
         o.anomaly=On("WatchOn");
         o.suggest=On("SuggestOn");
         o.bias=picks[0]; o.minModel=picks[1]; o.maxModel=picks[2];

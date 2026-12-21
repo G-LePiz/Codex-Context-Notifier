@@ -452,6 +452,15 @@ namespace ContextNotifier {
             t.ReviewPending(result);
             if(t.historyLines.Count!=1 || !t.historyLines[0].Contains("추천과 일치") ||
                File.ReadAllText(t.logPath).Contains(other.sid))throw new Exception("Pending log");
+            var hours=new Preferences{quiet=true,quietStart=1320,quietEnd=480};
+            if(!QuietAt(hours,1320)||!QuietAt(hours,60)||QuietAt(hours,480)||QuietAt(hours,1319))
+                throw new Exception("Quiet hours");
+            var pair=new Reply{coreNew=true,trayNew=true,latestCore="1.9.0",latestTray="1.9.0",sha=new string('a',40)};
+            if(Eligible(hours,pair))throw new Exception("Automatic install default");
+            hours.autoInstall=true;
+            if(!Eligible(hours,pair))throw new Exception("Automatic install opt-in");
+            pair.trayNew=false;
+            if(Eligible(hours,pair))throw new Exception("Partial auto install");
             Console.WriteLine("Advice alert checks passed");
             t.timer.Stop(); // Keep live polling from replacing the comparison fixture.
             t.Paint(demo,false,false);
@@ -880,8 +889,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.7.0"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.7.0",latestTray="1.7.0"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.8.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.8.0",latestTray="1.8.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

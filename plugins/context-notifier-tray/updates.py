@@ -1,5 +1,6 @@
-"""Read public release metadata. Install only on explicit tray action."""
+"""Read public release metadata. Install on manual request or after explicit opt-in."""
 import ctypes
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -254,6 +255,12 @@ def install(scope, sha, restart=None):
             command(cli,"plugin","add",CORE+"@"+MARKET)
             if local(INSTALLED,CORE)!=release["latestCore"]:
                 raise ValueError("installation")
+            source = root/"plugins"/CORE
+            for src in source.rglob("*"):
+                if src.is_file() and "__pycache__" not in src.parts:
+                    target = INSTALLED/src.relative_to(source)
+                    if not target.is_file() or not filecmp.cmp(src,target,shallow=False):
+                        raise ValueError("installation contents")
         if scope != "core" and local(ROOT,TRAY)!=release["latestTray"]:
             raise ValueError("tray version")
         if restart:

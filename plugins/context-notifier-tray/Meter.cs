@@ -149,7 +149,7 @@ namespace ContextNotifier {
         background.Tick+=delegate {
             if(win.IsVisible || updating || disposed || DeferSnapshot())return;
             bool idle=!mini.IsVisible && IdleDesktop();
-            var interval=TimeSpan.FromSeconds(!idle && SelectionKey=="@screen"?2:5);
+            var interval=TimeSpan.FromSeconds(!idle && SelectionKey=="@screen"?(options.eco?5:2):5);
             if(background.Interval!=interval)background.Interval=interval;
             if(idle && ++idleTicks<3)return;
             idleTicks=0;
