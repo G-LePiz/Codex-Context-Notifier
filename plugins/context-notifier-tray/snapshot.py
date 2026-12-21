@@ -205,10 +205,10 @@ def read_selection(request, home, sid, probe=None):
 
 
 
-def serve(dashboard, home):
+def serve(dashboard, home, tray_sync=False):
     probe=WindowProbe()
     try:
-        serve_requests(dashboard,home,probe)
+        serve_requests(dashboard,home,probe,tray_sync)
     finally:
         probe.close()
 
@@ -221,7 +221,7 @@ MISS_LABELS = {"window":"창 식별 불가", "element":"제목·선택 신호 �
                "navigation":"화면 전환 중", "other":"기타"}
 
 
-def serve_requests(dashboard, home, probe):
+def serve_requests(dashboard, home, probe, tray_sync=False):
     sources = [dashboard, dashboard.parent / "hooks/notify.py",
                dashboard.parent / "hooks/archive_policy.py"]
     manifest = dashboard.with_name("plugin.json")
@@ -245,7 +245,7 @@ def serve_requests(dashboard, home, probe):
                         tuple(map(int, info["version"].split("-")[0].split("."))) < (0,6,3)):
                     raise ValueError("core version")
                 request = runpy.run_path(str(dashboard))["request"]
-                if sys.argv[2:] == ["--tray-sync"] and not os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC"):
+                if tray_sync and not os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC"):
                     helper = dashboard.parent / "hooks/resync.py"
                     if helper.is_file():
                         worker = runpy.run_path(str(Path(__file__).with_name("sync_worker.py")))["Worker"](home,helper)
@@ -294,4 +294,4 @@ def serve_requests(dashboard, home, probe):
 
 
 if __name__ == "__main__":
-    serve(Path(sys.argv[1]), Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+    serve(Path(sys.argv[1]), Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"), sys.argv[2:] == ["--tray-sync"])
