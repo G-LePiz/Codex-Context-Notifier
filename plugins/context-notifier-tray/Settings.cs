@@ -16,6 +16,7 @@ namespace ContextNotifier {
     public int bias=1, minModel, maxModel=2, minEffort, maxEffort=2;
  }
  public sealed partial class Reply {
+    public string learningJson, beforeChoice, afterChoice;
     public NotificationRule[] profiles;
     public string launchState;
     public string sid, ruleRevision, project;
@@ -115,7 +116,7 @@ namespace ContextNotifier {
             Notice("최신 추천을 확인한 후 다시 시도하세요.");return;
         }
         modal=true;
-        if(op=="reset" && MessageBox.Show(win,"이 PC의 모든 프로젝트에서 평가, 선호 설정과 개인화 사용 기록을 지우고 개인화를 끌까요? 기존 사용 통계는 유지됩니다.",
+        if(op=="reset" && MessageBox.Show(win,"이 PC의 모든 프로젝트에서 평가, 학습 제외 설정, 선호 설정과 개인화 사용 기록을 지우고 개인화를 끌까요? 기존 사용 통계는 유지됩니다.",
             "개인화 초기화",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) {
             modal=false;return;
         }
@@ -135,7 +136,29 @@ namespace ContextNotifier {
         Get<Button>("PersonalSwitch").Content=setting.personalEnabled?"개인화 끄기":"개인화 켜기";
         Get<TextBlock>("PersonalStatus").Text=setting.personalEnabled?"켜짐 · 추천 카드에서 평가할 수 있습니다.":"꺼짐 · 기본 추천 정책을 사용합니다.";
     }
+    void ExportLearning() {
+        if(modal || updating)return;
+        modal=true;
+        Request("learning-export",r=>{
+            try {
+                if(String.IsNullOrEmpty(r.learningJson)){ Notice(r.error??"내보낼 기록이 없습니다.");return; }
+                var dialog=new Microsoft.Win32.SaveFileDialog {
+                    FileName="ContextNotifier-learning-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json",
+                    Filter="JSON (*.json)|*.json", AddExtension=true, OverwritePrompt=true
+                };
+                if(dialog.ShowDialog(win)!=true)return;
+                File.WriteAllText(dialog.FileName,r.learningJson,new System.Text.UTF8Encoding(false));
+                Get<TextBlock>("PersonalStatus").Text="학습 요약을 저장했습니다.";
+            } catch(Exception) {
+                Notice("학습 요약을 저장하지 못했습니다. 저장 위치와 권한을 확인하세요.");
+            } finally { modal=false; }
+        });
+    }
     void SetupPersonal() {
+        Click("LearningExport",()=>ExportLearning());
+        Click("LearningToggle",()=>{
+            if(current!=null)PersonalAction("exclude",current.personalExcluded?0:1);
+        });
         Click("PersonalSwitch",()=>{if(setting!=null)PersonalAction(setting.personalEnabled?"disable":"enable");});
         Click("PersonalReset",()=>PersonalAction("reset"));
         Click("PersonalShow",()=>{
@@ -170,7 +193,9 @@ namespace ContextNotifier {
         if(shownToken!=d.personalToken)Get<StackPanel>("PersonalBody").Visibility=Visibility.Collapsed;
         shownToken=d.personalToken;
         if(!ready)return;
-        Get<Button>("PersonalShow").Content=d.personalTask+" · 추천 평가 및 선호 설정";
+        Get<Button>("PersonalShow").Content=d.personalTask+(d.personalExcluded?" · 학습 제외 중 · 관리":" · 추천 평가 및 선호 설정");
+        Get<Button>("LearningToggle").Content=d.personalTask+(d.personalExcluded?" 학습 재개":" 학습 제외");
+        Get<StackPanel>("LearningControls").Visibility=d.personalExcluded?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("PersonalNote").Text=String.IsNullOrEmpty(d.personalCalibration)?d.personalNote:d.personalCalibration;
         Get<TextBlock>("PersonalNote").Visibility=String.IsNullOrEmpty(d.personalNote)?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("PersonalProject").Text="프로젝트 · "+d.projectName;
@@ -184,7 +209,7 @@ namespace ContextNotifier {
     string ExplanationKey(Sample d) {
         if(d==null || String.IsNullOrEmpty(d.advice))return null;
         return String.Join("|",d.sid,d.adviceStamp.ToString(),d.advice,d.advicePolicy,d.adviceStyle,
-            d.personalToken,d.personalVotes,d.personalUsage,d.personalNote,d.personalBias.ToString(),d.personalModel.ToString());
+            d.personalExcluded.ToString(),d.adviceOrigin,d.personalToken,d.personalVotes,d.personalUsage,d.personalNote,d.personalBias.ToString(),d.personalModel.ToString());
     }
     void HideExplanation() {
         explanationKey=null;
@@ -195,6 +220,9 @@ namespace ContextNotifier {
     void ShowExplanation(Reply r) {
         Get<TextBlock>("ExplainText").Text=r.explanation;
         Get<TextBlock>("ProfileText").Text=r.personalAnalysis;
+        Get<Panel>("LearningDelta").Visibility=String.IsNullOrEmpty(r.beforeChoice)?Visibility.Collapsed:Visibility.Visible;
+        Get<TextBlock>("BeforeChoice").Text=r.beforeChoice;
+        Get<TextBlock>("AfterChoice").Text=r.afterChoice;
         Get<StackPanel>("ExplainBody").Visibility=Visibility.Visible;
         Get<Button>("WhyAdvice").Content="추천 근거 접기";
     }
@@ -343,7 +371,7 @@ namespace ContextNotifier {
                 "\n조회 실패 연속 "+failures+"회 · 재시작 "+readerRestarts+"회"+
                 "\n추천 표시  "+(delayed?"조회 지연":current==null?"대화 없음":current.adviceStatus??"미확인")+
                 (delayed || current==null || String.IsNullOrEmpty(current.advice) ? "" :
-                    "\n추천 경로  "+(current.adviceRecovered?"대화 기록에서 복구":"입력 훅"))+
+                    "\n추천 경로  "+(current.adviceOrigin??(current.adviceRecovered?"대화 기록에서 복구":"입력 훅")))+
                 (delayed || current==null || String.IsNullOrEmpty(current.syncHealth) ? "" : "\n"+current.syncHealth)+
                 "\nWindows 알림  "+NotificationState()+"\n"+r.diagnosis+screenHistory.Summary();
             copy.IsEnabled=true;

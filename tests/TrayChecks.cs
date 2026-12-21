@@ -880,8 +880,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.6.2"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.6.2",latestTray="1.6.2"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.7.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.7.0",latestTray="1.7.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

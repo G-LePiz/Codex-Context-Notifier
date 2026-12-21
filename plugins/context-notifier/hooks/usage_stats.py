@@ -343,10 +343,15 @@ def performance_records(policy, data, now):
             has_metrics = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recommendation_metrics'").fetchone()
             fields = "m.version,m.baseline,m.task" if has_metrics else "NULL,NULL,NULL"
             join = " LEFT JOIN recommendation_metrics m USING(turn_hash)" if has_metrics else ""
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recommendation_routes'").fetchone():
+                fields += ",r.origin,r.writer"
+                join += " LEFT JOIN recommendation_routes r USING(turn_hash)"
+            else:
+                fields += ",NULL,NULL"
             sql = ("SELECT l.turn_hash,l.stamp,l.rowid,"+fields+" FROM recommendation_log l"+join+
                    " WHERE l.stamp BETWEEN ? AND ?")
-            return {key: (stamp,seq,version,baseline,task)
-                    for key,stamp,seq,version,baseline,task in db.execute(sql,(now-31*86400,now))}
+            return {key: (stamp,seq,version,baseline,task,origin,writer)
+                    for key,stamp,seq,version,baseline,task,origin,writer in db.execute(sql,(now-31*86400,now))}
     except sqlite3.Error:
         return {}
 
@@ -368,8 +373,12 @@ def performance(rows):
     models = efforts = 0
     transitions = defaultdict(list)
     axes = {"모델":[0,0],"추론":[0,0]}
+    origins, writers = defaultdict(int), defaultdict(int)
     for record, actual, target in rows:
-        stamp,seq,version,baseline,task = record
+        stamp,seq,version,baseline,task = record[:5]
+        if len(record)==7:
+            origins[record[5]] += 1
+            writers[record[6]] += 1
         model,effort = actual.split()
         target_model,target_effort = target.split()
         model_hit, effort_hit = model == target_model, effort == target_effort
@@ -418,6 +427,11 @@ def performance(rows):
             lines.append(f"최신 표시 버전과 미상 기록의 차이 {previous-100*sum(legacy)/len(legacy):+.1f}%p")
     if len(versions)-int(None in versions)<2:
         lines.append("버전이 확인된 두 그룹이 쌓이면 차이를 표시합니다.")
+    traced = writers["stop"]+writers["tray"]
+    if traced:
+        lines.extend(["추천 경로 · 비교 대상 기준",
+                      f"입력 훅 {origins['submit']} · 도구 훅 복구 {origins['tool']} · 종료 훅 복구 {origins['stop']} · 트레이 복구 {origins['tray']}",
+                      f"저장 경로  종료 훅 {writers['stop']} · 트레이 {writers['tray']} · 미기록 {n-traced}"])
     lines.append("개인화 보정 효과")
     if paired:
         before = sum(a for a,b,c in paired)

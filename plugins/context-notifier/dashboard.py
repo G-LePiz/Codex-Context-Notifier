@@ -216,6 +216,12 @@ def model_hint(db, sid, rules, path, matched=None):
     if status.startswith("생략"):
         return dict(adviceStatus=status)
     recovered = bool(marker and marker[1])
+    origin = "submit" if marker and not recovered else "unknown"
+    if recovered and db.execute("SELECT 1 FROM sqlite_master WHERE name='recovered_turns'").fetchone():
+        trace = db.execute("SELECT origin FROM recovered_turns WHERE turn_hash=?",
+                           (turn_key(sid,marker[0]),)).fetchone()
+        if trace and trace[0] in ("tray","tool","stop"):
+            origin = trace[0]
     bounds = rules.get("adviceBounds", (1, int(bool(min_sol)), 2, 0, 2))
     choice, policy = custom_recommendation(recorded_plan(lines, stamp), level, bounds)
     before_personal = choice
@@ -237,9 +243,14 @@ def model_hint(db, sid, rules, path, matched=None):
     confidence = personal["confidence"](confidence, details)
     effort = request_effort(lines, family, stamp, matched, verified)
     task = next((name for name,codes in personal["TASKS"].items() if intent in codes), "일반")
-    return dict(advice=choice, adviceBaseline=before_personal, adviceTask=task, adviceStatus=status, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
+    return dict(advice=choice, adviceBaseline=before_personal, adviceTask=task, adviceStatus=status, adviceRecovered=recovered,
+                adviceOrigin=ORIGINS[origin], adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],
                 advicePolicy=policy, adviceDetail=reason, adviceConfidence=confidence, requestModel=source, requestEffort=effort,
                 adviceComparison=comparison(source, effort, choice), **details)
+
+
+ORIGINS = {"submit":"입력 훅", "tray":"트레이 복구", "tool":"도구 훅 복구",
+           "stop":"종료 훅 복구", "unknown":"이전 복구 경로 미확인"}
 
 
 def turn_key(sid, turn):
@@ -262,7 +273,7 @@ def audit_gap(db, key, reason):
         db.execute("INSERT OR REPLACE INTO recommendation_gaps VALUES(?,?,?)",(key,now,reason))
 
 
-def record_recommendation(db, home, event, rules):
+def record_recommendation(db, home, event, rules, *, tray=False):
     """Capture the final recommendation once per verified, completed local turn."""
     sid = event["session_id"]
     path = local_path(event["transcript_path"])
@@ -300,12 +311,18 @@ def record_recommendation(db, home, event, rules):
         # Keep the original three-column log readable by older installations.
         db.execute("""CREATE TABLE IF NOT EXISTS recommendation_metrics(
             turn_hash TEXT PRIMARY KEY, version TEXT, baseline TEXT, task TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS recommendation_routes(
+            turn_hash TEXT PRIMARY KEY, origin TEXT, writer TEXT)""")
         if expired:
+            db.execute("DELETE FROM recommendation_routes WHERE turn_hash NOT IN (SELECT turn_hash FROM recommendation_log)")
             db.execute("""DELETE FROM recommendation_metrics WHERE turn_hash NOT IN
                 (SELECT turn_hash FROM recommendation_log)""")
         if inserted.rowcount:
+            origin = next((k for k,v in ORIGINS.items() if v==hint.get("adviceOrigin")), "unknown")
+            db.execute("INSERT OR REPLACE INTO recommendation_routes VALUES(?,?,?)",
+                       (key,origin,"tray" if tray else "stop"))
             db.execute("INSERT OR REPLACE INTO recommendation_metrics VALUES(?,?,?,?)",
-                       (key, version, hint["adviceBaseline"] if hint.get("personalToken") else None,
+                       (key, version, hint["adviceBaseline"] if hint.get("personalToken") and not hint.get("personalExcluded") else None,
                         hint["adviceTask"]))
             try:
                 personal["record"](db, hint)

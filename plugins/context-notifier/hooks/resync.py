@@ -126,7 +126,7 @@ def repair(home, data, sid, visible, db, result):
                  hook_event_name="Stop" if done else "PreToolUse")
     before = marker()
     if not before or before[0] != turn:
-        dash["notify"]["recover_advice"](db,home,event,prefs,policy)
+        dash["notify"]["recover_advice"](db,home,event,prefs,policy,tray=True)
     after = marker()
     if not after or after[0] != turn:
         return "pending"
@@ -134,7 +134,7 @@ def repair(home, data, sid, visible, db, result):
     if signature != revision() or anchor(db) != owner:
         return "changed"
     if done:
-        dash["record_recommendation"](db,home,event,prefs)
+        dash["record_recommendation"](db,home,event,prefs,tray=True)
         result["saved"] = bool(logged())
     elif visible and after[1]:
         result["promoted"] = promote(db,sid,owner,stamp)

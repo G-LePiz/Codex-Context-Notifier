@@ -279,7 +279,7 @@ def smart_notice(sample, samples, limit, now):
         return None
 
 
-def save_advice(db, advisor, event, parsed, prefs, policy, stamp=None):
+def save_advice(db, advisor, event, parsed, prefs, policy, stamp=None, *, tray=False):
     session = event["session_id"]
     advisor(db,session,parsed,event.get("model"),prefs["advice"][0],stamp)
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_state'").fetchone():
@@ -291,9 +291,17 @@ def save_advice(db, advisor, event, parsed, prefs, policy, stamp=None):
     db.execute("INSERT OR REPLACE INTO advice_turn VALUES(?,?,?)",
                (session,event.get("turn_id"),int(stamp is not None)))
     db.execute("DELETE FROM advice_turn WHERE session NOT IN (SELECT session FROM advice_context)")
+    # Keep the legacy marker readable on rollback. No new raw identifiers.
+    if stamp is not None and event.get("turn_id"):
+        import hashlib
+        key = hashlib.sha256((session+"\0"+event["turn_id"]).encode()).hexdigest()
+        origin = "tray" if tray else ("stop" if event.get("hook_event_name")=="Stop" else "tool")
+        db.execute("CREATE TABLE IF NOT EXISTS recovered_turns(turn_hash TEXT PRIMARY KEY,origin TEXT,stamp INTEGER)")
+        db.execute("INSERT OR IGNORE INTO recovered_turns VALUES(?,?,?)",(key,origin,stamp))
+        db.execute("DELETE FROM recovered_turns WHERE stamp<?",(int(time.time())-31*86400,))
 
 
-def recover_advice(db, home, event, prefs, policy):
+def recover_advice(db, home, event, prefs, policy, *, tray=False):
     """Repair only a verified active turn. Never move the foreground or replay commands."""
     sid,turn = event["session_id"],event.get("turn_id")
     if not isinstance(turn,str) or not turn or not event.get("cwd"):
@@ -353,7 +361,7 @@ def recover_advice(db, home, event, prefs, policy):
             # Preserve the conservative timestamp guard for uncorrelated legacy rows.
             if old and (old[0]>stamp or (old[0]>=stamp-2 and not (previous and previous[0]))):
                 return
-        save_advice(db,module["remember"],dict(event,model=model),parsed,prefs,policy,stamp)
+        save_advice(db,module["remember"],dict(event,model=model),parsed,prefs,policy,stamp,tray=tray)
 
 
 def handle(event, data_dir, home, delivery=None):

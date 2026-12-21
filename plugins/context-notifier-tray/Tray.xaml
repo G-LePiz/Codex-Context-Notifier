@@ -244,6 +244,16 @@
         <TextBlock Name="AdviceDetail" Style="{StaticResource Quiet}" Margin="0,3,0,0" TextWrapping="Wrap"/>
         <Button Name="WhyAdvice" Content="추천 근거 상세 · 개인화 분석" Background="{DynamicResource Back}" Padding="6,8" Margin="0,7,0,0"/>
         <StackPanel Name="ExplainBody" Visibility="Collapsed" Margin="2,8,2,4">
+         <UniformGrid Name="LearningDelta" Columns="2" Margin="0,4,0,10" Visibility="Collapsed">
+          <StackPanel>
+           <TextBlock Text="개인화 적용 전" Style="{StaticResource Quiet}"/>
+           <TextBlock Name="BeforeChoice" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,3,4,0"/>
+          </StackPanel>
+          <StackPanel>
+           <TextBlock Text="최종 추천" Style="{StaticResource Quiet}"/>
+           <TextBlock Name="AfterChoice" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,3,0,0"/>
+          </StackPanel>
+         </UniformGrid>
          <TextBlock Name="ExplainText" TextWrapping="Wrap" LineHeight="21"/>
          <TextBlock Text="이 프로젝트의 개인화 분석" Foreground="{DynamicResource Accent}" Margin="0,10,0,4" FontWeight="SemiBold"/>
          <TextBlock Text="작업별 최근 평가 5건 · 사용 비교 20건" Style="{StaticResource Quiet}" TextWrapping="Wrap"/>
@@ -253,6 +263,7 @@
          <TextBlock Name="PersonalNote" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,0,0,5"/>
          <Button Name="PersonalShow" Background="{DynamicResource Back}" Padding="6,9"/>
          <StackPanel Name="PersonalBody" Visibility="Collapsed">
+          <StackPanel Name="LearningControls">
           <TextBlock Text="이번 추천은 어땠나요?" FontWeight="SemiBold" Margin="2,12,0,6"/>
           <UniformGrid Name="VoteRow" Columns="3"/>
           <TextBlock Name="PersonalProject" TextTrimming="CharacterEllipsis" Margin="2,12,0,6"/>
@@ -261,6 +272,9 @@
           <UniformGrid Name="ModelRow" Columns="4"/>
           <TextBlock Name="PersonalSummary" Style="{StaticResource Quiet}" Margin="2,10,0,4" TextWrapping="Wrap" LineHeight="20"/>
           <TextBlock Text="누르면 바로 저장되며 다음 요청부터 반영됩니다. 선호 모델도 설정한 범위 안에서만 추천합니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="19"/>
+          </StackPanel>
+          <Button Name="LearningToggle" Margin="0,10,0,4" Padding="4,8" Background="{DynamicResource Back}"/>
+          <TextBlock Text="이 프로젝트의 해당 작업만 학습과 보정을 멈춥니다. 기존 기록은 유지됩니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="19"/>
          </StackPanel>
         </StackPanel>
        </StackPanel>
@@ -530,11 +544,13 @@
        <StackPanel>
         <TextBlock Text="개인화 추천" FontWeight="SemiBold" FontSize="15"/>
         <TextBlock Name="PersonalStatus" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,5"/>
-        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="20" Text="이 PC에 프로젝트·작업별 최근 평가 5건과 사용 비교 20건을 저장합니다. 높게와 가볍게의 차이가 2건 이상이면 한 단계 조정합니다. 모델 추천이 켜져 있어야 합니다."/>
+        <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="20" Text="이 PC에 프로젝트·작업별 최근 평가 5건과 사용 비교 20건을 저장합니다. 최근 기록과 직접 평가를 반영합니다. 추천 카드에서 작업별 학습을 제외할 수 있습니다. 모델 추천이 켜져 있어야 합니다."/>
         <UniformGrid Columns="2" Margin="0,8,0,0">
          <Button Name="PersonalSwitch" Background="{DynamicResource Back}" Margin="0,0,3,0" Padding="3,8"/>
          <Button Name="PersonalReset" Content="개인화 초기화" Background="{DynamicResource Back}" Margin="3,0,0,0" Padding="3,8"/>
         </UniformGrid>
+        <Button Name="LearningExport" Content="학습 요약 내보내기 (JSON)" Background="{DynamicResource Back}" Margin="0,7,0,3" Padding="4,8"/>
+        <TextBlock Text="프로젝트 이름, 대화 내용과 식별자를 제외한 작업별 집계를 저장합니다." Style="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="19"/>
         <TextBlock Text="켜기, 끄기, 초기화는 즉시 적용됩니다." Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
        </StackPanel>
       </Border>

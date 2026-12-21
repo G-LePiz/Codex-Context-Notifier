@@ -389,6 +389,36 @@ def add_weekly(result):
     return result
 
 
+def learning_export(data, personal):
+    """Aggregate by allowlisted tasks only. Never serialize project or token values."""
+    path = data/"notifications.sqlite3"
+    if not path.is_file():
+        return {"error":"내보낼 개인화 기록이 없습니다."}
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=.2)) as db:
+        db.execute("BEGIN")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        result = []
+        for task in [*personal["TASKS"],"일반"]:
+            def count(table, extra="", args=()):
+                if table not in tables:
+                    return 0
+                return db.execute("SELECT count(*) FROM "+table+" WHERE task=?"+extra,(task,*args)).fetchone()[0]
+            votes = [count("personal_votes"," AND vote=?",(v,)) for v in (-1,0,1)]
+            usage = {}
+            if "personal_use" in tables:
+                for model,effort,total,same in db.execute(
+                        "SELECT model,effort,count(*),sum(matched=1) FROM personal_use WHERE task=? GROUP BY model,effort",(task,)):
+                    if model in personal["MODELS"] and effort in personal["EFFORTS"]:
+                        usage[model+" "+effort] = {"count":total,"matched":same}
+            blocked = count("personal_excluded")
+            if sum(votes) or usage or blocked:
+                result.append(dict(task=task,votes=dict(lower=votes[0],ok=votes[1],higher=votes[2]),
+                                   usage=usage,excludedProjects=blocked))
+        if not result:
+            return {"error":"내보낼 개인화 기록이 없습니다."}
+        return {"learningJson":json.dumps(dict(schema=1,tasks=result),ensure_ascii=False,indent=2)}
+
+
 def personal_analysis(db, project, personal):
     """Personal data is kept by project and task, not by calendar week."""
     from collections import Counter
@@ -400,12 +430,13 @@ def personal_analysis(db, project, personal):
             (project,task)) if v in (-1,0,1)]
         uses = db.execute("SELECT model,effort,matched FROM personal_use WHERE project=? AND task=? "
                           "ORDER BY rowid DESC LIMIT 20",(project,task)).fetchall()
-        if not (votes or uses):
+        blocked = "excluded" in personal and personal["excluded"](db,project,task)
+        if not (votes or uses or blocked):
             continue
-        lines = [task]
+        lines = [task+" · "+("학습 제외" if blocked else "학습 중")]
         if votes:
-            score = sum(votes)
-            effect = "한 단계 높게" if score>=2 else "한 단계 낮게" if score<=-2 else "유지"
+            direction = personal["feedback"](votes) if "feedback" in personal else int(sum(votes)>=2)-int(sum(votes)<=-2)
+            effect = "한 단계 높게" if direction>0 else "한 단계 낮게" if direction<0 else "유지"
             lines.append(f'가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}')
             lines.append("평가 방향 (성향과 중복 시 제한)  "+effect)
         if uses:
@@ -459,6 +490,8 @@ def explain(core,home,data,payload):
                  f'{policy} 정책 기본  {original}',f'{current["adviceStyle"]} 적용  {styled}',
                  f'허용 범위  {models[bounds[1]]}~{models[bounds[2]]} · {efforts[bounds[3]]}~{efforts[bounds[4]]}',
                  "범위 적용  "+bounded]
+        if current.get("adviceOrigin"):
+            lines.append("추천 경로  "+current["adviceOrigin"])
         if current.get("adviceRecovered"):
             lines.append("요청 기록에서 추천 복구 · 대화와 요청 ID 일치")
         summary = "개인화가 꺼져 있습니다."
@@ -486,7 +519,8 @@ def explain(core,home,data,payload):
         if current.get("personalEvidence"):
             lines.append("개인화 근거  "+current["personalEvidence"])
         lines.append("신뢰도  "+current.get("adviceConfidence","미확인")+" · 요청 단서와 개인화 근거를 반영한 등급입니다.")
-        return {"explanation":"\n".join(lines),"personalAnalysis":summary}
+        return {"explanation":"\n".join(lines),"personalAnalysis":summary,
+                "beforeChoice":current.get("adviceBaseline") or bounded,"afterChoice":current["advice"]}
 
 
 def manage(home, dashboard, action, payload):
@@ -500,6 +534,8 @@ def manage(home, dashboard, action, payload):
             launch_state(first=True)
         return {"options": load(data)}
     core = runpy.run_path(str(dashboard))
+    if action=="learning-export" and "personal" in core:
+        return learning_export(data,core["personal"])
     if action=="personal":
         if "personal" not in core:
             return {"error":"본체를 업데이트하세요."}

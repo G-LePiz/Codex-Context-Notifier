@@ -36,6 +36,7 @@ jobs:
           }
           git merge-base --is-ancestor HEAD origin/main
       - run: python -I -B -X utf8 -m unittest discover -s tests
+      - run: python -I -B -X utf8 tests/check_learning170.py
       - run: node --test tests/archive-desktop.test.cjs
       - run: python -I -B -X utf8 tests/check_freeze.py
       - name: Check previous releases in temporary profiles
