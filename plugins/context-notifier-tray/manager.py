@@ -467,7 +467,9 @@ def explain(core,home,data,payload):
                 lines.append(current["personalCalibration"])
             summary = personal_analysis(db,project,core["personal"])
         lines.append("최종 추천  "+current["advice"])
-        lines.append("신뢰도는 요청 단서의 명확성입니다. 정확도 확률은 아닙니다.")
+        if current.get("personalEvidence"):
+            lines.append("개인화 근거  "+current["personalEvidence"])
+        lines.append("신뢰도  "+current.get("adviceConfidence","미확인")+" · 요청 단서와 개인화 근거를 반영한 등급입니다.")
         return {"explanation":"\n".join(lines),"personalAnalysis":summary}
 
 

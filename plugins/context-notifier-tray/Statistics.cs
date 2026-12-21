@@ -32,7 +32,8 @@ namespace ContextNotifier {
  public sealed class RoutingStats {
     public SettingShare[] models,efforts;
     public int turns,compared,same,higher,lower,mixed,missing;
-    public double? matchPct;
+    public int? modelMatches, effortMatches, eligibleTurns, excludedTurns;
+    public double? matchPct, eligiblePct;
     public string[] performance;
     public long eligible;
     public long[] scenario;
@@ -219,12 +220,12 @@ namespace ContextNotifier {
         } else line.Style=(Style)win.Resources["Quiet"];
         return line;
     }
-    void AddDistribution(UIElementCollection rows,string title,SettingShare[] shares) {
-        rows.Add(InsightLine(title+"  ·  처리 토큰 비중",true));
+    void AddDistribution(UIElementCollection rows,string title,SettingShare[] shares,int compared=0) {
+        if(compared==0)rows.Add(InsightLine(title+"  ·  처리 토큰 비중",true));
         foreach(var share in shares) {
             var line=new DockPanel {Margin=new Thickness(0,4,0,6)};
             line.Children.Add(new TextBlock {Text=share.name,Width=67});
-            var value=new TextBlock {Text=Num(share.tokens)+"   "+share.pct.ToString("0.0")+"%",FontSize=13,Margin=new Thickness(9,0,0,0)};
+            var value=new TextBlock {Text=Num(share.tokens)+(compared>0?" / "+Num(compared):"")+"   "+share.pct.ToString("0.0")+"%",FontSize=13,Margin=new Thickness(9,0,0,0)};
             DockPanel.SetDock(value,Dock.Right); line.Children.Add(value);
             var track=new Grid {Height=6,VerticalAlignment=VerticalAlignment.Center};
             double pct=Math.Min(100,Math.Max(0,share.pct));
@@ -276,11 +277,19 @@ namespace ContextNotifier {
         block.Children.Add(InsightLine("추천 일치율  "+r.matchPct.Value.ToString("0.0")+"%    "+Num(r.same)+" / "+Num(r.compared)+"건",true));
         block.Children.Add(InsightLine("추천보다 높음 "+Num(r.higher)+"  ·  낮음 "+Num(r.lower)+"  ·  혼합 "+Num(r.mixed)));
         block.Children.Add(InsightLine("식별된 요청 "+Num(r.turns)+"건 중 추천이 연결된 요청 기준"));
+        bool breakdown=r.compared>0 && r.modelMatches.HasValue && r.effortMatches.HasValue;
+        if(breakdown) {
+            AddDistribution(block.Children,"",new [] {
+                new SettingShare {name="모델",tokens=r.modelMatches.Value,pct=100.0*r.modelMatches.Value/r.compared},
+                new SettingShare {name="추론",tokens=r.effortMatches.Value,pct=100.0*r.effortMatches.Value/r.compared}
+            },r.compared);
+        }
         if(r.performance!=null) {
             StackPanel section=block;
             foreach(string line in r.performance) {
+                if(breakdown && line.StartsWith("모델 ") && line.Contains("%") && line.Contains(" · 추론 "))continue;
                 bool heading=line=="버전별 추천 일치율" || line=="개인화 보정 효과" ||
-                    line=="최근 완료 요청" || line=="작업별 추천 일치율";
+                    line=="최근 완료 요청" || line=="작업별 추천 일치율" || line=="작업별 반복 불일치";
                 if(heading) {
                     section=new StackPanel();
                     var panel=new Border{Child=section,Padding=new Thickness(12,9,12,10),
@@ -292,6 +301,12 @@ namespace ContextNotifier {
             }
         }
         rows.Add(InsightLine("추론 토큰 절약 시나리오",true));
+        if(r.eligibleTurns.HasValue) {
+            rows.Add(InsightLine("계산 대상 "+Num(r.eligibleTurns.Value)+"건 · 후보 중 제외 "+Num(r.excludedTurns??0)+"건"));
+            if((r.excludedTurns??0)>0)rows.Add(InsightLine("설정이 섞이거나 토큰 기록이 불완전한 요청은 제외했습니다."));
+            if(r.eligiblePct.HasValue && r.eligible>0)
+                rows.Add(InsightLine("전체 처리 토큰 중 대상 추론 토큰 비중 "+r.eligiblePct.Value.ToString("0.00")+"%"));
+        }
         if(r.scenario==null)rows.Add(InsightLine("같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰이 확인되지 않았습니다."));
         else {
             rows.Add(InsightLine("같은 모델에서 추천보다 높게 추론한 요청의 추론 토큰 "+Num(r.eligible)+"개 기준"));

@@ -355,6 +355,10 @@ def rate(hits, count):
     return f"{hits/count:.1%} ({hits}/{count})" if count else "집계 대기"
 
 
+MODEL_ORDER = ("Terra","Sol","Astra")
+EFFORT_ORDER = ("None","Minimal","Low","Medium","High","XHigh","Max")
+
+
 def performance(rows):
     if not rows:
         return []
@@ -362,20 +366,35 @@ def performance(rows):
     recent, paired = [], []
     effects = defaultdict(list)
     models = efforts = 0
+    transitions = defaultdict(list)
+    axes = {"모델":[0,0],"추론":[0,0]}
     for record, actual, target in rows:
         stamp,seq,version,baseline,task = record
         model,effort = actual.split()
-        models += model == target.split()[0]
-        efforts += effort == target.split()[1]
+        target_model,target_effort = target.split()
+        model_hit, effort_hit = model == target_model, effort == target_effort
+        models += model_hit
+        efforts += effort_hit
         same = actual == target
         if not isinstance(version,str) or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){2}",version):
             version = None
         versions[version].append(same)
         if task in ("요약·편집","설명","검증","개발","오류 해결","분석","일반"):
-            tasks[task].append(same)
+            tasks[task].append((same,model_hit,effort_hit))
+            for axis,order,used,recommended in (("모델",MODEL_ORDER,model,target_model),
+                                                  ("추론",EFFORT_ORDER,effort,target_effort)):
+                delta = order.index(used)-order.index(recommended)
+                if delta:
+                    direction = "높음" if delta>0 else "낮음"
+                    transitions[task,axis,direction].append(abs(delta))
         recent.append((stamp,seq,same))
         if isinstance(baseline,str) and re.fullmatch(r"(Terra|Sol|Astra) (Low|Medium|High)",baseline):
             paired.append((baseline==actual,same,baseline!=target))
+            initial_model,initial_effort = baseline.split()
+            axes["모델"][0] += initial_model == model
+            axes["모델"][1] += model_hit
+            axes["추론"][0] += initial_effort == effort
+            axes["추론"][1] += effort_hit
             if version:
                 effects[version].append(paired[-1])
     n = len(rows)
@@ -411,6 +430,8 @@ def performance(rows):
                       f"일치율 변화 {(after-before)*100/count:+.1f}%p · 설정 변경 {changed}건",
                       f"불일치 → 일치 {gain}건 · 일치 → 불일치 {loss}건",
                       f"동일 요청 {count}건 비교 · 보정 전 기록 없음 {n-count}건 제외"])
+        for axis,(old,new) in axes.items():
+            lines.append(f"{axis} 보정 전 {rate(old,count)} → 최종 {rate(new,count)}")
     else:
         lines.append("집계 대기 · 개인화가 켜진 상태에서 완료한 새 요청부터 비교합니다.")
     lines.append("최근 완료 요청")
@@ -421,7 +442,15 @@ def performance(rows):
     if tasks:
         lines.append("작업별 추천 일치율")
         for task,samples in sorted(tasks.items()):
-            lines.append(f"{task}  {rate(sum(samples),len(samples))}")
+            count = len(samples)
+            both,model_count,effort_count = map(sum,zip(*samples))
+            lines.append(f"{task}  {rate(both,count)} · 모델 {model_count/count:.1%} · 추론 {effort_count/count:.1%}")
+        repeated = [(key,deltas) for key,deltas in transitions.items() if len(deltas)>=2]
+        if repeated:
+            lines.append("작업별 반복 불일치")
+            for (task,axis,direction),deltas in sorted(repeated,key=lambda r:(-len(r[1]),r[0])):
+                lines.append(f"{task} · {axis}이 추천보다 {direction} {len(deltas)}건 · 평균 {sum(deltas)/len(deltas):.1f}단계")
+            lines.append("같은 방향으로 두 번 이상 차이 난 설정입니다. 모델과 추론에 같은 요청이 포함될 수 있습니다.")
     lines.append("10건 미만은 참고용입니다. 일치율은 실제 사용 설정을 기준으로 합니다.")
     return lines
 
@@ -431,9 +460,11 @@ class Routing:
         self.models = defaultdict(int)
         self.efforts = defaultdict(int)
         self.seen = set()
-        self.compared = self.same = self.higher = self.lower = self.mixed = 0
-        self.eligible = self.missing = 0
-        self.results = []
+        self.results = {}
+        self.conflicts = set()
+        self.candidates = defaultdict(int)
+        self.incomplete = set()
+        self.missing = 0
 
     def add(self, values, key, target, record=None):
         _, model, effort = getattr(values,"context",None) or (None,"미확인","미확인")
@@ -441,45 +472,64 @@ class Routing:
         self.efforts[effort] += values[0]
         if not key:
             return
-        first = key not in self.seen
         self.seen.add(key)
-        if not target or model not in ("Terra","Sol","Astra") or effort=="미확인":
+        if not target:
             return
-        models = ("Terra","Sol","Astra")
-        efforts = ("None","Minimal","Low","Medium","High","XHigh","Max")
         parts = target.split() if isinstance(target,str) else ()
-        if len(parts)!=2 or parts[0] not in models or parts[1] not in efforts:
+        if (len(parts)!=2 or parts[0] not in MODEL_ORDER or parts[1] not in EFFORT_ORDER
+                or model not in MODEL_ORDER or effort not in EFFORT_ORDER):
+            self.conflicts.add(key)
             return
-        a = models.index(model)-models.index(parts[0])
-        b = efforts.index(effort)-efforts.index(parts[1])
-        if first:
-            self.compared += 1
-            self.results.append((record or (0,0,None,None,None),model+" "+effort,target))
-            if a*b<0:
-                self.mixed += 1
-            elif a>0 or b>0:
-                self.higher += 1
-            elif a<0 or b<0:
-                self.lower += 1
-            else:
-                self.same += 1
-        # Only compare effort within a model. Reasoning is already included in output.
-        if a==0 and b>0:
-            if values[4] is None or values[2] is None or values[4]>values[2]:
+        # Score one complete setting per turn, regardless of how many token
+        # events it generated. Never cherry-pick one side of a changed setting.
+        row = (record or (0,0,None,None,None),model+" "+effort," ".join(parts))
+        if self.results.setdefault(key,row)[1:] != row[1:]:
+            self.conflicts.add(key)
+        if model==parts[0] and EFFORT_ORDER.index(effort)>EFFORT_ORDER.index(parts[1]):
+            reasoning,output = values[4],values[2]
+            if (type(reasoning) is not int or type(output) is not int
+                    or not 0 <= reasoning <= output <= values[0]):
                 self.missing += 1
+                self.incomplete.add(key)
             else:
-                self.eligible += values[4]
+                self.candidates[key] += reasoning
 
     def view(self):
+        results = [row for key,row in self.results.items() if key not in self.conflicts]
+        same = higher = lower = mixed = 0
+        model_matches = effort_matches = 0
+        for _,actual,target in results:
+            model,effort = actual.split()
+            wanted,level = target.split()
+            a = MODEL_ORDER.index(model)-MODEL_ORDER.index(wanted)
+            b = EFFORT_ORDER.index(effort)-EFFORT_ORDER.index(level)
+            model_matches += a == 0
+            effort_matches += b == 0
+            if a*b<0:
+                mixed += 1
+            elif a>0 or b>0:
+                higher += 1
+            elif a<0 or b<0:
+                lower += 1
+            else:
+                same += 1
+        compared = len(results)
+        valid = self.candidates.keys() - self.conflicts - self.incomplete
+        excluded = len(self.candidates.keys() | self.incomplete)-len(valid)
+        eligible = sum(self.candidates[key] for key in valid)
+        total = sum(self.models.values())
         def shares(counts):
             total = sum(counts.values())
             return [dict(name=k,tokens=v,pct=round(100*v/total,1))
                     for k,v in sorted(counts.items(),key=lambda item:-item[1]) if v]
         return dict(models=shares(self.models), efforts=shares(self.efforts), turns=len(self.seen),
-                    compared=self.compared, same=self.same, higher=self.higher, lower=self.lower, mixed=self.mixed,
-                    matchPct=round(100*self.same/self.compared,1) if self.compared else None,
-                    performance=performance(self.results), eligible=self.eligible, missing=self.missing,
-                    scenario=[(self.eligible*n+50)//100 for n in (10,25)] if self.eligible else None)
+                    modelMatches=model_matches, effortMatches=effort_matches,
+                    compared=compared, same=same, higher=higher, lower=lower, mixed=mixed,
+                    matchPct=round(100*same/compared,1) if compared else None,
+                    performance=performance(results), eligible=eligible, missing=self.missing,
+                    eligibleTurns=len(valid), excludedTurns=excluded,
+                    eligiblePct=round(100*eligible/total,2) if total else 0.0,
+                    scenario=[(eligible*n+50)//100 for n in (10,25)] if eligible else None)
 
 
 class Totals:
@@ -787,6 +837,8 @@ def describe(result,selection,cwd):
                 lines.append(f'모델·추론 추천 일치율 {r["matchPct"]}% ({r["same"]}/{r["compared"]}건) · 식별된 요청 {r["turns"]}건')
                 lines.append(f'추천보다 높음 {r["higher"]}건 · 낮음 {r["lower"]}건 · 혼합 {r["mixed"]}건')
                 lines.extend(r.get("performance",[]))
+                if "eligibleTurns" in r:
+                    lines.append(f'절약 시나리오 대상 {r["eligibleTurns"]}건 · 전체 토큰 중 {r["eligiblePct"]:.2f}% · 대상 후보 중 제외 {r["excludedTurns"]}건')
                 if r["scenario"]:
                     lines.append(f'같은 모델에서 추천보다 높은 추론 수준으로 사용한 추론 토큰 {r["eligible"]:,}개 기준')
                     lines.append(f'[가정] 10% 감소 시 {r["scenario"][0]:,}개 · 25% 감소 시 {r["scenario"][1]:,}개. 실제 절감량은 확인할 수 없습니다.')

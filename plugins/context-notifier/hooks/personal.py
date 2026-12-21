@@ -18,8 +18,11 @@ TASKS = {
 PATTERN = "personal_pattern(token TEXT PRIMARY KEY,model TEXT,effort TEXT,hits INTEGER,total INTEGER)"
 
 
+EVIDENCE = "personal_evidence(token TEXT PRIMARY KEY,cap TEXT,reason TEXT)"
+
+
 def schema(db):
-    for spec in (PATTERN,
+    for spec in (PATTERN, EVIDENCE,
         "personal_state(id INTEGER PRIMARY KEY, enabled INTEGER)",
         "personal_rules(project TEXT, task TEXT, value INTEGER, PRIMARY KEY(project,task))",
         "personal_current(sid TEXT PRIMARY KEY, token TEXT UNIQUE, project TEXT, task TEXT, shift INTEGER, preferred INTEGER)",
@@ -41,31 +44,63 @@ def rule(db, project, task, default):
 
 
 def pattern(db, project, task):
+    return assessment(db, project, task)[0]
+
+
+def confidence(base, details):
+    cap = details.get("personalConfidenceCap")
+    if cap == "낮음" or (cap == "보통" and base == "높음"):
+        return cap
+    return base
+
+
+def assessment(db, project, task):
+    """A trend can cap intent confidence but never increase it."""
+    hold = None, "", ""
     query = """SELECT u.model,u.effort,u.matched,p.model,p.effort
         FROM personal_use u LEFT JOIN personal_pattern p ON p.token=u.token
         WHERE u.project=?"""
     limit = " ORDER BY u.rowid DESC LIMIT 20"
     local = db.execute(query+" AND u.task=?"+limit,(project,task)).fetchall()
     if not local:
-        return
+        return hold
     sparse = len(local) < 5
     rows = db.execute(query+limit,(project,)).fetchall() if sparse else local
+    sparse_hold = None, "", f"같은 작업 {len(local)}건 · 사용 이력 보정 보류"
     if sparse and len(rows)<8:
-        return
+        return sparse_hold
     (model,effort),count = Counter(r[:2] for r in rows).most_common(1)[0]
     if model not in MODELS or effort not in EFFORTS:
-        return
+        return hold
+    minimum = 3
     if sparse:
         # A project trend may fill a small sample, never override contrary task evidence.
         if (effort != "Medium" or count*10 < len(rows)*9 or
                 any(r[:2] != (model,effort) for r in local + rows[:3])):
-            return
+            return sparse_hold
+        minimum = 4
+        cap, reason = "보통", f"같은 작업 {len(local)}건 · 프로젝트 추세 참고"
     elif count*5 < len(rows)*4:
-        return
+        # Adapt to a sustained new habit before an old 20-turn window rolls off.
+        # Do not extrapolate a new preference for a reasoning extreme.
+        if len(rows)<8 or rows[0][1]!="Medium" or any(r[:2]!=rows[0][:2] for r in rows[:8]):
+            return None, "보통", "같은 작업의 사용 설정 분산 · 보정 보류"
+        rows = rows[:8]
+        model, effort = rows[0][:2]
+        if model not in MODELS:
+            return hold
+        count, minimum = 8, 4
+        cap, reason = "보통", "최근 같은 작업 8건 연속 설정 변경"
+    elif sum(r[:2]!=(model,effort) for r in rows[:3])>=2:
+        return None, "보통", "최근 3건 중 2건 이상 추세와 불일치 · 보정 보류"
+    else:
+        cap = "보통" if len(rows)<8 else ""
+        reason = f"같은 작업에서 {count}/{len(rows)}건 반복 사용"
     # Keep a learned trend stable when earlier misses age out after successful corrections.
     evidence = sum(r[:2]==(model,effort) and (not r[2] or r[3:]==r[:2]) for r in rows)
-    if evidence >= (4 if sparse else 3):
-        return model,effort,count,len(rows)
+    if evidence >= minimum:
+        return (model,effort,count,len(rows)), cap, reason
+    return hold
 
 
 def capture(db, sid, project):
@@ -74,14 +109,17 @@ def capture(db, sid, project):
         return
     db.execute("DELETE FROM personal_current WHERE sid=? OR sid NOT IN (SELECT session FROM advice_context)", (sid,))
     db.execute("CREATE TABLE IF NOT EXISTS "+PATTERN)
+    db.execute("CREATE TABLE IF NOT EXISTS "+EVIDENCE)
+    db.execute("DELETE FROM personal_evidence WHERE token NOT IN (SELECT token FROM personal_current)")
     db.execute("""DELETE FROM personal_pattern WHERE token NOT IN (SELECT token FROM personal_current)
         AND token NOT IN (SELECT token FROM personal_use)""")
     if not project:
         return
     intent,level = db.execute("SELECT reason,level FROM advice_context WHERE session=?", (sid,)).fetchone()
     task = next((label for label, codes in TASKS.items() if intent in codes), "일반")
-    score = sum(row[0] for row in db.execute(
-        "SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5", (project, task)))
+    votes = [row[0] for row in db.execute(
+        "SELECT vote FROM personal_votes WHERE project=? AND task=? ORDER BY rowid DESC LIMIT 5", (project, task))]
+    score = sum(votes)
     db.execute("INSERT INTO personal_current VALUES(?,hex(randomblob(16)),?,?,?,?)",
                (sid, project, task, rule(db, project, "", 0) + (score >= 2) - (score <= -2),
                 rule(db, project, task, -1)))
@@ -89,10 +127,21 @@ def capture(db, sid, project):
     routine = level in (0,4,1) and intent in (
         "check","verify_result","task_check","general","edit","simple","explain","implement","follow","resume")
     analysis = level == 2 and intent in ("reason","task_check")
-    if not score and (routine or analysis):
-        target = pattern(db,project,task)
+    cap = reason = ""
+    if 1 in votes and -1 in votes:
+        cap = "낮음" if abs(score)<2 else "보통"
+        reason = "상반된 평가 · 사용 이력 보정 보류"
+    elif score:
+        cap = "보통" if abs(score)<2 else ""
+        reason = "직접 평가 우선 · 사용 이력 보정 보류"
+    elif routine or analysis:
+        target, cap, reason = assessment(db,project,task)
         if target and (not analysis or target[1] == "Medium"):
             db.execute("INSERT INTO personal_pattern SELECT token,?,?,?,? FROM personal_current WHERE sid=?",(*target,sid))
+        elif target:
+            cap, reason = "", "분석 작업의 추론 수준 보호"
+    if cap or reason:
+        db.execute("INSERT INTO personal_evidence SELECT token,?,? FROM personal_current WHERE sid=?", (cap,reason,sid))
 
 
 def profile(db, sid, choice, bounds):
@@ -132,11 +181,18 @@ def profile(db, sid, choice, bounds):
             if low<=index<=high and abs(index-EFFORTS.index(effort))==1:
                 calibration = f"프로젝트 내 반복 사용 {hits}/{total}건 · {model} {effort} → {model} {goal}"
                 effort = goal
+    cap = reason = ""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_evidence'").fetchone():
+        cap,reason = db.execute("SELECT cap,reason FROM personal_evidence WHERE token=?",(token,)).fetchone() or ("","")
+    if reason:
+        if cap:
+            reason += f" · 신뢰도 상한 {cap}"
+        summary += "\n"+reason
     adjusted = model+" "+effort
     note = ""
     if calibration or shift or preferred >= 0:
         note = "기본 "+choice+" → "+adjusted if adjusted != choice else "개인화 적용 · 기본 추천과 동일"
-    return adjusted, dict(personalEnabled=True, personalCalibration=calibration, personalShift=shift, personalToken=token, personalTask=task, personalNote=note,
+    return adjusted, dict(personalEnabled=True, personalConfidenceCap=cap, personalEvidence=reason, personalCalibration=calibration, personalShift=shift, personalToken=token, personalTask=task, personalNote=note,
                           personalVote=vote[0] if vote else None, personalUsage=summary,
                           personalBias=rule(db, project, "", 0), personalModel=rule(db, project, task, -1),
                           personalVotes=f"최근 평가 {len(votes)}건 · 가볍게 {votes.count(-1)} · 적절 {votes.count(0)} · 높게 {votes.count(1)}")
@@ -171,6 +227,7 @@ def change(data, payload):
             if action != "enable" or not enabled(db):
                 db.execute("DELETE FROM personal_current")
                 db.execute("DELETE FROM personal_pattern")
+                db.execute("DELETE FROM personal_evidence")
             db.execute("INSERT OR REPLACE INTO personal_state VALUES(1,?)", (action=="enable",))
             return {"saved":True, "personalEnabled":action=="enable"}
         if not enabled(db):

@@ -228,6 +228,7 @@ def model_hint(db, sid, rules, path, matched=None):
     confidence = ("낮음" if intent == "general" else
                   "높음" if intent in ("verify_result","wide_test","delivery","edit","failed_runs","retry","changed_files")
                   else "보통")
+    confidence = personal["confidence"](confidence, details)
     effort = request_effort(lines, family, stamp, matched, verified)
     task = next((name for name,codes in personal["TASKS"].items() if intent in codes), "일반")
     return dict(advice=choice, adviceBaseline=before_personal, adviceTask=task, adviceStatus=status, adviceRecovered=recovered, adviceStamp=stamp, adviceStyle=("절약형", "균형형", "성능형")[bounds[0]],

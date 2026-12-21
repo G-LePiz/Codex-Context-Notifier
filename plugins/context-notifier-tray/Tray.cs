@@ -23,7 +23,7 @@ namespace ContextNotifier {
  public sealed class Sample {
     public long adviceStamp;
     public bool personalEnabled;
-    public string personalToken, personalTask, personalUsage, personalVotes, personalNote, personalCalibration, projectName;
+    public string personalToken, personalTask, personalUsage, personalVotes, personalNote, personalCalibration, personalEvidence, projectName;
     public int personalBias, personalModel;
     public int? personalVote;
     public string sid, title, time, compact;
@@ -895,6 +895,7 @@ namespace ContextNotifier {
         PaintPersonal(d);
         var confidence=Get<TextBlock>("Confidence");
         confidence.Text=String.IsNullOrEmpty(d.adviceConfidence)?"":"신뢰도 "+d.adviceConfidence;
+        confidence.ToolTip=String.IsNullOrEmpty(d.personalEvidence)?"요청 단서의 명확성을 반영한 등급입니다.":d.personalEvidence;
         confidence.Visibility=confidence.Text==""?Visibility.Collapsed:Visibility.Visible;
         Get<TextBlock>("Mode").Text=SelectionLabel(d);
         Get<Button>("SelectChat").ToolTip=selected!=null?"직접 선택한 채팅입니다.":

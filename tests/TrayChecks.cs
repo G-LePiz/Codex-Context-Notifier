@@ -566,6 +566,10 @@ namespace ContextNotifier {
             if(t.insightTab!=3 || routing==null || routing.compared!=35 || routing.higher!=3 ||
                 routing.eligible!=1200 || routing.scenario[1]!=300 || insight.Count<10)
                 throw new Exception("Routing and savings");
+            if(!routing.modelMatches.HasValue || !routing.effortMatches.HasValue ||
+               routing.modelMatches.Value<routing.same || routing.effortMatches.Value<routing.same ||
+               !(routing.eligibleTurns>0) || !(routing.eligiblePct>0) || !routing.excludedTurns.HasValue)
+                throw new Exception("Model and reasoning breakdown");
             if(routing.performance==null || !Array.Exists(routing.performance,x=>x.Contains("이전 대비")) ||
                 !Array.Exists(routing.performance,x=>x.Contains("보정 전 ")))throw new Exception("Recommendation performance");
             t.Capture(export,"routing");
@@ -870,8 +874,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.4"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.4",latestTray="1.4.4"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.5.0"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.5.0",latestTray="1.5.0"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
