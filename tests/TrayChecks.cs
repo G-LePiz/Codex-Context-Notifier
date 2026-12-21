@@ -135,8 +135,24 @@ namespace ContextNotifier {
             count++;
         }
         if(count<2)throw new Exception("Two monitors required");
-        options.widgetDisplay=9999;
-        if(WidgetTaskbar()!=FindWindow("Shell_TrayWnd",null))throw new Exception("Missing display fallback");
+        int original=options.widgetDisplay;
+        foreach(int target in new[]{9999,original}) {
+            options.widgetDisplay=target;
+            int before=placementRevision;
+            bool handled=false;
+            ExplorerMessage(IntPtr.Zero,0x007E,IntPtr.Zero,IntPtr.Zero,ref handled);
+            ExplorerMessage(IntPtr.Zero,0x001A,new IntPtr(0x002F),IntPtr.Zero,ref handled);
+            for(int i=0;i<16;i++) {
+                Pump(250);
+                if(!displayPending && !checkingSpace && widget.IsVisible && widget.Opacity>0)break;
+            }
+            var hwnd=new System.Windows.Interop.WindowInteropHelper(widget).Handle;
+            if(placementRevision<=before || !widget.IsVisible || widget.Opacity<=0 ||
+               !Area(WidgetTaskbar()).Contains(Area(hwnd)) ||
+               (target==9999 && WidgetTaskbar()!=FindWindow("Shell_TrayWnd",null)))
+                throw new Exception("Display loss/return simulation");
+        }
+        Console.WriteLine("Display loss and return notifications passed");
         Console.WriteLine("Physical display checks passed");
     }
     void CheckWidget() {
@@ -151,6 +167,12 @@ namespace ContextNotifier {
            !Slot(bar,tray,new System.Drawing.Rectangle(15,1392,74,48),1).IsEmpty)
             throw new Exception("Widget fallback");
         if(Slot(bar,tray,battery,1.5).Width!=111)throw new Exception("Widget scaling");
+        if(!DisplayChanged(0x007E,IntPtr.Zero) || !DisplayChanged(0x001A,new IntPtr(0x002F)) ||
+           DisplayChanged(0x001A,IntPtr.Zero) || DisplayChanged(0x000F,IntPtr.Zero))
+            throw new Exception("Display notification filtering");
+        if(PlacementMatches(box,empty) || !PlacementMatches(box,box) ||
+           !PlacementMatches(empty,empty) || PlacementMatches(box,Slot(bar,tray,battery,1.5)))
+            throw new Exception("Display geometry invalidation");
         foreach(double dpi in new[]{1.0,1.25,1.5,2.0}) {
             var left=new System.Drawing.Rectangle(-2560,-48,2560,48);
             var end=new System.Drawing.Rectangle(-248,-48,248,48);
@@ -158,6 +180,9 @@ namespace ContextNotifier {
                 var check=Slot(left,end,empty,dpi,mode);
                 if(!left.Contains(check) || check.Right>end.Left || check.Width!=(int)Math.Round(WidgetWidth(mode)*dpi))
                     throw new Exception("Secondary placement");
+                var primary=Slot(bar,tray,battery,1,mode);
+                if(PlacementMatches(check,primary) || PlacementMatches(primary,check))
+                    throw new Exception("Monitor loss and return");
             }
         }
         if(WidgetCompareText(null,false)!="측정 대기" || WidgetCompareText(null,true)!="조회 지연" ||
@@ -491,6 +516,15 @@ namespace ContextNotifier {
             if(t.readerRestarts!=2 || t.delayed || t.current==null)
                 throw new Exception("In-flight EOF recovery");
             Console.WriteLine("Snapshot reuse / EOF / restart / in-flight recovery passed");
+            var trace=new ScreenHistory();
+            for(int i=0;i<7;i++) {
+                var example=new Sample {sid="private-id"+i,title="private-title",selectionReason="reason"+i};
+                trace.Observe(example); trace.Observe(null); trace.Observe(example);
+            }
+            var history=trace.Summary();
+            if(history.Contains("private") || history.Contains("reason1") || !history.Contains("reason2") ||
+               history.IndexOf("reason6")>=history.IndexOf("reason5") || !history.Contains("reason6"))
+                throw new Exception("Automatic selection history");
             t.CheckWidget(); t.CheckRecovery(); t.CheckMeter();
             // Do not let the periodic snapshot replace the synthetic animation targets.
             t.timer.Stop();
@@ -832,8 +866,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.1"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.1",latestTray="1.4.1"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.2"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.2",latestTray="1.4.2"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

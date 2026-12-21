@@ -151,6 +151,55 @@ class AdviceTests(unittest.TestCase):
             sid,_,state=core["choose_screen"](row,w,w,{a,b},state,header)
             self.assertEqual(sid,expected)
 
+    def test_screen_lock_without_input_and_owner_change(self):
+        a,b=self.ids
+        self.sample("second",1)
+        self.route("/local/"+a)
+        self.sample("first",0)
+        def read(signal):
+            result,_,stable=core["screen_snapshot"](self.home,core["screen_thread"](self.home),signal)
+            self.assertTrue(stable)
+            self.assertEqual(result["current"]["sid"],result["choices"][0][0])
+            return result["current"]["sid"]
+        self.assertEqual([read({"header":a}) for _ in range(2)],[a,a])
+        with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db,db:
+            db.execute("DELETE FROM tray_input")
+        self.route("/local/"+b)
+        self.assertEqual(read(None),a)
+        self.assertEqual(read({"header":b}),a)
+        self.assertEqual(read({"header":None}),a)
+        self.sample("background",1)
+        self.assertEqual(read({"header":b}),a)
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(a,))
+        self.assertEqual(read({"header":a}),b)
+
+    def test_screen_lock_route_before_sidebar_and_stale_route(self):
+        a,b=self.ids
+        for initial in (a,b):
+            with self.subTest(initial=initial):
+                row=(a,initial,100)
+                state=None
+                for route,window,header,expected in [
+                        (initial,a,True,a),(initial,a,True,a),
+                        (b,None,False,a),(b,b,False,a),(b,b,False,b if initial==a else a)]:
+                    sid,_,state=core["choose_screen"](row,route,window,{a,b},state,header)
+                    self.assertEqual(sid,expected)
+
+    def test_screen_lock_discard_unstable_snapshot(self):
+        a,b=self.ids
+        self.sample("second",1)
+        self.route("/local/"+a)
+        self.sample("first",0)
+        def read(before,sid):
+            result,_,stable=core["screen_snapshot"](self.home,before,{"header":sid})
+            return result["current"]["sid"],stable
+        self.assertEqual(read(a,a),(a,True))
+        self.assertEqual(read(a,a),(a,True))
+        self.assertFalse(read(b,b)[1])
+        self.assertEqual(read(a,b),(a,True))
+        self.assertEqual(read(a,b),(b,True))
+
     def test_header_overrides_stale_route_and_rechecks_switch(self):
         a,b=self.ids
         with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
@@ -991,7 +1040,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.1","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.2","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

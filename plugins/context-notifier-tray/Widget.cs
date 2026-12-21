@@ -17,7 +17,7 @@ namespace ContextNotifier {
     readonly DispatcherTimer placement=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(500) };
     bool checkingSpace, widgetDay;
     int placementTicks;
-    Draw.Rectangle slot;
+    Draw.Rectangle slot, placed;
     IntPtr taskbar;
 
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
@@ -61,9 +61,16 @@ namespace ContextNotifier {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
     static extern int RegisterWindowMessage(string name);
     readonly int taskbarCreated=RegisterWindowMessage("TaskbarCreated");
+    static bool DisplayChanged(int msg,IntPtr action) {
+        // WM_DISPLAYCHANGE or WM_SETTINGCHANGE / SPI_SETWORKAREA.
+        return msg==0x007E || (msg==0x001A && action.ToInt64()==0x002F);
+    }
+    bool displayPending;
     IntPtr ExplorerMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled) {
-        if(!disposed && msg!=0 && msg==taskbarCreated) {
+        if(!disposed && !displayPending && ((msg!=0 && msg==taskbarCreated) || DisplayChanged(msg,w))) {
+            displayPending=true;
             win.Dispatcher.BeginInvoke(new Action(()=>{
+                displayPending=false;
                 if(disposed)return;
                 ResetPlacement();
                 if(widget!=null)LocateWidget();
@@ -216,13 +223,15 @@ namespace ContextNotifier {
         return GetAncestor(WindowFromPoint(point),2)==hwnd;
     }
     void Fallback() {
+        placed=Draw.Rectangle.Empty;
+        placementTicks=1;
         if(widget.IsVisible)widget.Hide();
         if(!icon.Visible)icon.Visible=true;
     }
     int placementRevision;
     void ResetPlacement() {
         placementRevision++;
-        slot=Draw.Rectangle.Empty;
+        slot=placed=Draw.Rectangle.Empty;
         taskbar=IntPtr.Zero;
         placementTicks=0;
         widgetKey=null;
@@ -244,6 +253,14 @@ namespace ContextNotifier {
         }
         return main;
     }
+    static double BarScale(IntPtr bar) {
+        try { return Math.Max(1,GetDpiForWindow(bar)/96.0); }
+        catch(EntryPointNotFoundException) { return 1; }
+    }
+    static bool PlacementMatches(Draw.Rectangle expected,Draw.Rectangle actual) {
+        // Fallback to the notification icon has no window to reposition.
+        return expected.IsEmpty || expected==actual;
+    }
     void LocateWidget() {
         if(!options.widget){slot=Draw.Rectangle.Empty; Fallback(); return;}
         var bar=WidgetTaskbar();
@@ -252,8 +269,7 @@ namespace ContextNotifier {
         if(area.IsEmpty){ slot=Draw.Rectangle.Empty; Fallback(); return; }
         var tray=Area(FindWindowEx(bar,IntPtr.Zero,"TrayNotifyWnd",null));
         var battery=Area(FindWindowEx(bar,IntPtr.Zero,"WirelessBatteryWidget",null));
-        double scale=1;
-        try { scale=Math.Max(1,GetDpiForWindow(bar)/96.0); } catch(EntryPointNotFoundException) {}
+        double scale=BarScale(bar);
         // Reserve the clock and status area on secondary taskbars without TrayNotifyWnd.
         if(tray.IsEmpty && bar!=FindWindow("Shell_TrayWnd",null)) {
             int reserved=(int)Math.Ceiling(160*scale);
@@ -273,9 +289,17 @@ namespace ContextNotifier {
             placementTicks=0;
             return;
         }
+        // A display can disappear while UI Automation is checking free space.
+        // Do not commit the old coordinates or leave a stale widget floating.
+        if(!slot.IsEmpty && candidate!=slot) {
+            // Showing the fallback icon here could resize the tray again.
+            slot=placed=Draw.Rectangle.Empty;
+            if(widget.IsVisible)widget.Hide();
+        }
         if(checkingSpace || icon.ContextMenuStrip.Visible)return;
-        if(candidate==slot && taskbar==bar && placementTicks-- > 0)return;
-        slot=candidate; taskbar=bar; placementTicks=9;
+        if(candidate==slot && taskbar==bar && placementTicks-- > 0 &&
+           PlacementMatches(placed,Area(new WindowInteropHelper(widget).Handle)))return;
+        slot=candidate; taskbar=bar; placementTicks=0;
         int revision=placementRevision;
         checkingSpace=true;
         Task.Run(()=>SpaceAvailable(bar,candidate)?mode:
@@ -284,7 +308,12 @@ namespace ContextNotifier {
             if(disposed)return;
             win.Dispatcher.BeginInvoke(new Action(()=>{
                 checkingSpace=false;
-                if(disposed || revision!=placementRevision || !options.widget || slot!=candidate || Area(bar)!=area)return;
+                if(disposed || !options.widget)return;
+                if(revision!=placementRevision || slot!=candidate || Area(bar)!=area ||
+                   WidgetTaskbar()!=bar || BarScale(bar)!=scale) {
+                    LocateWidget();
+                    return;
+                }
                 if(fit<0) { Fallback(); return; }
                 var actual=fit==0?compact:candidate;
                 activeWidgetMode=fit;
@@ -302,6 +331,10 @@ namespace ContextNotifier {
                     Fallback(); return;
                 }
                 widget.Opacity=options.widgetOpacity/100.0;
+                // Recheck a compact fallback after one second. A successful
+                // placement still gets the normal five-second overlap check.
+                placed=actual;
+                placementTicks=fit==options.widgetMode?9:1;
                 if(icon.Visible && alertIcon!=icon)icon.Visible=false;
             }));
         });

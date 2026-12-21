@@ -332,6 +332,22 @@ namespace ContextNotifier {
         Get<TextBlock>("Health").ToolTip="마지막 조회 성공  "+last+"\n최근 오류  "+issue+
             "\n연속 오류  "+failures+"회 · 조회 프로세스 재시작  "+readerRestarts+"회";
     }
+    // Process-local diagnostic summary. Never copy chat IDs or titles to a report.
+    sealed class ScreenHistory {
+        string lastSid;
+        readonly System.Collections.Generic.List<string> entries=new System.Collections.Generic.List<string>();
+        public void Observe(Sample sample) {
+            if(sample==null || String.IsNullOrEmpty(sample.sid) || sample.sid==lastSid)return;
+            var kind=lastSid==null?"시작":"변경";
+            lastSid=sample.sid;
+            entries.Insert(0,DateTime.Now.ToString("HH:mm:ss")+"  "+kind+" · "+(sample.selectionReason??"근거 미확인"));
+            if(entries.Count>5)entries.RemoveAt(5);
+        }
+        public string Summary() {
+            return entries.Count==0?"":"\n\n최근 자동 선택 · 최신순\n"+String.Join("\n",entries);
+        }
+    }
+    readonly ScreenHistory screenHistory=new ScreenHistory();
     string screenHealth="";
     Sample ResolveReading(Reply result) {
         if(result.screenSamples>0)
@@ -347,6 +363,7 @@ namespace ContextNotifier {
                DateTime.UtcNow<lastSuccess || DateTime.UtcNow-lastSuccess>=TimeSpan.FromMinutes(2))return null;
             return reading;
         }
+        if(SelectionKey=="@screen" && result.screenSamples>0)screenHistory.Observe(result.current);
         readingSelection=SelectionKey;
         failures=0;
         lastSuccess=DateTime.UtcNow;

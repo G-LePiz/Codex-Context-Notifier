@@ -323,7 +323,29 @@ HEADER_SELECTION = True
 
 
 def choose_screen(row, route, window, valid, previous, header=False):
+    # Keep a confirmed selection across missing/late input records, but only
+    # while it still belongs to this account and is available locally.
+    if previous and previous[6] and previous[3] in valid:
+        _, anchor, _, chosen, candidate, _, _ = previous
+        agreed = None
+        if header and window in valid:
+            agreed = ("header", window)
+            if window == chosen:
+                anchor = route or anchor
+        elif not header and window in valid and window == route and route != anchor:
+            agreed = ("switch", window)
+        # Compare against the route at confirmation, not the last poll.
+        # The route can change before the sidebar catches up. A stale route
+        # already present at confirmation is not evidence of navigation.
+        if agreed and agreed == candidate:
+            chosen = agreed[1]
+            anchor = route or anchor
+        return chosen, False, (row, anchor, window, chosen, agreed, None, True)
     if not row or row[0] not in valid:
+        if header and window in valid:
+            agreed = ("header", window)
+            confirmed = bool(previous and previous[4] == agreed)
+            return window, False, (None, route, window, window, agreed, None, confirmed)
         return window or route, False, None
     # A late route or sidebar change can look exactly like navigation.
     # Keep observing during the guard, including after a reader restart.
@@ -332,19 +354,6 @@ def choose_screen(row, route, window, valid, previous, header=False):
     # A title from the visible conversation is stronger than a stored route.
     # The same stale sidebar and route can repeat indefinitely without a switch.
     agreed = None
-    # A new hook can belong to a background chat. Once a visible title
-    # has been confirmed, navigation needs fresh corroboration, even if
-    # the input row changes or UI Automation temporarily loses the header.
-    if previous and previous[6] and previous[3] in valid:
-        _, last_route, last_window, chosen, candidate, _, _ = previous
-        if header and window:
-            agreed = ("header", window)
-        elif not header and window and window == route and (
-                route != last_route or candidate == ("switch", window)):
-            agreed = ("switch", window)
-        if agreed and agreed == candidate:
-            chosen = agreed[1]
-        return chosen, False, (row, route or last_route, window, chosen, agreed, None, True)
     if previous and previous[0] == row:
         _, last_route, last_window, chosen, confirmed, pending, _ = previous
     else:
@@ -488,7 +497,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
         if observation is not None:
             observation["route"] = target
         row_input = input_record(db, recent) if follow else None
-        previous = _selection if row_input else None
+        previous = _selection if follow else None
         input_first = False
         chats = []
         account = None
@@ -536,7 +545,7 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
             if row_input and row_input[0] not in rows:
                 fallback = next((c[0] for c in chats if c[0] not in extra), None)
                 if fallback:
-                    if previous and previous[0][0] == fallback:
+                    if previous and previous[0] and previous[0][0] == fallback:
                         row_input = previous[0]
                     else:
                         row_input = (fallback, row_input[1], row_input[2])
@@ -579,6 +588,8 @@ def dashboard(home, data, selected=None, pending=None, observation=None):
     warning = urgent if urgent and cycle and cycle[1]==notify["EARLY_SENT"] else early or urgent
     return choices, dict(sid=sid, title=title, used=used, window=window, usage=usage, screenMatched=matched, inputPreferred=input_first,
         selectionReason=("직접 고정" if selected else "최근 입력 순서") if not follow else (
+            "경로·사이드바 재확인 대기" if state and state[6] and state[4] == ("switch", sidebar) and sidebar != sid else
+            "경로·사이드바 불일치 · 선택 유지" if state and state[6] and not header and sidebar and route and sidebar != route else
             "본문 재확인 대기 · 선택 유지" if state and state[6] and not header and sidebar != sid else
             "입력 후 30초 보호" if input_first and -2 <= time.time()-row_input[2] < 30 else
             "본문 제목 식별 불가 · 선택 유지" if header and not sidebar else
