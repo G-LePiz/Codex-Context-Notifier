@@ -32,7 +32,7 @@ EFFORTS = ("None", "Minimal", "Low", "Medium", "High", "XHigh", "Max")
 MODELS = ("Terra", "Sol", "Astra")
 
 
-def request_records(path):
+def request_records(path, extended=False):
     """Use one bounded read for both fields. Discard incomplete records."""
     try:
         with path.open("rb") as stream:
@@ -40,6 +40,12 @@ def request_records(path):
             start = max(0, end - 1024 * 1024)
             stream.seek(start)
             lines = stream.read(end-start).split(b"\n")
+            # Long tool output can push turn_context outside the normal tail.
+            # Keep tray polls cheap. Only a completion hook expands the scan.
+            if extended and start and not any(b'"turn_context"' in x[:320] for x in lines[1:-1]):
+                start = max(0, end - 8 * 1024 * 1024)
+                stream.seek(start)
+                lines = stream.read(end-start).split(b"\n")
         return lines[int(start > 0):-1]
     except OSError:
         return []
@@ -205,7 +211,7 @@ def model_hint(db, sid, rules, path, matched=None):
     if row[0] not in (0, 1, 2, 3, 4) or type(row[3]) is not int:
         return dict(adviceStatus="생략 · 요청 분류 미확인")
     level, family, intent, stamp = row
-    lines = request_records(path)
+    lines = request_records(path, extended=matched is not None)
     status, verified = verify_input(lines,sid,marker[0] if marker else None,stamp)
     if status.startswith("생략"):
         return dict(adviceStatus=status)
@@ -266,7 +272,12 @@ def record_recommendation(db, home, event, rules):
     hint = model_hint(db, sid, rules, path, matched)
     expected = turn_key(sid, event.get("turn_id"))
     if not hint.get("requestEffort") or not matched:
-        audit_gap(db, expected, "settings" if hint.get("advice") else "context")
+        reason = "settings" if hint.get("advice") else "context"
+        if hint.get("adviceStatus") == "생략 · 요청 ID 불일치":
+            reason = "turn"
+        elif hint.get("adviceStatus") == "생략 · 대화 ID 불일치":
+            reason = "session"
+        audit_gap(db, expected, reason)
         return
     key = turn_key(sid, matched[0])
     if not key or (event.get("turn_id") and event["turn_id"] != matched[0]):
@@ -325,6 +336,14 @@ HEADER_SELECTION = True
 
 
 def choose_screen(row, route, window, valid, previous, header=False):
+    # An input can arrive between two observations of the same visible title.
+    # Confirm the already displayed chat before a new input starts its guard.
+    # A pending switch, a sidebar match or a removed chat must not gain a lock.
+    if (previous and not previous[6] and previous[0] != row and header
+            and window in valid and previous[3] == window
+            and previous[4] == ("header", window)):
+        return window, False, (row, route or previous[1], window, window,
+                               ("header", window), None, True)
     # Keep a confirmed selection across missing/late input records, but only
     # while it still belongs to this account and is available locally.
     if previous and previous[6] and previous[3] in valid:

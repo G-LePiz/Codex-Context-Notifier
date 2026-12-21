@@ -22,6 +22,7 @@ namespace ContextNotifier {
  }
  public sealed class Sample {
     public long adviceStamp;
+    public bool adviceRecovered;
     public bool personalEnabled;
     public string personalToken, personalTask, personalUsage, personalVotes, personalNote, personalCalibration, personalEvidence, projectName;
     public int personalBias, personalModel;

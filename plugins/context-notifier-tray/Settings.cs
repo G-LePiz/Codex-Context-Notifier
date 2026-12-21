@@ -342,6 +342,8 @@ namespace ContextNotifier {
                     "\n선택 근거  "+current.selectionReason+(current.outsideRecent?" · 최근 목록 밖":""))+
                 "\n조회 실패 연속 "+failures+"회 · 재시작 "+readerRestarts+"회"+
                 "\n추천 표시  "+(delayed?"조회 지연":current==null?"대화 없음":current.adviceStatus??"미확인")+
+                (delayed || current==null || String.IsNullOrEmpty(current.advice) ? "" :
+                    "\n추천 경로  "+(current.adviceRecovered?"대화 기록에서 복구":"입력 훅"))+
                 "\nWindows 알림  "+NotificationState()+"\n"+r.diagnosis+screenHistory.Summary();
             copy.IsEnabled=true;
         });

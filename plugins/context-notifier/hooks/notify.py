@@ -298,13 +298,14 @@ def recover_advice(db, home, event, prefs, policy):
     sid,turn = event["session_id"],event.get("turn_id")
     if not isinstance(turn,str) or not turn or not event.get("cwd"):
         return
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='tray_recent'").fetchone():
+    # The last 32 foreground submissions are not an authorization list.
+    # A missing Submit may be the first event in a locally verified session.
+    def marker():
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
+            return db.execute("SELECT turn FROM advice_turn WHERE session=?",(sid,)).fetchone()
+    previous = marker()
+    if previous == (turn,):
         return
-    if not db.execute("SELECT 1 FROM tray_recent WHERE session=?",(sid,)).fetchone():
-        return
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_turn'").fetchone():
-        if db.execute("SELECT 1 FROM advice_turn WHERE session=? AND turn=?",(sid,turn)).fetchone():
-            return
     dash = runpy.run_path(str(Path(__file__).resolve().parents[1]/"dashboard.py"))
     path = dash["local_path"](event["transcript_path"])
     if not dash["matches_session"](home,path,sid):
@@ -313,7 +314,7 @@ def recover_advice(db, home, event, prefs, policy):
         header = json.loads(stream.readline(1024*1024))
     if header.get("type")!="session_meta" or header["payload"]["id"]!=sid:
         return
-    lines = dash["request_records"](path)
+    lines = dash["request_records"](path, extended=event.get("hook_event_name")=="Stop")
     message = None
     for line in reversed(lines):
         if not any(k in line[:320] for k in (b'"turn_context"',b'"task_started"',b'"UserMessage"')):
@@ -345,11 +346,12 @@ def recover_advice(db, home, event, prefs, policy):
     parsed = module["parse"](message,home,path,sid)
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM tray_recent WHERE session=?",(sid,)).fetchone():
+        if marker() != previous:  # A real Submit or a concurrent repair won the race.
             return
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='advice_context'").fetchone():
             old = db.execute("SELECT stamp FROM advice_context WHERE session=?",(sid,)).fetchone()
-            if old and old[0]>=stamp-2:
+            # Preserve the conservative timestamp guard for uncorrelated legacy rows.
+            if old and (old[0]>stamp or (old[0]>=stamp-2 and not (previous and previous[0]))):
                 return
         save_advice(db,module["remember"],dict(event,model=model),parsed,prefs,policy,stamp)
 

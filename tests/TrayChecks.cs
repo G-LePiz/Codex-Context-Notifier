@@ -767,8 +767,12 @@ namespace ContextNotifier {
                    t.projectData.projectRows.Length!=2)throw new Exception("Project totals");
                 var anchor=t.selected;
                 t.Press("OrderUsage");t.Pump();
+                if(t.projectData==null || t.projectData.projectRows==null || t.projectData.projectRows.Length!=2)
+                    throw new Exception("OrderUsage failed: "+t.Get<TextBlock>("ProjectStatus").Text);
                 if(t.projectData.projectRows[0].used!=151164)throw new Exception("Rate sorting");
                 t.Press("OrderRemaining");t.Pump();
+                if(t.projectData==null || t.projectData.projectRows==null || t.projectData.projectRows.Length!=2)
+                    throw new Exception("OrderRemaining failed: "+t.Get<TextBlock>("ProjectStatus").Text);
                 if(t.projectData.projectRows[0].remaining!=93636)throw new Exception("Remaining sort");
                 t.Capture(export,"project");
                 var projectButton=(Button)t.Get<StackPanel>("ProjectList").Children[0];
@@ -795,6 +799,8 @@ namespace ContextNotifier {
                 t.projectDue=DateTime.MinValue;
                 t.ProjectTick();
                 t.Press("OrderUsage");t.Pump();
+                if(t.projectData==null || t.projectData.projectRows==null || t.projectData.projectRows.Length!=2)
+                    throw new Exception("OrderUsage failed: "+t.Get<TextBlock>("ProjectStatus").Text);
                 for(int i=0;t.projectBusy && i<25;i++)t.Pump();
                 if(t.projectBusy || t.projectOrder!="usage" || t.projectData.projectRows[0].used!=151164)
                     throw new Exception("Stale automatic read replaced sort");
@@ -874,8 +880,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.6.0"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.6.0",latestTray="1.6.0"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.6.1"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.6.1",latestTray="1.6.1"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");

@@ -273,6 +273,14 @@ def diagnostics(data):
     names = ("archive","notifications","health","handoff","recovery")
     status = {}
     outcomes = {}
+    last_success = {}
+    def local_clock(value):
+        from datetime import datetime
+        try:
+            when = datetime.fromisoformat(value) if isinstance(value,str) else datetime.fromtimestamp(value)
+            return when.astimezone().strftime("%m-%d %H:%M:%S")
+        except (ValueError, TypeError, OverflowError, OSError):
+            return "미확인"
     personal = "미확인"
     audit = []
     deadline = time.monotonic()+4
@@ -292,6 +300,8 @@ def diagnostics(data):
                 if name=="health":
                     for hook,ok,issue in db.execute("SELECT hook,last_ok,last_issue FROM outcomes LIMIT 6"):
                         if hook in hooks:
+                            if ok:
+                                last_success[hook] = local_clock(ok)
                             outcomes[hook] = "문제" if issue and (not ok or str(issue)>=str(ok)) else ("성공" if ok else "미확인")
                 if name=="notifications":
                     enabled = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_state'").fetchone()
@@ -303,10 +313,13 @@ def diagnostics(data):
                     if "recommendation_log" in present:
                         saved = db.execute("SELECT count(*) FROM recommendation_log WHERE stamp>=?",(since,)).fetchone()[0]
                         audit.append("최근 7일 추천 저장  %d건" % saved)
+                        if saved:
+                            last = db.execute("SELECT max(stamp) FROM recommendation_log").fetchone()[0]
+                            audit.append("전체 대화 마지막 저장  "+local_clock(last))
                     if "recommendation_gaps" in present:
                         counts = dict(db.execute("SELECT reason,count(*) FROM recommendation_gaps WHERE stamp>=? GROUP BY reason",(since,)))
-                        audit.append("저장 보류(1.3.4부터)  기록 %d · 설정 %d · 요청 ID %d" %
-                                     tuple(counts.get(k,0) for k in ("context","settings","turn")))
+                        audit.append("최근 7일 저장 보류  기록 %d · 설정 %d · 요청 ID %d · 대화 ID %d" %
+                                     tuple(counts.get(k,0) for k in ("context","settings","turn","session")))
         except (sqlite3.Error,OSError) as error:
             code = getattr(error,"sqlite_errorcode",0) or 0
             status[name] = {5:"사용 중",6:"사용 중",9:"시간 초과"}.get(code & 255,"읽기 실패")
@@ -318,6 +331,9 @@ def diagnostics(data):
         lines.append("훅 기록 꺼짐")
     else:
         lines.append("훅 마지막 처리  %d/5 성공" % sum(v=="성공" for v in outcomes.values()))
+        lines.append("전체 대화 마지막 성공 (현지 시각)")
+        for event in ("UserPromptSubmit","PreToolUse","Stop"):
+            lines.append(event+" · "+last_success.get(event,"미확인"))
         lines.extend(name+" · "+outcomes.get(name,"미확인") for name in hooks if outcomes.get(name)!="성공")
     lines.append("훅 신뢰 여부는 Codex에서 확인하세요.")
     return {"diagnosis":"\n".join(lines)}
