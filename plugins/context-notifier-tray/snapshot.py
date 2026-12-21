@@ -26,6 +26,7 @@ class WindowProbe:
     def __init__(self, script=None, timeout=1.5):
         self.script = script or Path(__file__).with_name("window_selection.py")
         self.timeout = timeout
+        self.miss = None
         self.process = None
 
     def close(self):
@@ -44,6 +45,7 @@ class WindowProbe:
 
     def __call__(self):
         from threading import Timer
+        self.miss = None
         if sys.platform!="win32" or os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC")=="1":
             return None
         try:
@@ -55,7 +57,10 @@ class WindowProbe:
             proc=self.process
             # Only this dedicated child is terminated on timeout. A late line
             # cannot be mistaken for the response to a subsequent selection.
-            watchdog=Timer(self.timeout,proc.kill)
+            def expire():
+                self.miss="timeout"
+                proc.kill()
+            watchdog=Timer(self.timeout,expire)
             watchdog.start()
             try:
                 proc.stdin.write(b"read\n")
@@ -69,8 +74,13 @@ class WindowProbe:
             value=json.loads(raw)
             if isinstance(value,dict) and isinstance(value.get("header"),str):
                 return {"header":value["header"]}
-            return value if isinstance(value,str) else None
+            if isinstance(value,str) and value:
+                return value
+            code=value.get("miss") if isinstance(value,dict) else None
+            self.miss=code if code in ("window","element","uia") else "element"
+            return None
         except (OSError,ValueError,subprocess.SubprocessError):
+            self.miss=self.miss or "uia"
             self.close()
             return None
 
@@ -86,16 +96,23 @@ def read_selection(request, home, sid, probe=None):
     before = route(home)
     resolve = request.__globals__.get("window_session")
     combined = request.__globals__.get("screen_snapshot")
+    detailed = request.__globals__.get("window_resolution")
     for attempt in range(3):
         if callable(combined):
             label = probe() if callable(resolve) and probe else None
-            if isinstance(label,dict):
-                key = resolve(home,label.get("header"))
-                active = {"header":key} if request.__globals__.get("HEADER_SELECTION") else key
+            header = isinstance(label,dict)
+            title = label.get("header") if header else label
+            if not title:
+                key, reason = None, getattr(probe,"miss",None) or "element"
+            elif callable(detailed):
+                key, reason = detailed(home,title)
             else:
-                active = resolve(home,label) if label else None
+                key, reason = resolve(home,title), "missing"
+            active = {"header":key} if header and request.__globals__.get("HEADER_SELECTION") else key
             result, before, stable = combined(home, before, active)
             if stable:
+                if not (result.get("current") or {}).get("windowVerified"):
+                    result["screenMiss"] = "excluded" if key else reason
                 return result
             continue
         # Legacy cores have no combined selection API.
@@ -136,6 +153,13 @@ def serve(dashboard, home):
         probe.close()
 
 
+# Only report fixed categories. Raw window data never enters diagnostics.
+MISS_LABELS = {"window":"창 식별 불가", "element":"제목·선택 신호 없음", "uia":"접근성 오류",
+               "timeout":"시간 초과", "ambiguous":"제목 중복", "account":"계정 미확인·불일치",
+               "missing":"제목 미일치", "database":"기록 조회 실패", "excluded":"선택 대상 제외",
+               "navigation":"화면 전환 중", "other":"기타"}
+
+
 def serve_requests(dashboard, home, probe):
     sources = [dashboard, dashboard.parent / "hooks/notify.py",
                dashboard.parent / "hooks/archive_policy.py"]
@@ -147,6 +171,7 @@ def serve_requests(dashboard, home, probe):
 
     revision = request = None
     samples = missing = slow = 0
+    misses = {}
     for line in sys.stdin.buffer:
         try:
             sid = line.strip().decode("ascii")
@@ -173,7 +198,16 @@ def serve_requests(dashboard, home, probe):
             if sid=="@screen":
                 samples += 1
                 current_sample = result.get("current") or {}
-                missing += int(not current_sample.get("windowVerified",current_sample.get("windowMatched")))
+                code = result.pop("screenMiss",None)
+                if not current_sample.get("windowVerified",current_sample.get("windowMatched")):
+                    missing += 1
+                    if result.get("navigating"):
+                        code = "navigation"
+                    if not isinstance(code,str) or code not in MISS_LABELS:
+                        code = "other"
+                    misses[code] = misses.get(code,0)+1
+                result["screenMissSummary"] = " · ".join(
+                    f"{label} {misses[k]}회" for k,label in MISS_LABELS.items() if k in misses)
                 slow += int(time.monotonic()-start>2)
                 result.update(screenSamples=samples,screenFallbacks=missing,screenSlow=slow)
             if signature() != current:

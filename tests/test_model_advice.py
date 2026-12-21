@@ -355,6 +355,39 @@ class AdviceTests(unittest.TestCase):
             db.execute("UPDATE threads SET archived=1 WHERE id=?",(self.ids[0],))
         self.assertIsNone(core["window_session"](self.home,"Visible"))
 
+    def test_window_title_canonical_whitespace_and_unicode(self):
+        a,b=self.ids
+        self.sample("first")
+        resolve=core["window_session"]
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name=?,title=? WHERE id=?",(" \t\n","가 나",a))
+            db.execute("UPDATE threads SET name=?,title=? WHERE id=?",(" \u1100\u1161\t\n다 ","stale",b))
+        self.assertEqual(resolve(self.home,"  \u1100\u1161\u00a0나  "),a)
+        self.assertEqual(resolve(self.home,"가 다"),b)
+        for bad in ("stale","가","가다","가 다…","   ","x"*513,None):
+            self.assertIsNone(resolve(self.home,bad))
+        self.after_guard()
+        read=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
+        for _ in range(2):
+            result=read(core["request"],self.home,"@screen",lambda:{"header":"가 다"})
+        self.assertEqual(result["current"]["sid"],b)
+        self.assertTrue(result["current"]["windowMatched"])
+
+    def test_window_title_normalized_collision_is_not_identity(self):
+        a,b=self.ids
+        self.sample("first")
+        resolve=core["window_session"]
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.executemany("UPDATE threads SET name=? WHERE id=?",[("가 나",a),("\u1100\u1161  나",b)])
+        self.assertIsNone(resolve(self.home,"가 나"))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET creator_account_id=2 WHERE id=?",(b,))
+        self.assertIsNone(resolve(self.home,"가 나"))
+        with closing(sqlite3.connect(self.home/"state_1.sqlite")) as db,db:
+            db.execute("UPDATE threads SET name=? WHERE id=?",("가\t다",b))
+        self.assertIsNone(resolve(self.home,"가 다"))
+        self.assertEqual(resolve(self.home,"가 나"),a)
+
     def test_window_only_navigation_and_delayed_route(self):
         select=runpy.run_path(str(PLUGINS/"context-notifier-tray/snapshot.py"))["read_selection"]
         a,b=self.ids
@@ -1040,7 +1073,7 @@ class AdviceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data/"notifications.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT model,effort,matched FROM personal_use").fetchall(),[("Astra","High",0)])
             metrics=db.execute("SELECT turn_hash,version,baseline,task FROM recommendation_metrics").fetchall()
-            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.2","Astra Medium","일반")])
+            self.assertEqual(metrics,[(core["turn_key"](sid,"turn-private"),"1.4.3","Astra Medium","일반")])
             rows=db.execute("SELECT turn_hash,choice FROM recommendation_log").fetchall()
             self.assertEqual(rows,[(core["turn_key"](sid,"turn-private"),"Astra Medium")])
         self.options(suggest=False)

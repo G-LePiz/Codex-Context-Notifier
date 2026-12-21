@@ -45,6 +45,7 @@ namespace ContextNotifier {
     public string[][] choices;
     public string revision, error, failure;
     public int screenSamples, screenFallbacks, screenSlow;
+    public string screenMissSummary;
     public long? value;
     public bool missing, saved, navigating;
     public Sample current;
@@ -351,7 +352,8 @@ namespace ContextNotifier {
     string screenHealth="";
     Sample ResolveReading(Reply result) {
         if(result.screenSamples>0)
-            screenHealth="\n자동 조회 "+result.screenSamples+"회 · 창 미확인 "+result.screenFallbacks+"회 · 2초 초과 "+result.screenSlow+"회";
+            screenHealth="\n자동 조회 "+result.screenSamples+"회 · 창 미확인 "+result.screenFallbacks+"회 · 2초 초과 "+result.screenSlow+"회"+
+                (String.IsNullOrEmpty(result.screenMissSummary)?"":"\n창 미확인 사유  "+result.screenMissSummary);
         delayed=!String.IsNullOrEmpty(result.error);
         if(delayed) {
             failures++;

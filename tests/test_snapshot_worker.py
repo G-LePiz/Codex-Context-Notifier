@@ -28,6 +28,7 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(probe(),"1")
                 self.assertIs(probe.process,first)
                 self.assertIsNone(probe())
+                self.assertEqual(probe.miss,"timeout")
                 self.assertIsNotNone(first.poll())
                 self.assertEqual(probe(),"0")
                 last=probe.process
@@ -78,6 +79,22 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(lines[1]["screenSamples"],2)
         self.assertEqual(lines[1]["screenFallbacks"],1)
         self.assertEqual(lines[2]["failure"],"busy")
+
+    def test_miss_categories_are_aggregate_and_private(self):
+        from types import SimpleNamespace
+        worker=runpy.run_path(str(TRAY/"snapshot.py"))["serve_requests"]
+        rows=[{"current":{"windowVerified":False},"screenMiss":key}
+              for key in ("account","ambiguous","ambiguous","private-title")]
+        rows.extend([{"navigating":True},{"current":{"windowVerified":True,"windowMatched":False}}])
+        lines=[]
+        with patch.dict(worker.__globals__,read_selection=Mock(side_effect=rows),
+                        sys=SimpleNamespace(stdin=SimpleNamespace(buffer=[b"@screen"]*len(rows))),
+                        print=lambda s,**kw:lines.append(json.loads(s))):
+            worker(TRAY.parent/"context-notifier"/"dashboard.py",TRAY,Mock())
+        self.assertEqual(lines[-1]["screenSamples"],6)
+        self.assertEqual(lines[-1]["screenFallbacks"],5)
+        self.assertEqual(lines[-1]["screenMissSummary"],"제목 중복 2회 · 계정 미확인·불일치 1회 · 화면 전환 중 1회 · 기타 1회")
+        self.assertNotIn("private-title",str(lines))
 
     def test_source_replacement_and_error_privacy(self):
         with tempfile.TemporaryDirectory() as folder:

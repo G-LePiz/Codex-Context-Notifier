@@ -12,6 +12,7 @@ import runpy
 import sqlite3
 import tempfile
 import tomllib
+import unicodedata
 
 HOOKS = Path(__file__).resolve().parent / "hooks"
 notify = runpy.run_path(str(HOOKS / "notify.py"))
@@ -448,14 +449,28 @@ def recent_advice(db, data, chats, pending, resolved):
 
 
 def window_session(home, title):
-    """Match one full sidebar label only. A title cannot establish the active account."""
-    if not isinstance(title,str) or not title.strip() or len(title)>512:
+    """Compatibility entry point for tray readers without diagnostic codes."""
+    return window_resolution(home, title)[0]
+
+
+def display_label(raw):
+    # UI Automation may collapse whitespace and compose Hangul. Never
+    # truncate, fold case or strip punctuation to manufacture a match.
+    if not isinstance(raw, str):
         return None
+    return unicodedata.normalize("NFC", " ".join(raw.split()))
+
+
+def window_resolution(home, title):
+    """A unique full label is evidence of a window, never of account identity."""
+    label = display_label(title) if isinstance(title,str) and len(title)<=512 else None
+    if not label:
+        return None, "missing"
     data = home/"plugins/data/context-notifier-context-notifier-local"
     try:
         state = archive["latest_store"](home,"state")
         if not state:
-            return None
+            return None, "database"
         with closing(archive["readonly"](data/"notifications.sqlite3")) as log:
             recent = log.execute("SELECT session FROM tray_recent ORDER BY rowid DESC LIMIT 32").fetchall()
         with closing(archive["readonly"](state)) as meta:
@@ -467,13 +482,22 @@ def window_session(home, title):
                 if owner is not None:
                     break
             if not owner or not all(owner):
-                return None
+                return None, "account"
+            # Check normalized collisions across all accounts, even for an
+            # exact spelling. Only two candidate IDs ever leave this query.
+            meta.create_function("display_label", 1, display_label)
             rows = meta.execute("""SELECT id,creator_account_id,creator_user_id FROM threads
-                WHERE archived=0 AND coalesce(nullif(name,''),title)=? LIMIT 2""",(title,)).fetchall()
-        if len(rows)==1 and rows[0][1:]==owner:
-            return rows[0][0]
+                WHERE archived=0 AND (name IS NULL OR typeof(name)='text')
+                AND coalesce(nullif(display_label(name),''),display_label(title))=? LIMIT 2""",(label,)).fetchall()
+        if not rows:
+            return None, "missing"
+        if len(rows)>1:
+            return None, "ambiguous"
+        if rows[0][1:]!=owner:
+            return None, "account"
+        return rows[0][0], "matched"
     except (OSError,sqlite3.Error,ValueError):
-        return None
+        return None, "database"
 
 
 def dashboard(home, data, selected=None, pending=None, observation=None):

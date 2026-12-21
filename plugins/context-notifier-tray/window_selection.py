@@ -11,9 +11,18 @@ user = c.WinDLL("user32")
 kernel = c.WinDLL("kernel32")
 ole = c.OleDLL("ole32")
 auto = c.WinDLL("oleaut32")
+dwm = c.WinDLL("dwmapi")
 user.GetForegroundWindow.restype = P
 kernel.OpenProcess.restype = P
 ARIA, CLASS, NAME = 30102, 30012, 30005
+
+
+def cloaked(hwnd):
+    # A window on another virtual desktop can still have WS_VISIBLE.
+    value = w.DWORD()
+    result = dwm.DwmGetWindowAttribute(P(hwnd), 14, c.byref(value), c.sizeof(value))
+    # If DWM does not know, retain the candidate for ambiguity checks.
+    return result == 0 and bool(value.value)
 
 
 def codex_window():
@@ -37,7 +46,7 @@ def codex_window():
                     path = Path(buf.value.lower())
                     if (path.name in ("chatgpt.exe","codex.exe") and path.parent.name=="app"
                             and path.parent.parent.name.startswith("openai.codex_")
-                            and path.parent.parent.parent.name=="windowsapps"):
+                            and path.parent.parent.parent.name=="windowsapps" and not cloaked(hwnd)):
                         windows.append(hwnd)
             finally:
                 kernel.CloseHandle(proc)
@@ -94,7 +103,7 @@ def visible(element):
 def active_row(element):
     if header_class(prop(element,CLASS,False)):
         title=prop(element,NAME,False)
-        if title and len(title)<=512 and visible(element) and title==prop(element,NAME,False):
+        if title and len(title)<=512 and visible(element) and title==prop(element,NAME,False) and visible(element):
             return {"header":title}
         return None
     if 'current=page' not in prop(element,ARIA,False).split(';'):
@@ -103,7 +112,9 @@ def active_row(element):
     if 'sidebar-item' not in classes.split() or 'sidebar-thread-selected' not in classes:
         return None
     title=prop(element,NAME,False)
-    if title and len(title)<=512 and 'current=page' in prop(element,ARIA,False).split(';'):
+    if (title and len(title)<=512 and visible(element)
+            and 'current=page' in prop(element,ARIA,False).split(';')
+            and title==prop(element,NAME,False)):
         return title
 
 
@@ -136,7 +147,7 @@ def find_row(api,hwnd):
                     header=index
                 if 'sidebar-thread-selected' not in classes or 'sidebar-item' not in classes.split():
                     continue
-                if 'current=page' not in prop(element,ARIA).split(';'):
+                if 'current=page' not in prop(element,ARIA).split(';') or not visible(element):
                     continue
                 if selected is not None:
                     ambiguous=True
@@ -158,6 +169,7 @@ class Selection:
     def __init__(self,api):
         self.api=api
         self.row=None
+        self.miss="window"
 
     def clear(self):
         if self.row:
@@ -166,6 +178,7 @@ class Selection:
 
     def read(self):
         hwnd=codex_window()
+        self.miss="window"
         if self.row and hwnd==self.hwnd and time.monotonic()<self.expires:
             try:
                 title=active_row(self.row)
@@ -176,15 +189,33 @@ class Selection:
         self.clear()
         if not hwnd:
             return None
-        self.row=find_row(self.api,hwnd)
-        self.hwnd=hwnd
-        if self.row:
-            title=active_row(self.row)
-            # Revalidate name, visibility and HWND on every poll. Only the
-            # expensive element search is reused; retry sidebar fallback sooner.
-            self.expires=time.monotonic()+(15 if isinstance(title,dict) else 3)
-            if hwnd==codex_window():
+        # During a React update a single element can disappear halfway through
+        # enumeration. Retry once on the same window, never on ambiguity.
+        started=time.monotonic()
+        for attempt in range(2):
+            try:
+                self.row=find_row(self.api,hwnd)
+                self.hwnd=hwnd
+                if not self.row:
+                    self.miss="element"
+                    return None
+                title=active_row(self.row)
+                if hwnd!=codex_window():
+                    self.clear()
+                    return None
+                if not title:
+                    self.clear()
+                    self.miss="element"
+                    return None
+                self.expires=time.monotonic()+(15 if isinstance(title,dict) else 3)
                 return title
+            except (OSError,ValueError):
+                self.clear()
+                if hwnd!=codex_window():
+                    return None
+                if attempt or time.monotonic()-started>.5:
+                    self.miss="uia"
+                    return None
 
 
 def serve():
@@ -199,10 +230,11 @@ def serve():
             if line!=b"read\n":
                 break
             try:
-                print(json.dumps(state.read(),ensure_ascii=True),flush=True)
+                result=state.read()
+                print(json.dumps(result or {"miss":state.miss},ensure_ascii=True),flush=True)
             except (OSError,ValueError,TypeError,AttributeError):
                 state.clear()
-                print("null",flush=True)
+                print('{"miss":"uia"}',flush=True)
     finally:
         state.clear()
         if api:

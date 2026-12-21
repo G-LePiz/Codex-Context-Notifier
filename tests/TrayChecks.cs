@@ -221,6 +221,10 @@ namespace ContextNotifier {
     }
     void CheckRecovery() {
         var saved=current;
+        ResolveReading(new Reply {current=saved,screenSamples=3,screenFallbacks=1,screenMissSummary="제목 중복 1회"});
+        if(!screenHealth.Contains("창 미확인 사유  제목 중복 1회"))throw new Exception("Screen diagnostics");
+        ResolveReading(new Reply {current=saved,screenSamples=1});
+        if(screenHealth.Contains("창 미확인 사유"))throw new Exception("Stale screen diagnostics");
         var failure=new Reply { error="test", failure="busy" };
         Present(ResolveReading(failure));
         if(!delayed || current!=saved || Get<TextBlock>("Health").Text!="조회 지연" ||
@@ -866,8 +870,8 @@ namespace ContextNotifier {
             t.lastFailure=DateTime.UtcNow.AddSeconds(-65);
             if(t.DeferSnapshot())throw new Exception("Retry");
             t.failures=0; t.lastFailure=default(DateTime);
-            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.2"))throw new Exception("Versions");
-            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.2",latestTray="1.4.2"};
+            if(!t.Get<TextBlock>("Versions").Text.Contains("1.4.3"))throw new Exception("Versions");
+            t.release=new Reply {coreNew=true,trayNew=true,latestCore="1.4.3",latestTray="1.4.3"};
             t.ShowVersions(); t.Pump();
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
