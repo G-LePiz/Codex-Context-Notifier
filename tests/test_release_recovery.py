@@ -13,7 +13,7 @@ class RecoveryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        home = Path(temp.name)
+        home = Path(temp.name).resolve()
         app = home/"app"
         script = Path(__file__).resolve().parents[1]/"plugins/context-notifier-tray/updates.py"
         u = self.u = runpy.run_path(str(script))["install"].__globals__

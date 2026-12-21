@@ -1033,6 +1033,9 @@ class AdviceTests(unittest.TestCase):
         self.options(suggest=True)
         sid=self.ids[0]
         path=self.home/"sessions"/(sid+".jsonl")
+        from datetime import datetime,timezone
+        # Only persistence is delayed. The turn started at submission.
+        turn_time = datetime.now(timezone.utc).isoformat()
         self.sample("private")
         event=dict(hook_event_name="Stop",session_id=sid,turn_id="gap-key",
                    transcript_path=str(path),cwd=str(self.home))
@@ -1043,8 +1046,7 @@ class AdviceTests(unittest.TestCase):
             d=stop()
             self.assertIn("설정 1",d)
             self.assertNotIn("gap-key",d)
-        from datetime import datetime,timezone
-        path.write_text(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),type="turn_context",
+        path.write_text(json.dumps(dict(timestamp=turn_time,type="turn_context",
             payload=dict(turn_id="gap-key",model="gpt-6.3-astra",effort="high")))+"\n")
         d=stop()
         self.assertIn("추천 저장  1건",d)

@@ -16,7 +16,7 @@ class UpdateTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        self.home = Path(tmp.name).resolve()
         self.u = runpy.run_path(str(TRAY/"updates.py"))["install"].__globals__
         def next_patch(package):
             version = json.loads((package/"plugin.json").read_bytes())["version"]
