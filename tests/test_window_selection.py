@@ -26,6 +26,39 @@ class WindowSelectionTests(unittest.TestCase):
             self.assertEqual(self.reader.miss,"uia")
             self.assertEqual(find.call_count,4)
 
+    def test_prefilter_combines_class_substrings_and_falls_back(self):
+        for unsupported in (False,True):
+            objects=[]
+            def get(api,index,*args):
+                if index==24:
+                    self.assertEqual((args[0].value,args[1].vt,args[2].value),(self.api["CLASS"],8,2))
+                    if unsupported and objects:
+                        raise OSError("unsupported")
+                    return 10+len(objects)
+                if unsupported:
+                    self.assertEqual(index,21)
+                else:
+                    self.assertEqual((index,args),(28,(10,11)))
+                return index
+            auto=Mock()
+            auto.SysAllocString.return_value=1
+            with patch.dict(self.api,get=get,auto=auto):
+                self.assertEqual(self.api["candidate_condition"](1,objects),21 if unsupported else 28)
+            self.assertEqual(objects,[10] if unsupported else [10,11])
+            self.assertEqual([args[0] for args,_ in auto.SysAllocString.call_args_list],
+                             ["text-conversation-title","sidebar-thread-selected"])
+            self.assertEqual(auto.VariantClear.call_count,2)
+
+    def test_warm_header_avoids_enumeration_but_refreshes_title(self):
+        find=Mock(return_value=123)
+        active=Mock(side_effect=[{"header":str(i)} for i in range(30)])
+        with patch.dict(self.api,codex_window=lambda:1,find_row=find,
+                        active_row=active,invoke=Mock(),time=Mock(monotonic=lambda:10)):
+            for i in range(30):
+                self.assertEqual(self.reader.read(),{"header":str(i)})
+            self.reader.clear()
+        find.assert_called_once()
+
     def test_ambiguous_or_switched_window_does_not_retry(self):
         for result,code in [(None,"element"),(OSError(),"window"),(123,"window")]:
             find=Mock(side_effect=[result])

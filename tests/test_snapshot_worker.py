@@ -15,6 +15,63 @@ TRAY = Path(__file__).resolve().parents[1] / "plugins/context-notifier-tray"
 class WorkerTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform=="win32", "Windows worker")
     @patch.dict(os.environ, CONTEXT_NOTIFIER_SYNTHETIC="0")
+    def test_probe_retry_is_bounded_and_skips_ambiguous_signals(self):
+        probe_type=runpy.run_path(str(TRAY/"snapshot.py"))["WindowProbe"]
+        with tempfile.TemporaryDirectory() as folder:
+            script=Path(folder)/"child.py"
+            script.write_text('import sys,json\n'
+                              'values=[{"miss":"uia"},{"header":"fresh"},{"miss":"window"},'
+                              '{"miss":"element"},{"miss":"uia"},{"miss":"uia"},'
+                              '{"miss":"uia_exhausted"},"after"]\n'
+                              'for line in sys.stdin: print(json.dumps(values.pop(0)),flush=True)\n')
+            # Isolate retry count from Python startup under concurrent load.
+            probe=probe_type(script,timeout=5)
+            try:
+                self.assertEqual(probe(),{"header":"fresh"},probe.miss)
+                self.assertIsNone(probe.miss)
+                for code in ("window","element","uia","uia"):
+                    self.assertIsNone(probe())
+                    self.assertEqual(probe.miss,code)
+                self.assertEqual(probe(),"after")
+                self.assertIsNone(probe.miss)
+            finally:
+                probe.close()
+
+    @unittest.skipUnless(sys.platform=="win32", "Windows worker")
+    @patch.dict(os.environ, CONTEXT_NOTIFIER_SYNTHETIC="0")
+    def test_probe_repeated_timeout_cooldown_and_reset(self):
+        probe_type=runpy.run_path(str(TRAY/"snapshot.py"))["WindowProbe"]
+        with tempfile.TemporaryDirectory() as folder:
+            script=Path(folder)/"child.py"
+            script.write_text('import sys,time\nfor line in sys.stdin:\n'
+                              ' time.sleep(10)\n print(\'"late"\',flush=True)\n')
+            probe=probe_type(script,timeout=.35)
+            clock=Mock()
+            clock.monotonic.return_value=10
+            try:
+                with patch.dict(probe.__call__.__globals__,time=clock):
+                    for _ in range(2):
+                        self.assertIsNone(probe())
+                        self.assertEqual(probe.miss,"timeout")
+                    self.assertIsNone(probe())
+                    self.assertEqual(probe.miss,"cooldown")
+                    self.assertIsNone(probe.elapsed_ms)
+                    self.assertIsNone(probe.process)
+                    clock.monotonic.return_value=11.1
+                    script.write_text('import sys,time\nfor i,line in enumerate(sys.stdin):\n'
+                                      ' if i: time.sleep(10)\n print(\'"fresh"\',flush=True)\n')
+                    probe.timeout=5
+                    self.assertEqual(probe(),"fresh")
+                    probe.timeout=.35
+                    self.assertIsNone(probe())
+                    self.assertEqual(probe.miss,"timeout")
+                    probe.timeout=5
+                    self.assertEqual(probe(),"fresh")
+            finally:
+                probe.close()
+
+    @unittest.skipUnless(sys.platform=="win32", "Windows worker")
+    @patch.dict(os.environ, CONTEXT_NOTIFIER_SYNTHETIC="0")
     def test_probe_restarts_without_stale_response(self):
         probe_type=runpy.run_path(str(TRAY/"snapshot.py"))["WindowProbe"]
         with tempfile.TemporaryDirectory() as folder:

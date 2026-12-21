@@ -1,4 +1,5 @@
 """Private stdio pipe. Only support read-only snapshots, one request at a time."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,10 @@ class WindowProbe:
         self.timeout = timeout
         self.miss = None
         self.process = None
+        self.timeouts = 0
+        self.retry_at = 0.0
+        self.durations = deque(maxlen=100)
+        self.elapsed_ms = None
 
     def close(self):
         proc,self.process = self.process,None
@@ -46,8 +51,13 @@ class WindowProbe:
     def __call__(self):
         from threading import Timer
         self.miss = None
+        self.elapsed_ms = None
         if sys.platform!="win32" or os.environ.get("CONTEXT_NOTIFIER_SYNTHETIC")=="1":
             return None
+        if time.monotonic() < self.retry_at:
+            self.miss = "cooldown"
+            return None
+        started=time.monotonic()
         try:
             if self.process is None or self.process.poll() is not None:
                 self.close()
@@ -55,34 +65,68 @@ class WindowProbe:
                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                     env=dict(os.environ,CONTEXT_NOTIFIER_UI_PIPE="1"),creationflags=subprocess.CREATE_NO_WINDOW)
             proc=self.process
-            # Only this dedicated child is terminated on timeout. A late line
-            # cannot be mistaken for the response to a subsequent selection.
+            # One watchdog covers both reads. A transient UIA failure can
+            # settle during a repaint, but must not buy another full timeout.
+            deadline = time.monotonic() + self.timeout
             def expire():
                 self.miss="timeout"
                 proc.kill()
             watchdog=Timer(self.timeout,expire)
             watchdog.start()
             try:
-                proc.stdin.write(b"read\n")
-                proc.stdin.flush()
-                raw=proc.stdout.readline(8193)
+                for attempt in range(2):
+                    proc.stdin.write(b"read\n")
+                    proc.stdin.flush()
+                    raw=proc.stdout.readline(8193)
+                    if len(raw)>8192 or not raw.endswith(b"\n"):
+                        raise ValueError("invalid UIA response")
+                    value=json.loads(raw)
+                    if attempt or value!={"miss":"uia"} or deadline-time.monotonic()<.4:
+                        break
+                    time.sleep(.04)
             finally:
                 watchdog.cancel()
                 watchdog.join()
-            if len(raw)>8192 or not raw.endswith(b"\n"):
-                raise ValueError("invalid UIA response")
-            value=json.loads(raw)
+                # Cancellation can race a delayed timer or a complete line.
+                # Neither a late reply nor its process can be reused.
+                if self.miss=="timeout" or time.monotonic()>=deadline:
+                    self.miss="timeout"
+                    if proc.poll() is None:
+                        proc.kill()
+            if self.miss=="timeout":
+                raise TimeoutError("UIA deadline")
+            self.timeouts = 0
+            self.retry_at = 0.0
             if isinstance(value,dict) and isinstance(value.get("header"),str):
                 return {"header":value["header"]}
             if isinstance(value,str) and value:
                 return value
             code=value.get("miss") if isinstance(value,dict) else None
+            if code=="uia_exhausted":
+                code="uia"
             self.miss=code if code in ("window","element","uia") else "element"
             return None
         except (OSError,ValueError,subprocess.SubprocessError):
             self.miss=self.miss or "uia"
             self.close()
+            if self.miss=="timeout":
+                self.timeouts=min(4,self.timeouts+1)
+                if self.timeouts>=2:
+                    self.retry_at=time.monotonic()+2**(self.timeouts-2)
             return None
+        finally:
+            self.elapsed_ms=round((time.monotonic()-started)*1000,1)
+            self.durations.append(self.elapsed_ms)
+
+
+def latency_summary(durations):
+    # All completed probes, including failed reads. Cooldown is not a probe.
+    values = sorted(durations)
+    n = len(values)
+    if not n:
+        return ""
+    p95 = values[(95*n-1)//100]
+    return f"접근성 조회 최근 {n}회 · 평균 {sum(values)/n:.0f}ms · 95백분위 {p95:.0f}ms"
 
 
 def read_selection(request, home, sid, probe=None):
@@ -155,6 +199,7 @@ def serve(dashboard, home):
 
 # Only report fixed categories. Raw window data never enters diagnostics.
 MISS_LABELS = {"window":"창 식별 불가", "element":"제목·선택 신호 없음", "uia":"접근성 오류",
+               "cooldown":"재시작 대기",
                "timeout":"시간 초과", "ambiguous":"제목 중복", "account":"계정 미확인·불일치",
                "missing":"제목 미일치", "database":"기록 조회 실패", "excluded":"선택 대상 제외",
                "navigation":"화면 전환 중", "other":"기타"}
@@ -210,6 +255,8 @@ def serve_requests(dashboard, home, probe):
                     f"{label} {misses[k]}회" for k,label in MISS_LABELS.items() if k in misses)
                 slow += int(time.monotonic()-start>2)
                 result.update(screenSamples=samples,screenFallbacks=missing,screenSlow=slow)
+                if isinstance(probe,WindowProbe):
+                    result["screenLatency"] = latency_summary(probe.durations)
             if signature() != current:
                 raise OSError("snapshot revision changed")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,

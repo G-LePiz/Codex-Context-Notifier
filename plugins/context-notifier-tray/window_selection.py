@@ -11,6 +11,8 @@ user = c.WinDLL("user32")
 kernel = c.WinDLL("kernel32")
 ole = c.OleDLL("ole32")
 auto = c.WinDLL("oleaut32")
+auto.SysAllocString.argtypes = [c.c_wchar_p]
+auto.SysAllocString.restype = P
 dwm = c.WinDLL("dwmapi")
 user.GetForegroundWindow.restype = P
 kernel.OpenProcess.restype = P
@@ -118,12 +120,36 @@ def active_row(element):
         return title
 
 
+def candidate_condition(api,objects):
+    # Filter inside UIA before marshaling elements from a long conversation.
+    # MatchSubstring is only a prefilter. Recheck classes, visibility,
+    # selected state and ambiguous results in find_row.
+    children=[]
+    try:
+        for token in ("text-conversation-title","sidebar-thread-selected"):
+            value=Variant()
+            value.vt=8  # VT_BSTR
+            value.val=auto.SysAllocString(token)
+            if not value.val:
+                raise ValueError("BSTR allocation")
+            try:
+                # IUIAutomation::CreatePropertyConditionEx, MatchSubstring
+                child=get(api,24,c.c_int(CLASS),value,c.c_int(2))
+                objects.append(child)
+                children.append(child)
+            finally:
+                auto.VariantClear(c.byref(value))
+        return get(api,28,*children)  # CreateOrCondition
+    except (OSError,ValueError):
+        return get(api,21)  # CreateTrueCondition on older UIA versions
+
+
 def find_row(api,hwnd):
     objects=[]
     try:
         root=get(api,6,P(hwnd))
         objects.append(root)
-        condition=get(api,21)
+        condition=candidate_condition(api,objects)
         objects.append(condition)
         cache=get(api,20)
         objects.append(cache)
@@ -231,7 +257,9 @@ def serve():
                 break
             try:
                 result=state.read()
-                print(json.dumps(result or {"miss":state.miss},ensure_ascii=True),flush=True)
+                # Do not multiply the same-window retry in the supervising reader.
+                miss="uia_exhausted" if state.miss=="uia" else state.miss
+                print(json.dumps(result or {"miss":miss},ensure_ascii=True),flush=True)
             except (OSError,ValueError,TypeError,AttributeError):
                 state.clear()
                 print('{"miss":"uia"}',flush=True)
