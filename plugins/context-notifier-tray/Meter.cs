@@ -126,9 +126,11 @@ namespace ContextNotifier {
             hover.Start();
         };
         icon.MouseDown+=delegate { EndHover(); };
-        var idleHover=TimeSpan.FromMilliseconds(240);
+        var normalHover=TimeSpan.FromMilliseconds(240);
+        var ecoHover=TimeSpan.FromMilliseconds(400);
         var activeHover=TimeSpan.FromMilliseconds(80);
         hover.Tick+=delegate {
+            var idleHover=options.eco?ecoHover:normalHover;
             var p=Forms.Cursor.Position;
             // Showing the preview can dismiss the Windows overflow island.
             // Keep it alive at the original pointer until the user moves away.
@@ -149,7 +151,7 @@ namespace ContextNotifier {
         background.Tick+=delegate {
             if(win.IsVisible || updating || disposed || DeferSnapshot())return;
             bool idle=!mini.IsVisible && IdleDesktop();
-            var interval=TimeSpan.FromSeconds(!idle && SelectionKey=="@screen"?(options.eco?5:2):5);
+            var interval=TimeSpan.FromSeconds(PollSeconds(options.eco,true,!idle && SelectionKey=="@screen"));
             if(background.Interval!=interval)background.Interval=interval;
             if(idle && ++idleTicks<3)return;
             idleTicks=0;
@@ -160,10 +162,19 @@ namespace ContextNotifier {
         background.Start();
         UpdateMeter(null);
     }
+    bool previewActive;
+    static int PollSeconds(bool eco,bool backgroundMode,bool follow) {
+        if(!follow)return 5;
+        return backgroundMode?(eco?5:2):(eco?3:1);
+    }
     void EndHover() {
         if(nativeIcon.hwnd==IntPtr.Zero && widget==null)hover.Stop();
         hoverTicks=0;
         if(mini.IsVisible)mini.Hide();
+        if(previewActive) {
+            previewActive=false;
+            ((Canvas)mini.FindName("Chart")).Children.Clear();
+        }
         icon.Text=IconTitle();
     }
     Sample reading;
@@ -187,6 +198,7 @@ namespace ContextNotifier {
     }
     TextBlock Label(string name) { return (TextBlock)mini.FindName(name); }
     void ShowMini() {
+        previewActive=true;
         icon.Text="";
         PaintMini();
         mini.Opacity=0;
@@ -241,7 +253,7 @@ namespace ContextNotifier {
             graphSid=sid; report=null; points=null; graphAt=DateTime.MinValue; graphError=null;
             graphRequest++; graphBusy=false;
         }
-        if(sid!=null && !graphBusy && (DateTime.UtcNow-graphAt).TotalSeconds>=15) {
+        if(sid!=null && !graphBusy && (DateTime.UtcNow-graphAt).TotalSeconds>=(options.eco?30:15)) {
             int request=++graphRequest;
             graphBusy=true;
             Task.Run(()=>Ask(sid,true)).ContinueWith(t=>{

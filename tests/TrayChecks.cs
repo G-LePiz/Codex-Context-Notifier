@@ -267,6 +267,11 @@ namespace ContextNotifier {
             throw new Exception("Hover chart");
         EndHover();
         if(mini.IsVisible || !win.IsVisible)throw new Exception("Mini dismissal");
+        DrawGraph();
+        if(((Canvas)mini.FindName("Chart")).Children.Count!=0)throw new Exception("Hidden graph retained");
+        if(PollSeconds(false,false,true)!=1 || PollSeconds(true,false,true)!=3 ||
+           PollSeconds(false,true,true)!=2 || PollSeconds(true,true,true)!=5 ||
+           PollSeconds(false,false,false)!=5)throw new Exception("Eco cadence");
     }
     void CheckAnalysis(string export) {
         Press("Analyze"); Pump();

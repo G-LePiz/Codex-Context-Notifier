@@ -499,7 +499,7 @@ namespace ContextNotifier {
         WatchIcon();
         timer.Interval=TimeSpan.FromSeconds(5);
         timer.Tick+=delegate {
-            timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen ? (options.eco?3:1) : 5);
+            timer.Interval=TimeSpan.FromSeconds(PollSeconds(options.eco,false,SelectionKey=="@screen" && !Editing && !StatsOpen && !pickerOpen));
             if(win.IsVisible && (StatsOpen || Editing || pickerOpen) && !updating && !modal && !DeferSnapshot())
                 PollAlerts();
             if (!win.IsVisible || StatsOpen || closing || pickerOpen || updating || modal) return;
@@ -510,7 +510,7 @@ namespace ContextNotifier {
         };
         win.IsVisibleChanged+=delegate {
             if(win.IsVisible) {
-                timer.Interval=TimeSpan.FromSeconds(SelectionKey=="@screen"?(options.eco?3:1):5);
+                timer.Interval=TimeSpan.FromSeconds(PollSeconds(options.eco,false,SelectionKey=="@screen"));
                 timer.Start();
             } else timer.Stop();
         };

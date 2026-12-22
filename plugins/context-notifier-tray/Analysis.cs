@@ -32,6 +32,7 @@ namespace ContextNotifier {
             Get<TextBlock>("AnalyzeAction").Text=analysisOpen?"접기":"보기";
             Get<StackPanel>("Analysis").Visibility=analysisOpen?Visibility.Visible:Visibility.Collapsed;
             if(analysisOpen)LoadGraph(current);
+            else Get<Canvas>("Chart").Children.Clear();
         });
         Click("CopyHandoff",()=>{
             if(!CanHandoff())return;
@@ -102,7 +103,7 @@ namespace ContextNotifier {
             "급증 감지  ·  "+DateTimeOffset.FromUnixTimeSeconds(report.spikeAt.Value).ToLocalTime().ToString("HH:mm")+
             "  +"+Num(report.spike)+" 토큰":"";
         string estimate=Estimate();
-        if(mini.Resources.Contains("Tint")) {
+        if(previewActive && mini.Resources.Contains("Tint")) {
             Label("Estimate").Text=(report!=null && report.budget.HasValue && !report.compactTarget?"한도까지":"압축까지")+" · 추정   "+estimate;
             Label("Jump").Text=jump;
             bool reposition=mini.IsVisible && (Label("Jump").Visibility==Visibility.Visible)!=(jump!="");
