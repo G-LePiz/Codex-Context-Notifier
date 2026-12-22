@@ -1,6 +1,5 @@
 """Read public release metadata. Install on manual request or after explicit opt-in."""
 import ctypes
-import filecmp
 import json
 import os
 from pathlib import Path
@@ -128,6 +127,26 @@ def prepare(path, sha, tag, managed=False):
     return old
 
 
+def verify_copy(source, destination):
+    """Compare bytes without filecmp's stat cache, including after rollback."""
+    if not source.is_dir() or not destination.is_dir():
+        raise ValueError("missing copy")
+    for item in source.rglob("*"):
+        relative = item.relative_to(source)
+        if "__pycache__" in relative.parts or not item.is_file():
+            continue
+        target = destination / relative
+        if not target.is_file():
+            raise ValueError("incomplete copy")
+        with item.open("rb") as left, target.open("rb") as right:
+            while True:
+                chunk = left.read(131072)
+                if chunk != right.read(131072):
+                    raise ValueError("copy mismatch")
+                if not chunk:
+                    break
+
+
 def snapshot():
     """Back up code and consistent SQLite snapshots without stopping live hooks."""
     parent = APP/"Backups"
@@ -136,6 +155,7 @@ def snapshot():
     for src,name in ((ROOT,"tray"),(INSTALLED,"core"),(APP/"Runtime","Runtime")):
         if src.is_dir():
             shutil.copytree(src,backup/name,ignore=shutil.ignore_patterns("__pycache__"))
+            verify_copy(src,backup/name)
     if (APP/"appearance.txt").is_file():
         shutil.copy2(APP/"appearance.txt",backup)
     data = HOME/"plugins/data"/(CORE+"-"+MARKET)
@@ -180,13 +200,19 @@ def rollback(roots,sha,backup,cache_changed):
     if cache_changed:
         try:
             # Restore only plugin files. Never roll back chats or live databases.
+            INSTALLED.parent.mkdir(parents=True,exist_ok=True)
             stage = Path(tempfile.mkdtemp(dir=INSTALLED.parent))
             shutil.copytree(backup/"core",stage/"restored")
+            local(stage/"restored",CORE)
+            verify_copy(backup/"core",stage/"restored")
             if INSTALLED.exists():
                 INSTALLED.rename(stage/"failed")
             try:
                 (stage/"restored").rename(INSTALLED)
+                verify_copy(backup/"core",INSTALLED)
             except Exception:
+                if INSTALLED.exists() and not (stage/"restored").exists():
+                    INSTALLED.rename(stage/"restored")
                 if (stage/"failed").exists():
                     (stage/"failed").rename(INSTALLED)
                 raise
@@ -199,6 +225,7 @@ def rollback(roots,sha,backup,cache_changed):
         for item in (backup/"Runtime").glob("ContextNotifier.exe*"):
             target = APP/"Runtime"/item.name
             if item.is_file():
+                target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copy2(item,target)
     except OSError:
         errors.append(APP/"Runtime")
@@ -255,12 +282,7 @@ def install(scope, sha, restart=None):
             command(cli,"plugin","add",CORE+"@"+MARKET)
             if local(INSTALLED,CORE)!=release["latestCore"]:
                 raise ValueError("installation")
-            source = root/"plugins"/CORE
-            for src in source.rglob("*"):
-                if src.is_file() and "__pycache__" not in src.parts:
-                    target = INSTALLED/src.relative_to(source)
-                    if not target.is_file() or not filecmp.cmp(src,target,shallow=False):
-                        raise ValueError("installation contents")
+            verify_copy(root/"plugins"/CORE,INSTALLED)
         if scope != "core" and local(ROOT,TRAY)!=release["latestTray"]:
             raise ValueError("tray version")
         if restart:
