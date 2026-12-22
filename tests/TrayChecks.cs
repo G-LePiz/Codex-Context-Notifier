@@ -698,6 +698,10 @@ namespace ContextNotifier {
             ((Button)links.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));t.Pump();
             if(!t.Get<StackPanel>("AdvicePage").IsVisible || search.Text!="")throw new Exception("Search navigation");
             t.Press("GeneralTab");t.Pump();
+            foreach(string term in new[]{"저부하","방해 금지","자동 설치","학습 자료","기본 설정 백업"}) {
+                search.Text=term;t.Pump();
+                if(links.Children.Count==0 || !(links.Children[0] is Button))throw new Exception("Search "+term);
+            }
             search.Text="no-such-setting";t.Pump();
             if(!(links.Children[0] is TextBlock))throw new Exception("Empty results");
             t.Press("ClearSearch");t.Pump();
@@ -900,7 +904,12 @@ namespace ContextNotifier {
             if(!t.Get<Button>("InstallAll").IsVisible || !t.Get<Button>("InstallTray").IsVisible)
                 throw new Exception("Update buttons");
             t.release=null;
-            t.Press("Automatic"); t.Press("GeneralTab"); t.Press("MotionOn");
+            t.Press("AutoInstall");
+            t.Press("Automatic");
+            if(t.On("AutoInstall") || t.Get<Button>("AutoInstall").IsEnabled)throw new Exception("Install dependency");
+            t.Press("GeneralTab"); t.Press("Eco");
+            if(!t.Get<TextBlock>("EcoHint").Text.Contains("30초"))throw new Exception("Eco hint");
+            t.Press("Eco");t.Press("MotionOn");
             if(t.On("WatchOn") || !t.Get<Button>("WatchOn").IsVisible)throw new Exception("Watch default");
             t.Press("WidgetMode2");t.Press("WidgetTheme");t.Press("WidgetOpacity");
             t.Press("WatchOn"); t.Press("Save"); t.Pump();

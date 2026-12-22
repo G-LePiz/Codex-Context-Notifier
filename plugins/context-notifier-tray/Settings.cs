@@ -299,6 +299,13 @@ namespace ContextNotifier {
         Get<TextBlock>("FindHint").Visibility=query==""?Visibility.Visible:Visibility.Collapsed;
         if(query=="")return;
         string[][] links={
+            new[]{"빠른 설정","GeneralTab","SetupAssistant"},
+            new[]{"저부하 모드 · CPU · 갱신 주기","GeneralTab","Eco"},
+            new[]{"방해 금지 시간 · 알림 예약","AdviceSettings","QuietHours"},
+            new[]{"기본 설정 백업 · 가져오기","UpdateTab","ExportDefaults"},
+            new[]{"학습 자료 이전 · 복원","UpdateTab","ImportProfile"},
+            new[]{"기록 자동 정리","UpdateTab","Cleanup"},
+            new[]{"정식 버전 자동 확인 · 자동 설치","UpdateTab","Automatic"},
             new[]{"테마 · 화면 모드","GeneralTab","Appearance"},
             new[]{"작업표시줄 위젯","GeneralTab","WidgetOn"},
             new[]{"위젯 크기 · 표시 항목 · 테마 · 불투명도 · 모니터","GeneralTab","WidgetLayout"},
@@ -512,6 +519,17 @@ namespace ContextNotifier {
     void Toggle(string name,bool value) {
         var button=Get<Button>(name);
         button.Content=value?"켜짐":"꺼짐";
+        if(name=="Eco")
+            Get<TextBlock>("EcoHint").Text=value?
+                "저장 후 현재 화면을 창에서 3초, 배경에서 5초마다 확인합니다. 그래프는 30초마다 갱신합니다.":
+                "기본 갱신 간격은 창에서 1초, 배경에서 2초입니다. 저부하 모드를 켜면 각각 3초와 5초로 늘어납니다.";
+        if(name=="Automatic") {
+            Get<Button>("AutoInstall").IsEnabled=value;
+            if(!value)Toggle("AutoInstall",false);
+            Get<TextBlock>("InstallHint").Text=value?
+                "창이 숨겨져 있고 본체와 트레이에 같은 새 버전이 있을 때 함께 설치합니다. 실패한 버전은 직접 재시도하세요.":
+                "자동 설치를 사용하려면 하루 한 번 자동 확인을 먼저 켜세요.";
+        }
         button.SetResourceReference(Control.ForegroundProperty,value?"Accent":"Muted");
     }
     bool On(string name) {return (string)Get<Button>(name).Content=="켜짐";}
