@@ -42,7 +42,7 @@ def latest(path, sid):
         if kind in ("task_started", "turn_aborted"):
             return
         if kind == "task_complete":
-            if message or not turn or payload.get("thread_id",sid) != sid:
+            if message or not turn or payload.get("thread_id",sid) != sid or completed not in (None, turn):
                 return
             completed = turn
         if kind == "item_completed" and payload.get("item",{}).get("type") == "UserMessage":
@@ -99,10 +99,10 @@ def repair(home, data, sid, visible, db, result):
         stat = path.stat()
         return path,stat.st_mtime_ns,stat.st_size,owner,visible,prefs["advice"]
     signature = revision()
-    def remember(reason):
+    def remember(reason, seconds=10):
         if len(_cache) >= 64:
             _cache.clear()
-        _cache[key] = signature,time.monotonic()+10
+        _cache[key] = signature,time.monotonic()+seconds
         return reason
     cached = _cache.get(key)
     if cached and cached[0] == signature and time.monotonic() < cached[1]:
@@ -138,7 +138,10 @@ def repair(home, data, sid, visible, db, result):
         result["saved"] = bool(logged())
     elif visible and after[1]:
         result["promoted"] = promote(db,sid,owner,stamp)
-    return remember("saved" if result["saved"] else "deferred" if done else "active")
+    if done and not result["saved"]:
+        # A delayed input hook can repair the marker without changing the transcript.
+        return remember("deferred", seconds=2)
+    return remember("saved" if done else "active")
 
 
 def sync(home, data, sid, visible=False):

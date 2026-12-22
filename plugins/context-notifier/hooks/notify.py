@@ -322,7 +322,9 @@ def recover_advice(db, home, event, prefs, policy, *, tray=False):
         header = json.loads(stream.readline(1024*1024))
     if header.get("type")!="session_meta" or header["payload"]["id"]!=sid:
         return
-    lines = dash["request_records"](path, extended=event.get("hook_event_name")=="Stop")
+    # The tray already verified the turn using the bounded extended window.
+    # Keep its reconstruction consistent after a large tool response.
+    lines = dash["request_records"](path, extended=tray or event.get("hook_event_name")=="Stop")
     message = None
     for line in reversed(lines):
         if not any(k in line[:320] for k in (b'"turn_context"',b'"task_started"',b'"UserMessage"')):
