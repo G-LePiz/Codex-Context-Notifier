@@ -60,6 +60,8 @@ def feedback(votes):
     """Most recent first. Two fresh votes outrank three older ones, never move twice."""
     if len(votes) >= 2 and votes[0] == votes[1]:
         return votes[0]
+    if len(votes)>=2 and votes[0]*votes[1] == -1:
+        return 0
     score = sum(votes[:5])
     if votes and score * votes[0] < 0:
         return 0
@@ -100,6 +102,12 @@ def assessment(db, project, task):
     (model,effort),count = Counter(r[:2] for r in rows).most_common(1)[0]
     if model not in MODELS or effort not in EFFORTS:
         return hold
+    # A repeated move to a different effort is stronger than one outlier.
+    # Do not keep steering back to an older preference while new evidence accrues.
+    if (not sparse and len(rows)>=8 and rows[0][:2]==rows[1][:2]
+            and rows[0][:2]!=(model,effort) and any(r[:2]!=rows[0][:2] for r in rows[2:5])
+            and rows[0][0] in MODELS and rows[0][1] in EFFORTS):
+        return None, "보통", "최근 2건 연속 다른 설정 사용 · 기존 보정 보류"
     minimum = 3
     if sparse:
         # A project trend may fill a small sample, never override contrary task evidence.
