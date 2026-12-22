@@ -27,7 +27,11 @@ def cloaked(hwnd):
     return result == 0 and bool(value.value)
 
 
+_last_front = None
+
+
 def codex_window():
+    global _last_front
     windows = []
     @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def visit(hwnd, _):
@@ -59,11 +63,22 @@ def codex_window():
     if front:
         visit(front, 0)
         if windows and user.GetForegroundWindow() == front:
+            _last_front = front
             return front
         windows.clear()
     user.EnumWindows(visit,0)
     front = user.GetForegroundWindow()
-    return front if front in windows else windows[0] if len(windows)==1 else None
+    if front in windows:
+        _last_front = front
+        return front
+    # Clicking the tray takes focus away from Codex. Do not substitute a
+    # different visible window if the user's last Codex window was minimized.
+    if _last_front in windows:
+        return _last_front
+    if _last_front and user.IsWindow(P(_last_front)) and user.IsIconic(P(_last_front)):
+        return None
+    _last_front = None
+    return windows[0] if len(windows) == 1 else None
 
 
 def guid(x):
@@ -226,6 +241,19 @@ class Selection:
         except (OSError, ValueError):
             self.clear()
 
+    def observed(self, hwnd, title):
+        # A second read of the same cached UIA node is not independent
+        # confirmation. React can leave the old heading visible in the UIA
+        # tree after navigation. Re-enumerate once per changed heading, then
+        # resume the usual warm path for stable headings.
+        key = (hwnd, title.get("header")) if isinstance(title, dict) else None
+        if key and key != getattr(self, "_heading", None):
+            self._recheck = key
+        elif key and key == getattr(self, "_recheck", None):
+            self._recheck = None
+        self._heading = key
+        return title
+
     def read(self):
         hwnd=codex_window()
         self.miss="window"
@@ -233,7 +261,8 @@ class Selection:
             try:
                 title=active_row(self.row)
                 if title and hwnd==codex_window():
-                    return title
+                    if not isinstance(title, dict) or (hwnd, title.get("header")) != getattr(self, "_recheck", None):
+                        return self.observed(hwnd, title)
             except (OSError,ValueError):
                 pass
         self.clear()
@@ -258,7 +287,7 @@ class Selection:
                     self.miss="element"
                     return None
                 self.expires=time.monotonic()+(15 if isinstance(title,dict) else 3)
-                return title
+                return self.observed(hwnd, title)
             except (OSError,ValueError):
                 self.clear()
                 if hwnd!=codex_window():
